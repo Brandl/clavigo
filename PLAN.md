@@ -63,6 +63,15 @@ Review one milestone at a time. After a change lands, check and strike the compl
 - [ ] Renew scoped grants in a sidecar. Report readiness without triggering approval loops on restart.
 - [ ] Validate an audience-bound Kubernetes ServiceAccount token. Demonstrate an init container handing off a file without sharing its identity with the app.
 
+## 5b. Detect misuse with canary credentials
+
+- [ ] Issue a distinct decoy per placement. Give it no upstream privileges and document where its use can be observed.
+  - [ ] Distinguish listing a path, requesting disclosure and presenting the token to a monitored endpoint. Start in alert-only mode.
+- [ ] On confirmed use, record the placement and any verified identity. Alert the operator without logging the token.
+  - [ ] Allow opt-in lockdown of the affected scope. Block new access, invalidate grants and close active sessions until operator review.
+  - [ ] Revoke or rotate potentially exposed credentials at the provider where supported. Otherwise notify the operator which credentials need manual rotation.
+- [ ] Test with a local endpoint. Verify routine discovery does not trigger lockdown, repeated events do not repeat rotation and unrelated workloads keep running.
+
 ## 6. Open and terminate an SSH shell
 
 - [ ] Connect to a local OpenSSH server with a pinned host key and fixed target account. Keep the upstream private key on the broker.
