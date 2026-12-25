@@ -1,0 +1,24 @@
+# What an approval means
+
+Clavigo starts as one Go process with an embedded web UI and SQLite. The operator signs in through OpenID Connect. A client authenticates separately with a machine identity. The browser link identifies a pending request; it cannot approve it or collect the result.
+
+## Shared decisions
+
+A resource names a destination, an upstream identity and the operations a connector can enforce. The operator configures it. The client asks for access by name.
+
+1. Resolve the name to an immutable revision. Show the operator the authenticated client, effective operation, destination, account and limits. Label the client’s reason as unverified.
+2. Policy sets the ceiling. The operator can narrow the request or deny it. A grant belongs to the requesting identity and the reviewed revision. Changing the destination, credential binding or policy invalidates pending requests and grants.
+3. Before opening a session, check the identity, revision, expiry and remaining uses in one transaction. Reserve the use before contacting the upstream. A lost response costs a use: Clavigo cannot know whether the upstream acted.
+4. Record the outcome without payloads or credentials. Revocation blocks new sessions and cancels active ones. It cannot undo work already accepted upstream.
+
+A grant answers “may I start?” A session is the work that can still be stopped. A standing approval can outlive a session without becoming a permanent client token.
+
+Restoring an old backup can resurrect revoked access. Restore credentials into a sealed broker, invalidate all requests and grants, and require policy review before reopening access.
+
+## Protocol boundaries
+
+**HTTP:** Start with one fixed HTTPS GET per session. Build a fresh request from the registered URL and inject one configured header. Accept no caller URL, headers or body. Do not follow redirects. Return the status, content type and body, not upstream cookies. No provider SDK is needed.
+
+**SSH:** One session connects to one pinned host key and account. The broker owns the upstream connection so it can close it on expiry. An interactive shell grants the account’s effective powers. Disabling forwarding does not make that shell read-only.
+
+Both connectors must reject limits they cannot enforce. Define their common Go interface after both paths exist.

@@ -1,0 +1,9 @@
+# Working on Clavigo
+
+- Start with a task someone needs to finish. State what they can do afterward and what still requires their trust.
+- Give each line a job. Delete prose that repeats the code, tests that repeat one another, and options without a caller. Prefer a clear name over a clever shortcut.
+- Write for the peer who will maintain this next year. Explain surprising choices in plain language. Skip sales copy, decorative formatting and emoji.
+- Minimize the complexity we own, not the dependency count. Weigh the code a dependency replaces against the work of integrating, updating and trusting it.
+- Share decisions across protocols. Keep enforcement where the protocol is understood. Add an abstraction when a second use shows what belongs in it.
+- Test the promise at the boundary. Run the client, broker and a real local upstream. Check what each party observed, especially after denial or revocation. Mocking the decision proves little.
+- Keep each change small enough to review in one sitting. Separate unrelated cleanup. Report what you ran, what remains unproven and which decision comes next. Pause between milestones for review.
