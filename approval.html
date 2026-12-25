@@ -24,6 +24,7 @@
     <dl>
       <dt>Authenticated client</dt><dd>{{.Client}}</dd>
       <dt>Resource</dt><dd>{{.Name}}</dd>
+      {{if .Path}}<dt>Credential</dt><dd>{{.Path}} · {{.Field}} · version {{.Version}}</dd>{{end}}
       {{if .Endpoint}}<dt>Destination</dt><dd>GET {{.Endpoint}}</dd>{{end}}
       <dt>Redeem before</dt><dd>{{.Expires}}</dd>
     </dl>

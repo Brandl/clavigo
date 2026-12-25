@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,14 +16,15 @@ import (
 	"unicode/utf8"
 )
 
-// A process serves one immutable resource revision. Reconfiguration requires a
-// restart, which also discards every approval tied to the previous revision.
+// The broker pins one resource. Only vault-backed approvals survive a restart.
 type broker struct {
 	name, origin string
 	endpoint     *url.URL
 	bearer       string
 	disclosure   []byte            // Only set for a disclosure-only resource.
 	clients      map[string]string // token -> operator-assigned name
+	identities   map[string]string // name -> token, for binding grants across restarts
+	binding      *binding
 	ttl          time.Duration
 
 	mu      sync.Mutex
@@ -31,6 +33,8 @@ type broker struct {
 
 type approval struct {
 	client, reason string
+	path           string
+	version        int
 	expires        time.Time
 	reviewToken    string
 	decided        chan struct{}
@@ -41,10 +45,14 @@ func newBroker(name string, target []string) (*broker, error) {
 	b := &broker{name: name, bearer: os.Getenv("CLAVIGO_UPSTREAM_TOKEN"),
 		clients: make(map[string]string), pending: make(map[string]*approval), ttl: 5 * time.Minute}
 	switch {
+	case len(target) == 1 && target[0] == "--vault":
+		if b.bearer != "" {
+			return nil, errors.New("unset CLAVIGO_UPSTREAM_TOKEN when using the vault")
+		}
 	case len(target) == 1:
-		u, err := url.Parse(target[0])
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-			return nil, errors.New("expected an HTTPS endpoint without user info or fragment")
+		u, err := httpsEndpoint(target[0])
+		if err != nil {
+			return nil, err
 		}
 		if !bearerToken.MatchString(b.bearer) {
 			return nil, errors.New("set CLAVIGO_UPSTREAM_TOKEN")
@@ -66,6 +74,7 @@ func newBroker(name string, target []string) (*broker, error) {
 	if json.Unmarshal([]byte(os.Getenv("CLAVIGO_CLIENTS")), &clients) != nil || len(clients) == 0 {
 		return nil, errors.New("set CLAVIGO_CLIENTS to a JSON object mapping client names to tokens")
 	}
+	b.identities = clients
 	for name, token := range clients {
 		if !resourceName.MatchString(name) || !bearerToken.MatchString(token) || token == b.bearer || token == string(b.disclosure) || b.clients[token] != "" {
 			return nil, errors.New("use valid client names and distinct bearer tokens")
@@ -79,11 +88,25 @@ func newBroker(name string, target []string) (*broker, error) {
 			return nil, errors.New("approval lifetime must be positive and at most 15m")
 		}
 	}
+	if target[0] == "--vault" {
+		v, err := openVault()
+		if err != nil {
+			return nil, err
+		}
+		b.binding, err = v.binding(name)
+		if err == nil && b.binding.target != disclosureTarget {
+			b.endpoint, err = httpsEndpoint(b.binding.target)
+		}
+		if err != nil {
+			v.db.Close()
+			return nil, err
+		}
+	}
 	return b, nil
 }
 
 func (b *broker) approvalAction() string {
-	if b.disclosure != nil {
+	if b.endpoint == nil {
 		return "disclose"
 	}
 	return "approve"
@@ -102,7 +125,7 @@ func (b *broker) clientAPI() http.Handler {
 		}
 	}
 	mux := http.NewServeMux()
-	if b.disclosure != nil {
+	if b.endpoint == nil {
 		mux.HandleFunc("POST /disclosures/"+b.name, auth(b.create))
 		mux.HandleFunc("POST /collect/{id}", auth(b.redeem))
 	} else {
@@ -121,6 +144,13 @@ func (b *broker) create(w http.ResponseWriter, r *http.Request, client string) {
 	id := rand.Text()
 	a := &approval{client: client,
 		reason: string(reason), expires: time.Now().Add(b.ttl), decided: make(chan struct{})}
+	if b.binding != nil {
+		a.path, a.version, err = b.binding.current()
+		if err != nil {
+			w.WriteHeader(http.StatusGone)
+			return
+		}
+	}
 	b.mu.Lock()
 	if len(b.pending) >= 128 {
 		b.mu.Unlock()
@@ -148,6 +178,10 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, client string) {
 	b.mu.Lock()
 	a := b.pending[id]
 	b.mu.Unlock()
+	if a == nil && b.binding != nil {
+		b.dispatch(w, r, id, client)
+		return
+	}
 	if a == nil || a.client != client {
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -177,12 +211,33 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, client string) {
 		w.WriteHeader(status)
 		return
 	}
-	if b.disclosure != nil {
+	b.dispatch(w, r, id, client)
+}
+
+func (b *broker) dispatch(w http.ResponseWriter, r *http.Request, id, client string) {
+	value := b.disclosure
+	if b.binding != nil {
+		var err error
+		value, err = b.spend(id, client)
+		if err == sql.ErrNoRows {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+	}
+	if b.endpoint == nil {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Length", strconv.Itoa(len(b.disclosure)))
-		w.Write(b.disclosure)
+		w.Header().Set("Content-Length", strconv.Itoa(len(value)))
+		w.Write(value)
 		return
 	}
-	b.relay(w, r)
+	bearer := b.bearer
+	if b.binding != nil {
+		bearer = string(value)
+	}
+	b.relay(w, r, bearer)
 }

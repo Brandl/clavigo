@@ -15,4 +15,6 @@ An approval link may appear in shell history or a notification preview. Opening 
 
 A disclosure approval gives the client the credential’s full authority, including use outside Clavigo. Revoking the grant cannot recall it. Rotate the upstream credential if the recipient loses trust. Never approve disclosure based on an executable name or a container label.
 
-Keep the vault key separate from the database and its backups. Before storing a real credential, demonstrate recovery on a clean host and verify that logs, errors and audit exports contain no secret values.
+The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM using Go’s random-nonce API. Authenticated data binds the ciphertext to the secret ID and version. Paths, descriptions, field names, resource bindings and audit metadata remain readable. Protect database integrity: encryption does not defend against an administrator who can rewrite bindings or roll back the database.
+
+Keep the key separate from the database and its encrypted backups. Before storing a real credential, demonstrate recovery on a clean host and verify that logs, errors and audit exports contain no secret values.

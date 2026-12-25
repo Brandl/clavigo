@@ -30,7 +30,7 @@ After you choose **Disclose credential**, Clavigo replaces itself with Python. T
 | Run an existing SDK that authenticates its own requests | Borrow into an environment variable | Release the key to the client launching the process |
 | Start a container that expects a credential file | Borrow into tmpfs | Release the bytes to the client writing the file |
 
-## Organizing secrets (planned)
+## Organizing secrets
 
 A **secret** stores values. A **resource** defines what a client can ask Clavigo to do with them. A **grant** authorizes a particular client to use that resource. Knowing a secret’s path grants no access.
 
@@ -50,35 +50,13 @@ github/automation
 - Folders are implied. Adding `github/personal` makes `github` browsable. `github` can also hold a secret of its own. A branch disappears when neither it nor its descendants contain a secret.
 - Each secret has a stable ID. Moving it preserves its history and resource bindings. A move changes where you find it, not who may use it.
 
-Use the default field `value` for a single key. Keep fields that must rotate together in one version. For example, these two records illustrate the planned vault model, not server configuration:
+A single key uses the field `value`. Use `put PATH --json` for related values that rotate together, such as a username and password. Each resource selects one field. An HTTPS relay and a disclosure can reference the same field, but each requires its own binding and approval.
 
-```yaml
-path: providers/openai/development
-fields:
-  value: <api-key>
----
-path: customers/acme/production/database
-description: Reporting account
-fields:
-  username: reporting
-  password: <password>
-```
-
-A resource selects only the fields it needs. Two resources could use the same OpenAI key: one brokers model listings, another discloses the key to a trusted development tool. Permission to use the first would never imply permission to use the second. Before rotating a secret, you should be able to see every resource that depends on it.
-
-The planned CLI follows the same paths. `inspect` shows metadata, not plaintext.
-
-```text
-clavigo secrets put openai
-clavigo secrets move openai providers/openai/development
-clavigo secrets list providers/openai
-clavigo secrets inspect providers/openai/development
-clavigo secrets history providers/openai/development
-```
+See [Managing the vault](VAULT.md) for rotation, rollback, deletion and recovery.
 
 ## What runs today
 
-The prototype serves **one resource per broker process**, either a fixed HTTPS GET or a file-backed disclosure. Resource names are flat; the vault and `secrets` commands above are not implemented. Clients use a Unix socket and the operator opens a loopback URL on the broker host. Use disposable credentials: anyone who can inspect the broker process can read them.
+Each broker process serves **one named resource** from a shared SQLite vault, an environment variable or a file. Clients use a Unix socket. The operator opens a loopback URL on the broker host. The vault is managed through the local CLI, not the browser. Use disposable credentials while evaluating this prototype.
 
 ### Try it without an account
 
@@ -86,21 +64,23 @@ With Go 1.26 on Linux, run `go mod download`, then `CGO_ENABLED=0 GOPROXY=off go
 
 ### Approve a model listing
 
-In Bash, create a private directory and choose a local operator password. Use a temporary OpenAI project key restricted to reading models. The only upstream call is `GET /v1/models`.
+This Bash walkthrough uses a temporary vault. Choose a local operator password at `init`. At `secrets put`, enter a disposable OpenAI project key restricted to reading models. The only upstream call is `GET /v1/models`.
 
 ```bash
 CGO_ENABLED=0 go build -o clavigo .
 work=$(mktemp -d)
+export CLAVIGO_VAULT="$work/vault.db"
+export CLAVIGO_KEY_FILE="$(mktemp -d)/vault.key"
 export CLAVIGO_SOCKET="$work/broker.sock"
 export CLAVIGO_CLIENT_TOKEN="$(openssl rand -hex 32)"
 ./clavigo init "$work/operator.json"
-read -rsp 'OpenAI project key: ' key; echo
+./clavigo vault init
+./clavigo secrets put providers/openai/dev
+./clavigo resources bind openai-models providers/openai/dev value https://api.openai.com/v1/models
 CLAVIGO_OPERATOR_FILE="$work/operator.json" \
 CLAVIGO_CLIENTS="{\"agentic\":\"$CLAVIGO_CLIENT_TOKEN\"}" \
-CLAVIGO_UPSTREAM_TOKEN="$key" \
-./clavigo server openai-models https://api.openai.com/v1/models &
+./clavigo server openai-models --vault &
 broker=$!
-unset key
 ```
 
 Once the broker reports `Listening`, run:
@@ -111,7 +91,7 @@ Once the broker reports `Listening`, run:
 
 Open the printed link, sign in and choose **Approve once** or **Deny**. The link alone authorizes nothing. The CLI writes the model list to stdout and prompts or errors to stderr. A failed upstream call still spends the approval.
 
-Run `kill "$broker"` to stop. Restarting invalidates all requests and approvals. To reset the local password, stop the broker, initialize a new file and restart with that file.
+Run `kill "$broker"` to stop. If the broker restarted after approval but before dispatch, the same client can run `./clavigo resume APPROVAL_ID` using the last segment of the link. Spent approvals cannot be replayed. To reset the local password, stop the broker, initialize a new operator file and restart with that file.
 
 ### Use OpenID Connect instead
 

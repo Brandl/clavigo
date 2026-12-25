@@ -1,0 +1,44 @@
+# Managing the vault
+
+Run these commands on the broker host. Anyone with the database and unlock key can manage all credentials without a browser login. Give workloads only their own client token and access to the broker socket. Keep both vault files outside client mounts and source repositories.
+
+## Initialize once
+
+Set `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` to absolute file paths in separate, private directories. Run `clavigo vault init`. It creates a SQLite database and a random 32-byte key, both owner-only, without replacing existing files. Back up the key separately. The operator password cannot recover it.
+
+## Store and rotate
+
+```sh
+clavigo secrets put openai --description 'Development project'
+clavigo secrets move openai providers/openai/dev
+clavigo secrets list providers/openai
+clavigo secrets inspect providers/openai/dev
+clavigo secrets history providers/openai/dev
+```
+
+`put` prompts without echo on a terminal. Piped input is exact, including trailing newlines; a newline makes a bearer token invalid. Input is limited to 64 KiB. For named fields, `put PATH --json` accepts a single object of nonempty strings, such as `{"username":"demo","password":"example"}`. Use letters, digits, `_` and `-` for field and resource names, starting with a letter or digit.
+
+Each `put` replaces **all fields** and appends a version. A write that breaks an existing binding fails. `clavigo secrets rollback providers/openai/dev 1` copies version 1 into a new version. Neither command changes the key at the provider. Rotate there first, update Clavigo, verify a fresh request and revoke the old key.
+
+## Bind one field
+
+```sh
+clavigo resources bind models providers/openai/dev value https://api.openai.com/v1/models
+clavigo resources bind sdk providers/openai/dev value --disclose
+clavigo resources list
+```
+
+These are independent permissions. Omit the second binding unless a client should be able to request plaintext. The endpoint must be HTTPS without user info, query or fragment. Keep secrets out of paths, descriptions, field names and URLs: this metadata is readable in SQLite.
+
+Start `clavigo server models --vault` with the [operator and client settings](README.md#approve-a-model-listing). The server reads the current version for each new request. Rotation invalidates unused grants and prevents approval of stale requests. Moving a path preserves bindings. To change a destination, unbind and recreate the resource, then restart its broker.
+
+`clavigo resources unbind sdk` removes that binding and its outstanding grants. Unbind all dependents before `clavigo secrets delete PATH`. Deletion is reversible with `clavigo secrets restore PATH`; it does not erase historical ciphertext or recreate bindings.
+
+## Recover without reviving access
+
+1. Run `clavigo vault backup /private/backup.clavigo` to create a new authenticated, encrypted snapshot. The broker can stay online. This implementation holds the snapshot in memory and caps it at 128 MiB.
+2. On the recovery host, point `CLAVIGO_KEY_FILE` at the separately recovered key and `CLAVIGO_VAULT` at a **new** database path. Run `clavigo vault restore /private/backup.clavigo`.
+3. Run `clavigo resources list`. Check every destination and disclosure against current policy. Remove stale bindings and replace credentials revoked since the snapshot. Review client and operator settings separately; the backup excludes them.
+4. Run `clavigo vault activate --reviewed` and start the broker. Requests require fresh approval. Copying a live database instead of using this procedure can replay old state.
+
+`clavigo vault audit` emits local management, approval and grant consumption events as JSON lines. A spend records authorization before dispatch, not evidence that a provider completed the operation.

@@ -1,6 +1,6 @@
 # What an approval means
 
-One broker process owns one fixed destination and credential. The current revision lasts only for that process. A restart discards pending and approved requests. SQLite persistence is planned for milestone 3.
+One broker process pins a resource revision. A vault binding selects a stable secret ID and one field. Its credential version is fixed when the client requests review. Standalone environment and file resources remain process-local.
 
 Machine tokens authenticate clients over a Unix socket. Local password and OIDC sign-in both produce a one-request review form on a separate loopback listener. Only the authenticated form can record a decision; only the requesting machine can collect the result.
 
@@ -9,13 +9,13 @@ Machine tokens authenticate clients over a Unix socket. Local password and OIDC 
 A resource names a destination, an upstream identity and the operations a connector can enforce. The operator configures it. The client asks for access by name.
 
 1. Resolve the name to an immutable revision. Show the operator the authenticated client, effective operation, destination, account and limits. Label the client’s reason as unverified.
-2. Policy sets the ceiling. The operator can narrow the request or deny it. A grant belongs to the requesting identity and the reviewed revision. Changing the destination, credential binding or policy invalidates pending requests and grants.
-3. Before opening a session, check the identity, revision, expiry and remaining uses in one transaction. Reserve the use before contacting the upstream. A lost response costs a use: Clavigo cannot know whether the upstream acted.
-4. Record the outcome without payloads or credentials. Revocation blocks new sessions and cancels active ones. It cannot undo work already accepted upstream.
+2. A vault approval persists only if the binding and version still match. Unreviewed requests and browser forms disappear on restart. The client must present its original token and request ID to redeem an unused grant.
+3. Delete the matching, unexpired grant and read its selected credential in one SQLite write transaction. Commit the spend event before contacting the upstream or releasing plaintext. A lost response costs a use.
+4. Rotation removes outstanding grants. Unbinding removes the revision, so recreating a resource of the same name cannot recover its grants. Neither operation stops a request already dispatched.
 
 A grant answers “may I start?” A session is the work that can still be stopped. A standing approval can outlive a session without becoming a permanent client token.
 
-Restoring an old backup can resurrect revoked access. Restore credentials into a sealed broker, invalidate all requests and grants, and require policy review before reopening access.
+Snapshots omit grants. A restored vault refuses to serve resources until an administrator reviews its bindings and explicitly activates it.
 
 ## What the client receives
 

@@ -20,10 +20,12 @@ func unixTransport(socket string) *http.Transport {
 }
 
 func request(socket, name, reason string) error {
-	return exchange(socket, "/requests/"+name, "/redeem/", reason, func(body io.Reader) error {
-		_, err := io.Copy(os.Stdout, body)
-		return err
-	})
+	return exchange(socket, "/requests/"+name, "/redeem/", reason, printResponse)
+}
+
+func printResponse(body io.Reader) error {
+	_, err := io.Copy(os.Stdout, body)
+	return err
 }
 
 func exchange(socket, create, redeem, reason string, consume func(io.Reader) error) error {
@@ -55,20 +57,23 @@ func exchange(socket, create, redeem, reason string, consume func(io.Reader) err
 		req.Header.Set("Authorization", "Bearer "+token)
 		return transport.RoundTrip(req)
 	}
-	created, err := post(create, reason)
-	if err != nil {
-		return err
+	if create != "" {
+		created, err := post(create, reason)
+		if err != nil {
+			return err
+		}
+		created.Body.Close()
+		if created.StatusCode != http.StatusCreated {
+			return fmt.Errorf("request failed: %s", created.Status)
+		}
+		link, err := created.Location()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "Waiting for approval:", link)
+		redeem += path.Base(link.Path)
 	}
-	created.Body.Close()
-	if created.StatusCode != http.StatusCreated {
-		return fmt.Errorf("request failed: %s", created.Status)
-	}
-	link, err := created.Location()
-	if err != nil {
-		return err
-	}
-	fmt.Fprintln(os.Stderr, "Waiting for approval:", link)
-	resp, err := post(redeem+path.Base(link.Path), "")
+	resp, err := post(redeem, "")
 	if err != nil {
 		return err
 	}

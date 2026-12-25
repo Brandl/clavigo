@@ -1,0 +1,141 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"time"
+)
+
+const disclosureTarget = "--disclose"
+
+func httpsEndpoint(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+		return nil, errors.New("expected an HTTPS endpoint without user info or fragment")
+	}
+	return u, nil
+}
+
+func compatible(value []byte, target string) bool {
+	return len(value) > 0 && (target == disclosureTarget || bearerToken.Match(value))
+}
+
+func (v *vault) bind(name, path, field, target string) error {
+	if !resourceName.MatchString(name) || !validPath(path) || !resourceName.MatchString(field) {
+		return errors.New("invalid name, path or field")
+	}
+	if target != disclosureTarget {
+		u, err := httpsEndpoint(target)
+		if err != nil {
+			return err
+		}
+		if u.RawQuery != "" {
+			return errors.New("vault endpoints must not contain a query string")
+		}
+	}
+	return v.write(func(tx *sql.Tx) error {
+		var id string
+		var n int
+		if err := tx.QueryRow(`SELECT id,version FROM secrets WHERE path=? AND deleted=0`, path).Scan(&id, &n); err != nil {
+			return err
+		}
+		values, err := v.readVersion(tx, id, n)
+		if err != nil {
+			return err
+		}
+		if !compatible(values[field], target) {
+			return errors.New("missing or incompatible field; HTTPS requires a bearer token")
+		}
+		_, err = tx.Exec(`INSERT INTO resources(name,revision,secret,field,target) VALUES(?,?,?,?,?)`, name, rand.Text(), id, field, target)
+		if err != nil {
+			return err
+		}
+		return event(tx, "bind", name, "operator")
+	})
+}
+
+func (v *vault) unbind(name string) error {
+	return v.write(func(tx *sql.Tx) error {
+		if err := tx.QueryRow(`DELETE FROM resources WHERE name=? RETURNING name`, name).Scan(&name); err != nil {
+			return err
+		}
+		return event(tx, "unbind", name, "operator")
+	})
+}
+
+type binding struct {
+	*vault
+	revision, secret, field, target string
+}
+
+func (v *vault) binding(name string) (*binding, error) {
+	r := &binding{vault: v}
+	err := v.db.QueryRow(`SELECT revision,secret,field,target FROM resources,vault WHERE name=? AND needs_review=0`, name).Scan(&r.revision, &r.secret, &r.field, &r.target)
+	if err == sql.ErrNoRows {
+		return nil, errors.New("resource unavailable; check the binding and restore review")
+	}
+	return r, err
+}
+
+// A server pins the binding, not the credential version. Rotation is visible
+// on the next request; replacing a binding requires a server restart.
+func (r *binding) current() (string, int, error) {
+	var path string
+	var version int
+	err := r.db.QueryRow(`SELECT s.path,s.version FROM resources r JOIN secrets s ON s.id=r.secret WHERE r.revision=? AND s.deleted=0`, r.revision).Scan(&path, &version)
+	return path, version, err
+}
+
+func (b *broker) proof(id, client string) []byte {
+	// Reusing a client name with a different token must not transfer its grants.
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s", b.binding.revision, client, b.identities[client], id)
+	return h.Sum(nil)
+}
+
+func (b *broker) authorize(id string, a *approval) error {
+	r := b.binding
+	return r.write(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM grants WHERE expires<=?`, time.Now().UnixNano()); err != nil {
+			return err
+		}
+		result, err := tx.Exec(`INSERT INTO grants(proof,revision,version,expires)
+		 SELECT ?,r.revision,s.version,? FROM resources r JOIN secrets s ON s.id=r.secret
+		 WHERE r.revision=? AND s.version=? AND s.deleted=0`, b.proof(id, a.client), a.expires.UnixNano(), r.revision, a.version)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return errors.New("credential changed")
+		}
+		return event(tx, "authorize", b.name, a.client)
+	})
+}
+
+func (b *broker) spend(id, client string) ([]byte, error) {
+	r := b.binding
+	var value []byte
+	err := r.write(func(tx *sql.Tx) error {
+		var n int
+		err := tx.QueryRow(`DELETE FROM grants WHERE proof=? AND revision=? AND expires>?
+		 AND version=(SELECT version FROM secrets WHERE id=? AND deleted=0) RETURNING version`,
+			b.proof(id, client), r.revision, time.Now().UnixNano(), r.secret).Scan(&n)
+		if err != nil {
+			return err
+		}
+		values, err := r.readVersion(tx, r.secret, n)
+		if err != nil {
+			return err
+		}
+		value = values[r.field]
+		if !compatible(value, r.target) {
+			return errors.New("credential unavailable")
+		}
+		return event(tx, "spend", b.name, client)
+	})
+	return value, err
+}

@@ -14,11 +14,14 @@ import (
 )
 
 const usage = `usage: clavigo init OPERATOR_FILE
+       clavigo server NAME --vault
        clavigo server NAME HTTPS_URL
        clavigo server NAME --disclose-file PATH
        clavigo request NAME [--reason TEXT]
+       clavigo resume APPROVAL_ID
        clavigo run --secret NAME:VARIABLE -- COMMAND [ARG...]
-       clavigo materialize NAME PATH`
+       clavigo materialize NAME PATH
+` + managementUsage
 
 var resourceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)
 var bearerToken = regexp.MustCompile(`^[a-zA-Z0-9._~+/-]+=*$`)
@@ -31,6 +34,9 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && (args[0] == "vault" || args[0] == "secrets" || args[0] == "resources") {
+		return manage(args)
+	}
 	if len(args) == 2 && args[0] == "init" {
 		return initOperator(args[1])
 	}
@@ -48,6 +54,8 @@ func run(args []string) error {
 		return runWithSecret(socket, args[2], args[4:])
 	case args[0] == "materialize" && len(args) == 3:
 		return materialize(socket, args[1], args[2])
+	case args[0] == "resume" && len(args) == 2:
+		return exchange(socket, "", "/redeem/"+args[1], "", printResponse)
 	case args[0] == "request" && len(args) == 2:
 		return request(socket, args[1], "")
 	case args[0] == "request" && len(args) == 4 && args[2] == "--reason":
@@ -61,6 +69,9 @@ func serve(socket, name string, target []string) error {
 	b, err := newBroker(name, target)
 	if err != nil {
 		return err
+	}
+	if b.binding != nil {
+		defer b.binding.db.Close()
 	}
 	addr := os.Getenv("CLAVIGO_LISTEN")
 	if addr == "" {

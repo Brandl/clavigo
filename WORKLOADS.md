@@ -2,7 +2,9 @@
 
 Choose **relay** when the application can call a named endpoint. Choose **disclosure** only when the application must authenticate for itself. A deadline limits when Clavigo will hand over a value. It cannot expire a copy the application kept.
 
-## Try a disclosure
+To serve a vault field, run `clavigo resources bind newsdata providers/newsdata value --disclose`, then `clavigo server newsdata --vault` with the [broker settings](README.md#approve-a-model-listing). Only the broker needs the vault files.
+
+## Try a disclosure without a vault
 
 Build `clavigo` as in the [README](README.md). Start a separate broker with a disposable value. `--disclose-file` reads the file once at startup, preserving all bytes including trailing newlines (1–65536 bytes). This is a plaintext input, not an encrypted vault.
 

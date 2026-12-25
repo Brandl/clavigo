@@ -20,6 +20,8 @@ var page = template.Must(template.New("approval").Parse(approvalHTML))
 type reviewPage struct {
 	Local                                              bool
 	ID, Proof, Client, Name, Endpoint, Expires, Reason string
+	Path, Field                                        string
+	Version                                            int
 }
 
 func (b *broker) operatorUI() (http.Handler, error) {
@@ -84,6 +86,9 @@ func (b *broker) review(w http.ResponseWriter, id string) {
 	if b.endpoint != nil {
 		view.Endpoint = b.endpoint.String()
 	}
+	if b.binding != nil {
+		view.Path, view.Field, view.Version = a.path, b.binding.field, a.version
+	}
 	page.Execute(w, view)
 }
 
@@ -99,6 +104,15 @@ func (b *broker) decide(w http.ResponseWriter, r *http.Request) {
 		b.mu.Unlock()
 		http.Error(w, "Review is invalid or expired", http.StatusForbidden)
 		return
+	}
+	if b.binding != nil && decision != "deny" {
+		if err := b.authorize(r.PathValue("id"), a); err != nil {
+			a.decision = "deny"
+			close(a.decided)
+			b.mu.Unlock()
+			http.Error(w, "Could not record approval. Request a fresh review.", http.StatusConflict)
+			return
+		}
 	}
 	a.decision = decision
 	close(a.decided)
