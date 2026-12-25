@@ -17,6 +17,10 @@ A grant answers “may I start?” A session is the work that can still be stopp
 
 Restoring an old backup can resurrect revoked access. Restore credentials into a sealed broker, invalidate all requests and grants, and require policy review before reopening access.
 
+## What the client receives
+
+A resource fixes the result of redemption. A relay returns the upstream response; disclosure returns the credential itself. Both spend a grant before sending anything. The client cannot switch modes. Environment variables and files are [client delivery choices](WORKLOADS.md), not enforceable restrictions on a disclosed value.
+
 ## Protocol boundaries
 
 **HTTP:** Start with one fixed HTTPS GET per session. Build a fresh request from the registered URL and inject one configured header. Accept no caller URL, headers or body. Do not follow redirects. Return the status, content type and body, not upstream cookies. No provider SDK is needed.

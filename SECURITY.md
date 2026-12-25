@@ -13,4 +13,6 @@ In single-user mode, create or reset the operator password from the broker host 
 
 An approval link may appear in shell history or a notification preview. Opening it must have no side effects. Approval requires an authenticated, authorized action protected against cross-site requests.
 
+A disclosure approval gives the client the credential’s full authority, including use outside Clavigo. Revoking the grant cannot recall it. Rotate the upstream credential if the recipient loses trust. Never approve disclosure based on an executable name or a container label.
+
 Keep the vault key separate from the database and its backups. Before storing a real credential, demonstrate recovery on a clean host and verify that logs, errors and audit exports contain no secret values.

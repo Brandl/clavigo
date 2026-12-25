@@ -25,6 +25,13 @@ Review one milestone at a time. After a change lands, check and strike the compl
 - [x] ~~Race two redemptions and count one upstream request even when the response is lost.~~ (d5a4c87)
 - [x] ~~Repeat with OIDC. Reject the wrong subject and fail closed when discovery fails.~~ (d5a4c87)
 
+## 2a. Hand a disposable credential to a workload
+
+- [ ] Keep relay and disclosure mutually exclusive. Require explicit approval to release plaintext to a named client.
+- [ ] Start an unmodified process with one injected variable. Preserve its exit status and omit broker settings.
+- [ ] Publish a complete file on Linux tmpfs without replacing an existing target. Fail closed on disk.
+- [ ] Exercise the handoff in a rootless container with a mounted client identity and no network.
+
 ## 3. Recover the vault without restoring access
 
 - [ ] Store encrypted credential versions and authorization state in SQLite. Keep unlock material outside the database.
@@ -49,6 +56,12 @@ Review one milestone at a time. After a change lands, check and strike the compl
   - [ ] Enforce use counts and concurrency limits across clients. Show remaining access on the dashboard.
   - [ ] Disable a machine and verify its active sessions close and outstanding grants fail.
 - [ ] Trace a request from decision to termination by audit ID without recording credentials or traffic contents.
+
+## 5a. Run unattended workloads
+
+- [ ] Authenticate remote agents over TLS. Bind a workload profile to permitted resources and delivery modes.
+- [ ] Renew scoped grants in a sidecar. Report readiness without triggering approval loops on restart.
+- [ ] Validate an audience-bound Kubernetes ServiceAccount token. Demonstrate an init container handing off a file without sharing its identity with the app.
 
 ## 6. Open and terminate an SSH shell
 
