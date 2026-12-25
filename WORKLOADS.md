@@ -47,7 +47,7 @@ podman run --rm --network=none --read-only --cap-drop=ALL \
   --entrypoint /clavigo alpine:3.22 run --secret example:APP_KEY -- sh -c 'test -n "$APP_KEY"'
 ```
 
-Stop the example with `kill "$broker"; wait "$broker"` and remove the temporary directory created above. To test against an existing local image with `sh` and `sha256sum`, run `go test -count=1 -run '^TestWorkload$' -podman-image=IMAGE`.
+Stop the example with `kill "$broker"; wait "$broker"` and remove the temporary directory created above. To test against an existing local image with `sh` and `sha256sum`, run `go test -count=1 -run '^TestWorkload$' ./integration -podman-image=IMAGE`.
 
 ## Hand off a file
 

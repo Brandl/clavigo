@@ -1,4 +1,4 @@
-package main
+package integration
 
 import (
 	"bytes"
@@ -149,16 +149,11 @@ func TestVaultLifecycle(t *testing.T) {
 	cli("", true, "vault", "restore", backup)
 	cli("", false, "vault", "restore", backup)
 	cli("", true, "resources", "list")
-	t.Setenv("CLAVIGO_VAULT", db)
-	t.Setenv("CLAVIGO_KEY_FILE", key)
-	v, err := openVault()
-	if err != nil {
-		t.Fatal(err)
+	blocked := exec.CommandContext(t.Context(), binary, "server", "openai-models", "--vault")
+	blocked.Env = append(env(), "CLAVIGO_SOCKET="+filepath.Join(dir, "blocked.sock"), `CLAVIGO_CLIENTS={"agentic":"local-test-client"}`)
+	if data, err := blocked.CombinedOutput(); err == nil || !bytes.Contains(data, []byte("restore review")) {
+		t.Fatal("restored broker did not require review")
 	}
-	if _, err = v.binding("openai-models"); err == nil {
-		t.Fatal("restore served without review")
-	}
-	v.db.Close()
 	cli("", true, "vault", "activate", "--reviewed")
 	d = launch()
 	resume(d, id, clientToken, false)

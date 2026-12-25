@@ -1,6 +1,8 @@
-package main
+package relay
 
 import (
+	"net/url"
+
 	"context"
 	"io"
 	"net/http"
@@ -10,10 +12,10 @@ import (
 // A fresh connection prevents net/http from retrying a GET on a stale connection.
 var upstream = &http.Transport{DisableKeepAlives: true, DisableCompression: true, TLSHandshakeTimeout: 10 * time.Second}
 
-func (b *broker) relay(w http.ResponseWriter, r *http.Request, bearer string) {
+func GET(endpoint *url.URL, w http.ResponseWriter, r *http.Request, bearer string) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	req := &http.Request{Method: http.MethodGet, URL: b.endpoint, Header: make(http.Header)}
+	req := &http.Request{Method: http.MethodGet, URL: endpoint, Header: make(http.Header)}
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	// RoundTrip never follows redirects. Even a same-host redirect is outside the grant.
 	resp, err := upstream.RoundTrip(req.WithContext(ctx))

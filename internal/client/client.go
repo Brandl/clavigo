@@ -1,4 +1,4 @@
-package main
+package client
 
 import (
 	"context"
@@ -11,6 +11,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/Brandl/clavigo/internal/credential"
 )
 
 func unixTransport(socket string) *http.Transport {
@@ -19,7 +21,7 @@ func unixTransport(socket string) *http.Transport {
 	}}
 }
 
-func request(socket, name, reason string) error {
+func Request(socket, name, reason string) error {
 	return exchange(socket, "/requests/"+name, "/redeem/", reason, printResponse)
 }
 
@@ -34,13 +36,13 @@ func exchange(socket, create, redeem, reason string, consume func(io.Reader) err
 		if token != "" {
 			return errors.New("choose one client token source")
 		}
-		value, err := readSecret(file)
+		value, err := credential.ReadFile(file)
 		if err != nil {
 			return err
 		}
 		token = strings.TrimSpace(string(value))
 	}
-	if !bearerToken.MatchString(token) {
+	if !credential.ValidToken(token) {
 		return errors.New("set CLAVIGO_CLIENT_TOKEN or CLAVIGO_CLIENT_TOKEN_FILE")
 	}
 	if len(reason) > 512 {
@@ -93,3 +95,5 @@ func exchange(socket, create, redeem, reason string, consume func(io.Reader) err
 	}
 	return consume(resp.Body)
 }
+
+func Resume(socket, id string) error { return exchange(socket, "", "/redeem/"+id, "", printResponse) }

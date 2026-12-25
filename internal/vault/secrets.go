@@ -1,4 +1,4 @@
-package main
+package vault
 
 import (
 	"bytes"
@@ -13,6 +13,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Brandl/clavigo/internal/credential"
 )
 
 type fields map[string][]byte
@@ -44,7 +46,7 @@ func namedFields(data []byte) (fields, error) {
 		token, err := d.Token()
 		name, ok := token.(string)
 		var value string
-		if err != nil || !ok || !resourceName.MatchString(name) || out[name] != nil || d.Decode(&value) != nil || value == "" {
+		if err != nil || !ok || !credential.ValidName(name) || out[name] != nil || d.Decode(&value) != nil || value == "" {
 			return nil, invalid
 		}
 		out[name] = []byte(value)

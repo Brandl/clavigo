@@ -1,4 +1,4 @@
-package main
+package broker
 
 import (
 	"bufio"
@@ -25,7 +25,7 @@ func passwordHash(password, salt []byte) []byte {
 	return argon2.IDKey(password, salt, 3, 64*1024, 4, 32)
 }
 
-func initOperator(path string) error {
+func InitOperator(path string) error {
 	var password []byte
 	if term.IsTerminal(int(os.Stdin.Fd())) {
 		fmt.Fprint(os.Stderr, "New operator password: ")

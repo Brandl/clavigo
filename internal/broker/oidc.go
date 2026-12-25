@@ -1,4 +1,4 @@
-package main
+package broker
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/Brandl/clavigo/internal/credential"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
@@ -36,7 +38,7 @@ func (b *broker) registerOIDC(mux *http.ServeMux, issuer string) error {
 
 	mux.HandleFunc("POST /login/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
-		if !resourceName.MatchString(id) {
+		if !credential.ValidName(id) {
 			http.NotFound(w, r)
 			return
 		}

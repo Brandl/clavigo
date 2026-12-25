@@ -1,4 +1,4 @@
-package main
+package vault
 
 import (
 	"crypto/rand"
@@ -6,30 +6,21 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/url"
 	"time"
+
+	"github.com/Brandl/clavigo/internal/credential"
 )
 
-const disclosureTarget = "--disclose"
-
-func httpsEndpoint(raw string) (*url.URL, error) {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-		return nil, errors.New("expected an HTTPS endpoint without user info or fragment")
-	}
-	return u, nil
-}
-
 func compatible(value []byte, target string) bool {
-	return len(value) > 0 && (target == disclosureTarget || bearerToken.Match(value))
+	return len(value) > 0 && (target == credential.Disclosure || credential.ValidToken(string(value)))
 }
 
 func (v *vault) bind(name, path, field, target string) error {
-	if !resourceName.MatchString(name) || !validPath(path) || !resourceName.MatchString(field) {
+	if !credential.ValidName(name) || !validPath(path) || !credential.ValidName(field) {
 		return errors.New("invalid name, path or field")
 	}
-	if target != disclosureTarget {
-		u, err := httpsEndpoint(target)
+	if target != credential.Disclosure {
+		u, err := credential.HTTPS(target)
 		if err != nil {
 			return err
 		}
@@ -67,63 +58,74 @@ func (v *vault) unbind(name string) error {
 	})
 }
 
-type binding struct {
+// Binding pins one resource revision. Spend is the only method that returns plaintext.
+type Binding struct {
 	*vault
-	revision, secret, field, target string
+	name, revision, secret, field, target string
 }
 
-func (v *vault) binding(name string) (*binding, error) {
-	r := &binding{vault: v}
-	err := v.db.QueryRow(`SELECT revision,secret,field,target FROM resources,vault WHERE name=? AND needs_review=0`, name).Scan(&r.revision, &r.secret, &r.field, &r.target)
-	if err == sql.ErrNoRows {
-		return nil, errors.New("resource unavailable; check the binding and restore review")
+func OpenBinding(name string) (*Binding, error) {
+	v, err := openVault()
+	if err != nil {
+		return nil, err
 	}
-	return r, err
+	r := &Binding{vault: v, name: name}
+	err = v.db.QueryRow(`SELECT revision,secret,field,target FROM resources,vault WHERE name=? AND needs_review=0`, name).Scan(&r.revision, &r.secret, &r.field, &r.target)
+	if err != nil {
+		v.db.Close()
+		if err == sql.ErrNoRows {
+			err = errors.New("resource unavailable; check the binding and restore review")
+		}
+		return nil, err
+	}
+	return r, nil
 }
+
+func (r *Binding) Close() error   { return r.db.Close() }
+func (r *Binding) Field() string  { return r.field }
+func (r *Binding) Target() string { return r.target }
 
 // A server pins the binding, not the credential version. Rotation is visible
 // on the next request; replacing a binding requires a server restart.
-func (r *binding) current() (string, int, error) {
+func (r *Binding) Current() (string, int, error) {
 	var path string
 	var version int
 	err := r.db.QueryRow(`SELECT s.path,s.version FROM resources r JOIN secrets s ON s.id=r.secret WHERE r.revision=? AND s.deleted=0`, r.revision).Scan(&path, &version)
 	return path, version, err
 }
 
-func (b *broker) proof(id, client string) []byte {
+func (r *Binding) proof(id, client, token string) []byte {
 	// Reusing a client name with a different token must not transfer its grants.
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s", b.binding.revision, client, b.identities[client], id)
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s", r.revision, client, token, id)
 	return h.Sum(nil)
 }
 
-func (b *broker) authorize(id string, a *approval) error {
-	r := b.binding
+func (r *Binding) Authorize(id, client, token string, version int, expires time.Time) error {
 	return r.write(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`DELETE FROM grants WHERE expires<=?`, time.Now().UnixNano()); err != nil {
 			return err
 		}
 		result, err := tx.Exec(`INSERT INTO grants(proof,revision,version,expires)
 		 SELECT ?,r.revision,s.version,? FROM resources r JOIN secrets s ON s.id=r.secret
-		 WHERE r.revision=? AND s.version=? AND s.deleted=0`, b.proof(id, a.client), a.expires.UnixNano(), r.revision, a.version)
+		 WHERE r.revision=? AND s.version=? AND s.deleted=0`, r.proof(id, client, token), expires.UnixNano(), r.revision, version)
 		if err != nil {
 			return err
 		}
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
 			return errors.New("credential changed")
 		}
-		return event(tx, "authorize", b.name, a.client)
+		return event(tx, "authorize", r.name, client)
 	})
 }
 
-func (b *broker) spend(id, client string) ([]byte, error) {
-	r := b.binding
+func (r *Binding) Spend(id, client, token string) ([]byte, error) {
 	var value []byte
 	err := r.write(func(tx *sql.Tx) error {
 		var n int
 		err := tx.QueryRow(`DELETE FROM grants WHERE proof=? AND revision=? AND expires>?
 		 AND version=(SELECT version FROM secrets WHERE id=? AND deleted=0) RETURNING version`,
-			b.proof(id, client), r.revision, time.Now().UnixNano(), r.secret).Scan(&n)
+			r.proof(id, client, token), r.revision, time.Now().UnixNano(), r.secret).Scan(&n)
 		if err != nil {
 			return err
 		}
@@ -135,7 +137,10 @@ func (b *broker) spend(id, client string) ([]byte, error) {
 		if !compatible(value, r.target) {
 			return errors.New("credential unavailable")
 		}
-		return event(tx, "spend", b.name, client)
+		return event(tx, "spend", r.name, client)
 	})
-	return value, err
+	if err != nil {
+		return nil, err
+	}
+	return value, nil
 }

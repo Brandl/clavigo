@@ -1,4 +1,4 @@
-package main
+package broker
 
 import (
 	"crypto/rand"
@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/Brandl/clavigo/internal/credential"
 )
 
 //go:embed approval.html
@@ -44,7 +46,7 @@ func (b *broker) operatorUI() (http.Handler, error) {
 	}
 	mux.HandleFunc("GET /approve/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
-		if !resourceName.MatchString(id) {
+		if !credential.ValidName(id) {
 			http.NotFound(w, r)
 			return
 		}
@@ -87,7 +89,7 @@ func (b *broker) review(w http.ResponseWriter, id string) {
 		view.Endpoint = b.endpoint.String()
 	}
 	if b.binding != nil {
-		view.Path, view.Field, view.Version = a.path, b.binding.field, a.version
+		view.Path, view.Field, view.Version = a.path, b.binding.Field(), a.version
 	}
 	page.Execute(w, view)
 }
@@ -106,7 +108,7 @@ func (b *broker) decide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if b.binding != nil && decision != "deny" {
-		if err := b.authorize(r.PathValue("id"), a); err != nil {
+		if err := b.binding.Authorize(r.PathValue("id"), a.client, b.identities[a.client], a.version, a.expires); err != nil {
 			a.decision = "deny"
 			close(a.decided)
 			b.mu.Unlock()

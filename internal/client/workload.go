@@ -1,4 +1,4 @@
-package main
+package client
 
 import (
 	"bytes"
@@ -9,35 +9,15 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+
+	"github.com/Brandl/clavigo/internal/credential"
 )
-
-func readSecret(file string) ([]byte, error) {
-	f, err := os.Open(file)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return credential(f)
-}
-
-// Read a complete value before starting a process or publishing a file.
-func credential(r io.Reader) ([]byte, error) {
-	const limit = 64 << 10
-	value, err := io.ReadAll(io.LimitReader(r, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(value) == 0 || len(value) > limit {
-		return nil, errors.New("credential must contain 1 to 65536 bytes")
-	}
-	return value, nil
-}
 
 func borrow(socket, name, reason string) ([]byte, error) {
 	var value []byte
 	err := exchange(socket, "/disclosures/"+name, "/collect/", reason, func(body io.Reader) error {
 		var err error
-		value, err = credential(body)
+		value, err = credential.Read(body)
 		return err
 	})
 	return value, err
@@ -45,9 +25,9 @@ func borrow(socket, name, reason string) ([]byte, error) {
 
 var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-func runWithSecret(socket, spec string, args []string) error {
+func Run(socket, spec string, args []string) error {
 	name, variable, _ := strings.Cut(spec, ":")
-	if !resourceName.MatchString(name) || !variableName.MatchString(variable) || strings.HasPrefix(variable, "CLAVIGO_") {
+	if !credential.ValidName(name) || !variableName.MatchString(variable) || strings.HasPrefix(variable, "CLAVIGO_") {
 		return errors.New("expected NAME:VARIABLE with a non-Clavigo environment variable")
 	}
 	binary, err := exec.LookPath(args[0])

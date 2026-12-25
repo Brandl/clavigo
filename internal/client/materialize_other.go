@@ -1,9 +1,9 @@
 //go:build !linux
 
-package main
+package client
 
 import "errors"
 
-func materialize(_, _, _ string) error {
+func Materialize(_, _, _ string) error {
 	return errors.New("materialize requires Linux tmpfs")
 }

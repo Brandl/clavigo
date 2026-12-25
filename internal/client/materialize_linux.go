@@ -1,4 +1,4 @@
-package main
+package client
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func materialize(socket, name, target string) error {
+func Materialize(socket, name, target string) error {
 	dir, leaf := filepath.Split(target)
 	if !filepath.IsAbs(target) || leaf == "" || leaf == "." || leaf == ".." {
 		return errors.New("expected an absolute output file path")

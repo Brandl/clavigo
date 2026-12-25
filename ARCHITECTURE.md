@@ -1,4 +1,15 @@
-# What an approval means
+# Code map
+
+[main.go](main.go) routes commands. To audit a vault-backed request, follow these steps:
+
+1. [broker](internal/broker) authenticates machines on the Unix socket and operators on loopback. `approval.go` creates the request; `operator.go` checks the review form and records the decision.
+2. [vault](internal/vault) owns SQLite, encryption, recovery and grant accounting. In `binding.go`, `Authorize` checks the reviewed version and `Spend` commits consumption before returning the selected field. `manage.go` is the separate host administration entry point.
+3. `dispatch` in [approval.go](internal/broker/approval.go) either passes the bearer to [relay](internal/relay) for a fixed HTTPS GET or returns plaintext to the authenticated disclosure client. The relay has no vault dependency.
+4. [client](internal/client) handles the Unix socket, process launch and file handoff. It shares [credential](internal/credential) input limits and validation with the server, but imports neither broker nor vault.
+
+[Integration tests](integration) build the root command and exercise it across process boundaries. Package boundaries help review dependencies; they do not isolate privileges inside the binary.
+
+## What an approval means
 
 One broker process pins a resource revision. A vault binding selects a stable secret ID and one field. Its credential version is fixed when the client requests review. Standalone environment and file resources remain process-local.
 

@@ -1,4 +1,4 @@
-package main
+package vault
 
 import (
 	"bytes"
@@ -10,10 +10,12 @@ import (
 	"os"
 	"strconv"
 
+	"github.com/Brandl/clavigo/internal/credential"
+
 	"golang.org/x/term"
 )
 
-const managementUsage = `usage: clavigo vault init | backup FILE | restore FILE | activate --reviewed | audit
+const Usage = `usage: clavigo vault init | backup FILE | restore FILE | activate --reviewed | audit
        clavigo secrets put PATH [--json] [--description TEXT] < INPUT
        clavigo secrets list [PREFIX] | inspect PATH | history PATH
        clavigo secrets move PATH NEW_PATH | rollback PATH VERSION
@@ -21,9 +23,9 @@ const managementUsage = `usage: clavigo vault init | backup FILE | restore FILE 
        clavigo resources bind NAME PATH FIELD HTTPS_URL|--disclose
        clavigo resources list | unbind NAME`
 
-func manage(args []string) error {
+func Manage(args []string) error {
 	if len(args) < 2 {
-		return errors.New(managementUsage)
+		return errors.New(Usage)
 	}
 	if args[0] == "vault" {
 		if args[1] == "init" && len(args) == 2 {
@@ -78,7 +80,7 @@ func (v *vault) command(group, action string, args []string) error {
 			 WHERE ?1='' OR path=?1 OR instr(path,?1||'/')=1 ORDER BY path`, prefix)
 		}
 		if n == 0 {
-			return errors.New(managementUsage)
+			return errors.New(Usage)
 		}
 		path := args[0]
 		switch {
@@ -109,7 +111,7 @@ func (v *vault) command(group, action string, args []string) error {
 			return v.change(action, path, "")
 		}
 	}
-	return errors.New(managementUsage)
+	return errors.New(Usage)
 }
 
 func (v *vault) putInput(path string, args []string) error {
@@ -119,7 +121,7 @@ func (v *vault) putInput(path string, args []string) error {
 	var description *string
 	flags.Func("description", "", func(text string) error { description = &text; return nil })
 	if flags.Parse(args) != nil || flags.NArg() != 0 {
-		return errors.New(managementUsage)
+		return errors.New(Usage)
 	}
 	var data []byte
 	var err error
@@ -128,10 +130,10 @@ func (v *vault) putInput(path string, args []string) error {
 		data, err = term.ReadPassword(int(os.Stdin.Fd()))
 		fmt.Fprintln(os.Stderr)
 		if err == nil {
-			data, err = credential(bytes.NewReader(data))
+			data, err = credential.Read(bytes.NewReader(data))
 		}
 	} else {
-		data, err = credential(os.Stdin)
+		data, err = credential.Read(os.Stdin)
 	}
 	if err != nil {
 		return err

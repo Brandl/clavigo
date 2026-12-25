@@ -1,4 +1,4 @@
-package main
+package broker
 
 import (
 	"crypto/rand"
@@ -14,6 +14,10 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/relay"
+	"github.com/Brandl/clavigo/internal/vault"
 )
 
 // The broker pins one resource. Only vault-backed approvals survive a restart.
@@ -24,7 +28,7 @@ type broker struct {
 	disclosure   []byte            // Only set for a disclosure-only resource.
 	clients      map[string]string // token -> operator-assigned name
 	identities   map[string]string // name -> token, for binding grants across restarts
-	binding      *binding
+	binding      *vault.Binding
 	ttl          time.Duration
 
 	mu      sync.Mutex
@@ -50,11 +54,11 @@ func newBroker(name string, target []string) (*broker, error) {
 			return nil, errors.New("unset CLAVIGO_UPSTREAM_TOKEN when using the vault")
 		}
 	case len(target) == 1:
-		u, err := httpsEndpoint(target[0])
+		u, err := credential.HTTPS(target[0])
 		if err != nil {
 			return nil, err
 		}
-		if !bearerToken.MatchString(b.bearer) {
+		if !credential.ValidToken(b.bearer) {
 			return nil, errors.New("set CLAVIGO_UPSTREAM_TOKEN")
 		}
 		b.endpoint = u
@@ -62,13 +66,13 @@ func newBroker(name string, target []string) (*broker, error) {
 		if b.bearer != "" {
 			return nil, errors.New("unset CLAVIGO_UPSTREAM_TOKEN before enabling disclosure")
 		}
-		value, err := readSecret(target[1])
+		value, err := credential.ReadFile(target[1])
 		if err != nil {
 			return nil, err
 		}
 		b.disclosure = value
 	default:
-		return nil, errors.New(usage)
+		return nil, errors.New("expected --vault, HTTPS_URL or --disclose-file PATH")
 	}
 	var clients map[string]string
 	if json.Unmarshal([]byte(os.Getenv("CLAVIGO_CLIENTS")), &clients) != nil || len(clients) == 0 {
@@ -76,7 +80,7 @@ func newBroker(name string, target []string) (*broker, error) {
 	}
 	b.identities = clients
 	for name, token := range clients {
-		if !resourceName.MatchString(name) || !bearerToken.MatchString(token) || token == b.bearer || token == string(b.disclosure) || b.clients[token] != "" {
+		if !credential.ValidName(name) || !credential.ValidToken(token) || token == b.bearer || token == string(b.disclosure) || b.clients[token] != "" {
 			return nil, errors.New("use valid client names and distinct bearer tokens")
 		}
 		b.clients[token] = name
@@ -89,18 +93,19 @@ func newBroker(name string, target []string) (*broker, error) {
 		}
 	}
 	if target[0] == "--vault" {
-		v, err := openVault()
+		binding, err := vault.OpenBinding(name)
 		if err != nil {
 			return nil, err
 		}
-		b.binding, err = v.binding(name)
-		if err == nil && b.binding.target != disclosureTarget {
-			b.endpoint, err = httpsEndpoint(b.binding.target)
+		b.binding = binding
+		if binding.Target() != credential.Disclosure {
+			b.endpoint, err = credential.HTTPS(binding.Target())
+			if err != nil {
+				binding.Close()
+				return nil, err
+			}
 		}
-		if err != nil {
-			v.db.Close()
-			return nil, err
-		}
+
 	}
 	return b, nil
 }
@@ -145,7 +150,7 @@ func (b *broker) create(w http.ResponseWriter, r *http.Request, client string) {
 	a := &approval{client: client,
 		reason: string(reason), expires: time.Now().Add(b.ttl), decided: make(chan struct{})}
 	if b.binding != nil {
-		a.path, a.version, err = b.binding.current()
+		a.path, a.version, err = b.binding.Current()
 		if err != nil {
 			w.WriteHeader(http.StatusGone)
 			return
@@ -218,7 +223,7 @@ func (b *broker) dispatch(w http.ResponseWriter, r *http.Request, id, client str
 	value := b.disclosure
 	if b.binding != nil {
 		var err error
-		value, err = b.spend(id, client)
+		value, err = b.binding.Spend(id, client, b.identities[client])
 		if err == sql.ErrNoRows {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -239,5 +244,5 @@ func (b *broker) dispatch(w http.ResponseWriter, r *http.Request, id, client str
 	if b.binding != nil {
 		bearer = string(value)
 	}
-	b.relay(w, r, bearer)
+	relay.GET(b.endpoint, w, r, bearer)
 }
