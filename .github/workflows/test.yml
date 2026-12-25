@@ -13,6 +13,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - run: go mod download
       - run: go test ./...
         env:
           CGO_ENABLED: '0'

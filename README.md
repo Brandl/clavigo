@@ -1,44 +1,48 @@
 # Clavigo
 
-Clavigo lets a client call a named HTTPS endpoint without receiving the provider’s API key. The broker owns the URL and sends a fresh GET with its own bearer token. The client cannot change the path, add query parameters or follow a redirect through the broker.
+An agent asks for a named HTTPS request. You review the client, destination and expiry in a browser. If you approve, Clavigo sends one GET with its own bearer token and returns the result to that client. The agent never needs the provider key.
 
-**Current scope:** one local client, one resource, no approval step. Anyone with the client token and socket access can repeat the request. Use a disposable key. A process that can inspect the broker’s environment can read its credentials.
+This prototype serves one resource per process. Clients use a Unix socket; the operator opens a loopback URL on the broker host. Use a disposable key. Anyone who can inspect the broker process can read its credentials. A successful upstream response can also echo a secret.
 
 ## Try it without an account
 
-```sh
-CGO_ENABLED=0 go test -v -run '^TestRelay$'
-```
+With Go 1.26 on Linux, run `go mod download`, then `CGO_ENABLED=0 GOPROXY=off go test -v ./...`. The tests run the CLI, broker, HTTPS upstream and OIDC provider locally.
 
-This builds the binary, starts a broker and a local HTTPS server, and runs the CLI against them. No external API calls are made.
+## Approve a model listing
 
-## List OpenAI models
-
-Build with Go 1.25 or newer on a Unix host. Run this Bash example with a temporary project key restricted to reading models. The prompt passes the key only to the server.
+In Bash, create a private directory and choose a local operator password. Use a temporary OpenAI project key restricted to reading models. The only upstream call is `GET /v1/models`.
 
 ```bash
 CGO_ENABLED=0 go build -o clavigo .
-export CLAVIGO_SOCKET="$(mktemp -d)/broker.sock"
+work=$(mktemp -d)
+export CLAVIGO_SOCKET="$work/broker.sock"
 export CLAVIGO_CLIENT_TOKEN="$(openssl rand -hex 32)"
+./clavigo init "$work/operator.json"
 read -rsp 'OpenAI project key: ' key; echo
-CLAVIGO_UPSTREAM_TOKEN="$key" ./clavigo server openai-models https://api.openai.com/v1/models &
+CLAVIGO_OPERATOR_FILE="$work/operator.json" \
+CLAVIGO_CLIENTS="{\"agentic\":\"$CLAVIGO_CLIENT_TOKEN\"}" \
+CLAVIGO_UPSTREAM_TOKEN="$key" \
+./clavigo server openai-models https://api.openai.com/v1/models &
 broker=$!
 unset key
 ```
 
-After the broker reports `Listening`, run:
+Once the broker reports `Listening`, run:
 
 ```bash
-./clavigo request openai-models
-kill "$broker"
+./clavigo request openai-models --reason 'Check which models the project can use'
 ```
 
-The CLI writes the successful response body to stdout and errors to stderr. Only register endpoints whose responses you trust: a successful response can echo a credential.
+Open the printed link, sign in and choose **Approve once** or **Deny**. The link alone authorizes nothing. The CLI writes the model list to stdout and prompts or errors to stderr. A failed upstream call still spends the approval.
 
-For an opt-in live check, set `CLAVIGO_TEST_OPENAI_KEY` and run `go test -count=1 -run '^TestOpenAI$' -live-openai`. It checks the model list without starting inference.
+Run `kill "$broker"` to stop. Restarting invalidates all requests and approvals. To reset the local password, stop the broker, initialize a new file and restart with that file.
 
-## Next: operator approval
+## Use OpenID Connect instead
 
-An agent requests `latest-report` to diagnose a failed build. The operator signs in locally or through OIDC and approves one attempt. A second client cannot redeem that approval, even with a copy of the link.
+Omit `CLAVIGO_OPERATOR_FILE`. Set `CLAVIGO_OIDC_ISSUER`, `CLAVIGO_OIDC_CLIENT_ID` and `CLAVIGO_OIDC_SUBJECT` to the issuer URL, client ID and operator’s exact `sub` claim. Supply `CLAVIGO_OIDC_CLIENT_SECRET` for a confidential client. Register `http://127.0.0.1:8787/callback` for authorization code flow with PKCE. Failed discovery stops startup; it never enables password login.
+
+The default review address is `127.0.0.1:8787` (`CLAVIGO_LISTEN`). Requests expire after five minutes (`CLAVIGO_APPROVAL_TTL`, maximum `15m`). Give each entry in `CLAVIGO_CLIENTS` a different random token. Only the server needs the full map.
+
+For an opt-in live test, set `CLAVIGO_TEST_OPENAI_KEY` and run `go test -count=1 -run '^TestOpenAI$' -live-openai`. The test approves its own model listing. It does not run inference.
 
 [Design](ARCHITECTURE.md) · [Trust boundaries](SECURITY.md) · [Roadmap](PLAN.md)

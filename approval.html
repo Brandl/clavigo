@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clavigo · Access request</title>
+<style>
+  body { font: 1rem/1.5 system-ui; max-width: 38rem; margin: 10vh auto; padding: 0 1rem; overflow-wrap: anywhere }
+  dt, small { color: #526071 }
+  dd { margin: 0 0 1rem; font-family: monospace }
+  blockquote { margin: 0 0 2rem; border-left: 3px solid #bbb; padding: .5rem; white-space: pre-wrap }
+  button, input { font: inherit; padding: .5rem .8rem }
+  button { cursor: pointer }
+  button[value=approve] { background: #134a45; color: white; border: 2px solid #134a45 }
+</style>
+<main>
+  <small>CLAVIGO</small>
+  {{if .Proof}}
+    <h1>Allow one request?</h1>
+    <dl>
+      <dt>Authenticated client</dt><dd>{{.Client}}</dd>
+      <dt>Resource</dt><dd>{{.Name}}</dd>
+      <dt>Destination</dt><dd>GET {{.Endpoint}}</dd>
+      <dt>Use before</dt><dd>{{.Expires}}</dd>
+    </dl>
+    <small>Reason supplied by the client (unverified)</small>
+    <blockquote><bdi>{{if .Reason}}{{.Reason}}{{else}}None supplied{{end}}</bdi></blockquote>
+    <form method="post" action="/decide/{{.ID}}">
+      <input type="hidden" name="proof" value="{{.Proof}}">
+      <button name="decision" value="deny">Deny</button>
+      <button name="decision" value="approve">Approve once</button>
+    </form>
+  {{else}}
+    <h1>Review an access request</h1>
+    <form method="post" action="/login/{{.ID}}">
+      {{if .Local}}
+        <label>Operator password <input type="password" name="password" autocomplete="current-password" required></label>
+        <button>Sign in</button>
+      {{else}}
+        <button>Sign in with OpenID Connect</button>
+      {{end}}
+    </form>
+  {{end}}
+</main>
+</html>

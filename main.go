@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -14,8 +13,9 @@ import (
 	"time"
 )
 
-const usage = `usage: clavigo server NAME HTTPS_URL
-       clavigo request NAME`
+const usage = `usage: clavigo init OPERATOR_FILE
+       clavigo server NAME HTTPS_URL
+       clavigo request NAME [--reason TEXT]`
 
 var resourceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)
 var bearerToken = regexp.MustCompile(`^[a-zA-Z0-9._~+/-]+=*$`)
@@ -28,65 +28,68 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) == 2 && args[0] == "init" {
+		return initOperator(args[1])
+	}
 	if len(args) < 2 || !resourceName.MatchString(args[1]) {
 		return errors.New(usage)
 	}
 	socket := os.Getenv("CLAVIGO_SOCKET")
-	token := os.Getenv("CLAVIGO_CLIENT_TOKEN")
-	if socket == "" || !bearerToken.MatchString(token) {
-		return errors.New("set CLAVIGO_SOCKET and CLAVIGO_CLIENT_TOKEN")
+	if socket == "" {
+		return errors.New("set CLAVIGO_SOCKET inside a private directory")
 	}
-	path := "/resources/" + args[1]
 	switch {
 	case args[0] == "server" && len(args) == 3:
-		handler, err := relay(path, args[2], token, os.Getenv("CLAVIGO_UPSTREAM_TOKEN"))
-		if err != nil {
-			return err
-		}
-		return serve(socket, handler)
+		return serve(socket, args[1], args[2])
 	case args[0] == "request" && len(args) == 2:
-		return request(socket, path, token)
+		return request(socket, args[1], "")
+	case args[0] == "request" && len(args) == 4 && args[2] == "--reason":
+		return request(socket, args[1], args[3])
 	default:
 		return errors.New(usage)
 	}
 }
 
-func serve(socket string, handler http.Handler) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	listener, err := net.Listen("unix", socket)
+func serve(socket, name, endpoint string) error {
+	b, err := newBroker(name, endpoint)
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
-	context.AfterFunc(ctx, func() { server.Close() })
+	addr := os.Getenv("CLAVIGO_LISTEN")
+	if addr == "" {
+		addr = "127.0.0.1:8787"
+	}
+	if host, _, err := net.SplitHostPort(addr); err != nil || host != "127.0.0.1" {
+		return errors.New("CLAVIGO_LISTEN must be 127.0.0.1:PORT")
+	}
+	browser, err := net.Listen("tcp4", addr)
+	if err != nil {
+		return err
+	}
+	defer browser.Close()
+	b.origin = "http://" + browser.Addr().String()
+	operator, err := b.operatorUI()
+	if err != nil {
+		return err
+	}
+	client, err := net.Listen("unix", socket)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	errs := make(chan error, 2)
+	start := func(l net.Listener, h http.Handler) {
+		s := &http.Server{Handler: h, ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+		context.AfterFunc(ctx, func() { s.Close() })
+		go func() { errs <- s.Serve(l) }()
+	}
+	start(browser, operator)
+	start(client, b.clientAPI())
 	fmt.Fprintln(os.Stderr, "Listening on", socket)
-	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+	if err := <-errs; !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
-}
-
-func request(socket, path, token string) error {
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return new(net.Dialer).DialContext(ctx, "unix", socket)
-	}}
-	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://clavigo"+path, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := transport.RoundTrip(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("request failed: %s", resp.Status)
-	}
-	_, err = io.Copy(os.Stdout, resp.Body)
-	return err
 }

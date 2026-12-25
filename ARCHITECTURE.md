@@ -1,6 +1,8 @@
 # What an approval means
 
-Clavigo starts as one Go process with an embedded web UI and SQLite. Choose one operator sign-in mode at setup: a single local account or OpenID Connect. Both produce the same operator session. Clients authenticate separately with machine identities. The browser link identifies a pending request; it cannot approve it or collect the result.
+One broker process owns one fixed destination and credential. The current revision lasts only for that process. A restart discards pending and approved requests. SQLite persistence is planned for milestone 3.
+
+Machine tokens authenticate clients over a Unix socket. Local password and OIDC sign-in both produce a one-request review form on a separate loopback listener. Only the authenticated form can record a decision; only the requesting machine can collect the result.
 
 ## Shared decisions
 
