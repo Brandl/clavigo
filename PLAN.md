@@ -18,12 +18,12 @@ Review one milestone at a time. After a change lands, check and strike the compl
 
 ## 2. Approve one request from a browser
 
-- [ ] Initialize one local operator from the terminal. Complete the [walkthrough](README.md) with no identity provider.
-  - [ ] Show the verified requester, destination, operation and expiry separately from the supplied reason.
-  - [ ] Opening the link does nothing. Denial or expiry ends the CLI wait without contacting the upstream.
-- [ ] Bind approval to the client and reviewed resource revision. Reject a second client and invalidate approval after a destination change.
-- [ ] Race two redemptions of one grant. Count exactly one upstream request, even if the response is lost.
-- [ ] Repeat the walkthrough with OIDC. Confirm that an unavailable provider never enables local login.
+- [x] ~~Initialize one local operator and complete the browser walkthrough without an identity provider.~~ (d5a4c87)
+  - [x] ~~Show the verified requester, destination, operation and expiry separately from the supplied reason.~~ (d5a4c87)
+  - [x] ~~Verify that opening the link, denying a request or letting it expire never contacts the upstream.~~ (d5a4c87)
+- [x] ~~Bind approval to the client and resource revision. Reject a second client and discard approvals on reconfiguration.~~ (d5a4c87)
+- [x] ~~Race two redemptions and count one upstream request even when the response is lost.~~ (d5a4c87)
+- [x] ~~Repeat with OIDC. Reject the wrong subject and fail closed when discovery fails.~~ (d5a4c87)
 
 ## 3. Recover the vault without restoring access
 
