@@ -27,10 +27,10 @@ Review one milestone at a time. After a change lands, check and strike the compl
 
 ## 2a. Hand a disposable credential to a workload
 
-- [ ] Keep relay and disclosure mutually exclusive. Require explicit approval to release plaintext to a named client.
-- [ ] Start an unmodified process with one injected variable. Preserve its exit status and omit broker settings.
-- [ ] Publish a complete file on Linux tmpfs without replacing an existing target. Fail closed on disk.
-- [ ] Exercise the handoff in a rootless container with a mounted client identity and no network.
+- [x] ~~Keep relay and disclosure mutually exclusive. Require explicit approval to release plaintext to a named client.~~ (572ed35)
+- [x] ~~Start an unmodified process with one injected variable. Preserve its exit status and omit broker settings.~~ (572ed35)
+- [x] ~~Publish a complete file on Linux tmpfs without replacing an existing target. Fail closed on disk.~~ (572ed35)
+- [x] ~~Exercise the handoff in a rootless container with a mounted client identity and no network.~~ (572ed35)
 
 ## 3. Recover the vault without restoring access
 
