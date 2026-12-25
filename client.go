@@ -20,9 +20,26 @@ func unixTransport(socket string) *http.Transport {
 }
 
 func request(socket, name, reason string) error {
+	return exchange(socket, "/requests/"+name, "/redeem/", reason, func(body io.Reader) error {
+		_, err := io.Copy(os.Stdout, body)
+		return err
+	})
+}
+
+func exchange(socket, create, redeem, reason string, consume func(io.Reader) error) error {
 	token := os.Getenv("CLAVIGO_CLIENT_TOKEN")
+	if file := os.Getenv("CLAVIGO_CLIENT_TOKEN_FILE"); file != "" {
+		if token != "" {
+			return errors.New("choose one client token source")
+		}
+		value, err := readSecret(file)
+		if err != nil {
+			return err
+		}
+		token = strings.TrimSpace(string(value))
+	}
 	if !bearerToken.MatchString(token) {
-		return errors.New("set CLAVIGO_CLIENT_TOKEN")
+		return errors.New("set CLAVIGO_CLIENT_TOKEN or CLAVIGO_CLIENT_TOKEN_FILE")
 	}
 	if len(reason) > 512 {
 		return errors.New("reason exceeds 512 bytes")
@@ -38,7 +55,7 @@ func request(socket, name, reason string) error {
 		req.Header.Set("Authorization", "Bearer "+token)
 		return transport.RoundTrip(req)
 	}
-	created, err := post("/requests/"+name, reason)
+	created, err := post(create, reason)
 	if err != nil {
 		return err
 	}
@@ -51,7 +68,7 @@ func request(socket, name, reason string) error {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "Waiting for approval:", link)
-	resp, err := post("/redeem/"+path.Base(link.Path), "")
+	resp, err := post(redeem+path.Base(link.Path), "")
 	if err != nil {
 		return err
 	}
@@ -69,6 +86,5 @@ func request(socket, name, reason string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("request failed: %s", resp.Status)
 	}
-	_, err = io.Copy(os.Stdout, resp.Body)
-	return err
+	return consume(resp.Body)
 }

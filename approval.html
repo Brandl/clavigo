@@ -15,19 +15,25 @@
 <main>
   <small>CLAVIGO</small>
   {{if .Proof}}
-    <h1>Allow one request?</h1>
+    {{if .Endpoint}}
+      <h1>Allow one request?</h1>
+    {{else}}
+      <h1>Release the plaintext credential?</h1>
+      <p>The client can copy this credential and keep using it after the approval expires. Clavigo cannot recall it.</p>
+    {{end}}
     <dl>
       <dt>Authenticated client</dt><dd>{{.Client}}</dd>
       <dt>Resource</dt><dd>{{.Name}}</dd>
-      <dt>Destination</dt><dd>GET {{.Endpoint}}</dd>
-      <dt>Use before</dt><dd>{{.Expires}}</dd>
+      {{if .Endpoint}}<dt>Destination</dt><dd>GET {{.Endpoint}}</dd>{{end}}
+      <dt>Redeem before</dt><dd>{{.Expires}}</dd>
     </dl>
     <small>Reason supplied by the client (unverified)</small>
     <blockquote><bdi>{{if .Reason}}{{.Reason}}{{else}}None supplied{{end}}</bdi></blockquote>
     <form method="post" action="/decide/{{.ID}}">
       <input type="hidden" name="proof" value="{{.Proof}}">
       <button name="decision" value="deny">Deny</button>
-      <button name="decision" value="approve">Approve once</button>
+      {{if .Endpoint}}<button name="decision" value="approve">Approve once</button>
+      {{else}}<button name="decision" value="disclose">Disclose credential</button>{{end}}
     </form>
   {{else}}
     <h1>Review an access request</h1>

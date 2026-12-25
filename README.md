@@ -2,6 +2,8 @@
 
 An agent asks for a named HTTPS request. You review the client, destination and expiry in a browser. If you approve, Clavigo sends one GET with its own bearer token and returns the result to that client. The agent never needs the provider key.
 
+For applications that must authenticate directly, [workload delivery](WORKLOADS.md) requires a separate disclosure-only resource and explicit approval to hand over plaintext. Relay keys cannot be borrowed.
+
 This prototype serves one resource per process. Clients use a Unix socket; the operator opens a loopback URL on the broker host. Use a disposable key. Anyone who can inspect the broker process can read its credentials. A successful upstream response can also echo a secret.
 
 ## Try it without an account

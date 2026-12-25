@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,7 @@ type broker struct {
 	name, origin string
 	endpoint     *url.URL
 	bearer       string
+	disclosure   []byte            // Only set for a disclosure-only resource.
 	clients      map[string]string // token -> operator-assigned name
 	ttl          time.Duration
 
@@ -35,33 +37,56 @@ type approval struct {
 	decision       string
 }
 
-func newBroker(name, endpoint string) (*broker, error) {
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-		return nil, errors.New("expected an HTTPS endpoint without user info or fragment")
-	}
-	b := &broker{name: name, endpoint: u, bearer: os.Getenv("CLAVIGO_UPSTREAM_TOKEN"),
+func newBroker(name string, target []string) (*broker, error) {
+	b := &broker{name: name, bearer: os.Getenv("CLAVIGO_UPSTREAM_TOKEN"),
 		clients: make(map[string]string), pending: make(map[string]*approval), ttl: 5 * time.Minute}
-	if !bearerToken.MatchString(b.bearer) {
-		return nil, errors.New("set CLAVIGO_UPSTREAM_TOKEN")
+	switch {
+	case len(target) == 1:
+		u, err := url.Parse(target[0])
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+			return nil, errors.New("expected an HTTPS endpoint without user info or fragment")
+		}
+		if !bearerToken.MatchString(b.bearer) {
+			return nil, errors.New("set CLAVIGO_UPSTREAM_TOKEN")
+		}
+		b.endpoint = u
+	case len(target) == 2 && target[0] == "--disclose-file":
+		if b.bearer != "" {
+			return nil, errors.New("unset CLAVIGO_UPSTREAM_TOKEN before enabling disclosure")
+		}
+		value, err := readSecret(target[1])
+		if err != nil {
+			return nil, err
+		}
+		b.disclosure = value
+	default:
+		return nil, errors.New(usage)
 	}
 	var clients map[string]string
 	if json.Unmarshal([]byte(os.Getenv("CLAVIGO_CLIENTS")), &clients) != nil || len(clients) == 0 {
 		return nil, errors.New("set CLAVIGO_CLIENTS to a JSON object mapping client names to tokens")
 	}
 	for name, token := range clients {
-		if !resourceName.MatchString(name) || !bearerToken.MatchString(token) || token == b.bearer || b.clients[token] != "" {
+		if !resourceName.MatchString(name) || !bearerToken.MatchString(token) || token == b.bearer || token == string(b.disclosure) || b.clients[token] != "" {
 			return nil, errors.New("use valid client names and distinct bearer tokens")
 		}
 		b.clients[token] = name
 	}
 	if raw := os.Getenv("CLAVIGO_APPROVAL_TTL"); raw != "" {
+		var err error
 		b.ttl, err = time.ParseDuration(raw)
 		if err != nil || b.ttl <= 0 || b.ttl > 15*time.Minute {
 			return nil, errors.New("approval lifetime must be positive and at most 15m")
 		}
 	}
 	return b, nil
+}
+
+func (b *broker) approvalAction() string {
+	if b.disclosure != nil {
+		return "disclose"
+	}
+	return "approve"
 }
 
 func (b *broker) clientAPI() http.Handler {
@@ -77,8 +102,13 @@ func (b *broker) clientAPI() http.Handler {
 		}
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /requests/"+b.name, auth(b.create))
-	mux.HandleFunc("POST /redeem/{id}", auth(b.redeem))
+	if b.disclosure != nil {
+		mux.HandleFunc("POST /disclosures/"+b.name, auth(b.create))
+		mux.HandleFunc("POST /collect/{id}", auth(b.redeem))
+	} else {
+		mux.HandleFunc("POST /requests/"+b.name, auth(b.create))
+		mux.HandleFunc("POST /redeem/{id}", auth(b.redeem))
+	}
 	return mux
 }
 
@@ -127,13 +157,13 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, client string) {
 		return
 	case <-a.decided:
 	}
-	// Consume before dispatch, even if the caller disconnects during the GET.
+	// Spend the grant before any upstream call or credential transfer.
 	b.mu.Lock()
 	status := 0
 	switch {
 	case !time.Now().Before(a.expires):
 		status = http.StatusGone
-	case a.decision != "approve":
+	case a.decision != b.approvalAction():
 		delete(b.pending, id)
 		status = http.StatusForbidden
 	case b.pending[id] != a:
@@ -145,6 +175,13 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, client string) {
 	if status != 0 {
 		w.Header().Set("Clavigo-Decision", "rejected")
 		w.WriteHeader(status)
+		return
+	}
+	if b.disclosure != nil {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Length", strconv.Itoa(len(b.disclosure)))
+		w.Write(b.disclosure)
 		return
 	}
 	b.relay(w, r)

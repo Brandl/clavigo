@@ -79,13 +79,17 @@ func (b *broker) review(w http.ResponseWriter, id string) {
 	proof := rand.Text()
 	a.reviewToken = proof
 	b.mu.Unlock()
-	page.Execute(w, reviewPage{ID: id, Proof: proof, Client: a.client, Name: b.name,
-		Endpoint: b.endpoint.String(), Expires: a.expires.UTC().Format(time.RFC3339), Reason: a.reason})
+	view := reviewPage{ID: id, Proof: proof, Client: a.client, Name: b.name,
+		Expires: a.expires.UTC().Format(time.RFC3339), Reason: a.reason}
+	if b.endpoint != nil {
+		view.Endpoint = b.endpoint.String()
+	}
+	page.Execute(w, view)
 }
 
 func (b *broker) decide(w http.ResponseWriter, r *http.Request) {
 	proof, decision := r.PostFormValue("proof"), r.PostFormValue("decision")
-	if proof == "" || (decision != "approve" && decision != "deny") {
+	if proof == "" || (decision != b.approvalAction() && decision != "deny") {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -99,8 +103,8 @@ func (b *broker) decide(w http.ResponseWriter, r *http.Request) {
 	a.decision = decision
 	close(a.decided)
 	b.mu.Unlock()
-	if decision == "approve" {
-		fmt.Fprintln(w, "Approved for one attempt. You can close this tab.")
+	if decision != "deny" {
+		fmt.Fprintln(w, "Approved once. You can close this tab.")
 	} else {
 		fmt.Fprintln(w, "Denied. You can close this tab.")
 	}

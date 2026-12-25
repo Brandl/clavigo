@@ -2,15 +2,54 @@
 
 Choose **relay** when the application can call a named endpoint. Choose **disclosure** only when the application must authenticate for itself. A deadline limits when Clavigo will hand over a value. It cannot expire a copy the application kept.
 
+## Try a disclosure
+
+Build `clavigo` as in the [README](README.md). Start a separate broker with a disposable value. `--disclose-file` reads the file once at startup, preserving all bytes including trailing newlines (1–65536 bytes). This is a plaintext input, not an encrypted vault.
+
+```bash
+work=$(mktemp -d /dev/shm/clavigo.XXXXXXXX)
+mkdir -m 700 "$work/client"
+export CLAVIGO_SOCKET="$work/client/broker.sock"
+export CLAVIGO_CLIENT_TOKEN_FILE="$work/client/identity"
+unset CLAVIGO_CLIENT_TOKEN CLAVIGO_UPSTREAM_TOKEN
+openssl rand -hex 32 > "$CLAVIGO_CLIENT_TOKEN_FILE"
+printf %s 'disposable example' > "$work/input"
+./clavigo init "$work/operator.json"
+CLAVIGO_OPERATOR_FILE="$work/operator.json" \
+CLAVIGO_CLIENTS="{\"demo\":\"$(cat "$CLAVIGO_CLIENT_TOKEN_FILE")\"}" \
+./clavigo server example --disclose-file "$work/input" &
+broker=$!
+```
+
+After `Listening`, try each delivery. Open the link on the broker host and choose **Disclose credential**. Neither command prints the secret.
+
+```bash
+./clavigo run --secret example:APP_KEY -- sh -c 'test -n "$APP_KEY"'
+./clavigo materialize example "$work/value"
+cmp "$work/input" "$work/value"
+```
+
 ## Start a process
 
 `clavigo run --secret newsdata:NEWSDATA_API_KEY -- python report.py` waits for approval, then replaces itself with Python. The application gets the value in its environment, not its arguments. It receives signals directly and owns the exit status. Its children can inherit the value.
 
 Use this as a Docker or Podman entrypoint. Mount the broker socket directory and a separate client token file read-only. Point `CLAVIGO_SOCKET` and `CLAVIGO_CLIENT_TOKEN_FILE` at the mounted paths. The wrapper drops `CLAVIGO_*` variables, but the application can still read anything left mounted. Use a separate init container if the application must not inherit that access.
 
+For rootless Podman, explicitly map the workload to the socket owner. The image's default user may be different. Only mount the `client` subdirectory, never its parent.
+
+```bash
+podman run --rm --network=none --read-only --cap-drop=ALL \
+  --userns=keep-id --user "$(id -u):$(id -g)" \
+  -v "$PWD/clavigo:/clavigo:ro" -v "$work/client:/broker:ro" \
+  -e CLAVIGO_SOCKET=/broker/broker.sock -e CLAVIGO_CLIENT_TOKEN_FILE=/broker/identity \
+  --entrypoint /clavigo alpine:3.22 run --secret example:APP_KEY -- sh -c 'test -n "$APP_KEY"'
+```
+
+Stop the example with `kill "$broker"; wait "$broker"` and remove the temporary directory created above. To test against an existing local image with `sh` and `sha256sum`, run `go test -count=1 -run '^TestWorkload$' -podman-image=IMAGE`.
+
 ## Hand off a file
 
-`clavigo materialize newsdata /run/app-secrets/newsdata` publishes one complete, owner-only file on Linux tmpfs. The target must not exist. The consumer owns cleanup. Tmpfs can swap; it is not a guarantee against disk writes.
+`clavigo materialize newsdata /run/app-secrets/newsdata` publishes one complete, owner-only file on Linux tmpfs. Use a private directory on a kernel supporting `O_TMPFILE` and `linkat(AT_EMPTY_PATH)` for the caller. The target must not exist. The consumer owns cleanup. Tmpfs can swap; it is not a guarantee against disk writes.
 
 For a Kubernetes init container, share a memory-backed `emptyDir` with the application, mount it read-only in the application and use the same non-root UID in both containers. Give only the init container the workload identity. A container restart can reuse the volume; a new Pod needs a new handoff. This pattern needs a reachable broker. Do not mount a host socket into arbitrary Pods.
 

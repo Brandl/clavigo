@@ -1,0 +1,108 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"flag"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+var podmanImage = flag.String("podman-image", "", "local image with /bin/sh and sha256sum for the rootless handoff test")
+
+func TestWorkload(t *testing.T) {
+	const secret = "disposable value with spaces\n"
+	file := filepath.Join(t.TempDir(), "input")
+	if err := os.WriteFile(file, []byte(secret), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d := startBroker(t, build(t), secret, []string{"example", "--disclose-file", file})
+	identity := filepath.Join(filepath.Dir(d.socket), "identity")
+	if err := os.WriteFile(identity, []byte(clientToken+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	client := func(args ...string) *exec.Cmd {
+		cmd := exec.CommandContext(t.Context(), d.binary, args...)
+		cmd.Env = []string{"CLAVIGO_SOCKET=" + d.socket, "CLAVIGO_CLIENT_TOKEN_FILE=" + identity, "PATH=/usr/bin:/bin"}
+		return cmd
+	}
+	decide := func(action string) func(string) {
+		return func(link string) {
+			login := strings.Replace(link, "/approve/", "/login/", 1)
+			body := form(t, http.DefaultClient, login, url.Values{"password": {password}}, 200)
+			proof := regexp.MustCompile(`name="proof" value="([^"]+)"`).FindStringSubmatch(body)
+			if proof == nil || !strings.Contains(body, "Release the plaintext credential?") || strings.Contains(body, strings.TrimSpace(secret)) {
+				t.Fatal("unsafe disclosure review")
+			}
+			target := strings.Replace(link, "/approve/", "/decide/", 1)
+			form(t, http.DefaultClient, target, url.Values{"proof": {proof[1]}, "decision": {"approve"}}, 400)
+			form(t, http.DefaultClient, target, url.Values{"proof": {proof[1]}, "decision": {action}}, 200)
+		}
+	}
+	if out, err := client("request", "example").CombinedOutput(); err == nil || !strings.Contains(string(out), "404") {
+		t.Fatal("request command accepted disclosure resource")
+	}
+	args := []string{"run", "--secret", "example:APP_KEY", "--", "/bin/sh", "-c", `test -z "${CLAVIGO_CLIENT_TOKEN_FILE+x}${CLAVIGO_SOCKET+x}" || exit 2; printf %s "$APP_KEY" | sha256sum; exit 23`}
+	check := func(cmd *exec.Cmd) {
+		t.Helper()
+		out, diagnostic, err := d.approvedCommand(t, cmd, decide("disclose"))
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 23 || !strings.HasPrefix(out, fmt.Sprintf("%x", sha256.Sum256([]byte(secret)))) {
+			t.Fatalf("child did not receive exact value or preserve exit code: %v %s", err, diagnostic)
+		}
+	}
+	out, diagnostic, err := d.approvedCommand(t, client(args...), decide("deny"))
+	if err == nil || out != "" || !strings.Contains(diagnostic, "denied") {
+		t.Fatal("expected denial before launching child")
+	}
+	check(client(args...))
+
+	t.Run("tmpfs", func(t *testing.T) {
+		dir, err := os.MkdirTemp("/dev/shm", "clavigo-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.RemoveAll(dir)
+		target := filepath.Join(dir, "credential")
+		cmd := func() *exec.Cmd { return client("materialize", "example", target) }
+		if _, _, err := d.approvedCommand(t, cmd(), decide("disclose")); err != nil {
+			t.Fatal(err)
+		}
+		value, err := os.ReadFile(target)
+		if err != nil || string(value) != secret {
+			t.Fatal("credential bytes changed")
+		}
+		info, err := os.Stat(target)
+		if err != nil || info.Mode().Perm() != 0600 {
+			t.Fatal("credential is not owner-only")
+		}
+		if out, err := cmd().CombinedOutput(); err == nil || !strings.Contains(string(out), "exist") {
+			t.Fatal("existing output must be refused before approval")
+		}
+		var fs unix.Statfs_t
+		if unix.Statfs("/var/tmp", &fs) == nil && fs.Type != unix.TMPFS_MAGIC {
+			if out, err := client("materialize", "example", "/var/tmp/clavigo-test").CombinedOutput(); err == nil || !strings.Contains(string(out), "tmpfs") {
+				t.Fatal("accepted disk-backed output")
+			}
+		}
+	})
+	if *podmanImage != "" {
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		run := []string{"run", "--rm", "--pull=never", "--network=none", "--read-only", "--userns=keep-id", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "--cap-drop=ALL",
+			"-v", d.binary + ":/clavigo:ro", "-v", filepath.Dir(d.socket) + ":/broker:ro",
+			"-e", "CLAVIGO_CLIENT_TOKEN_FILE=/broker/identity", "-e", "CLAVIGO_SOCKET=/broker/broker.sock", "--entrypoint", "/clavigo", *podmanImage}
+		check(exec.CommandContext(ctx, "podman", append(run, args...)...))
+	}
+}

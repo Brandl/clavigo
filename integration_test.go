@@ -50,9 +50,14 @@ func build(t *testing.T) string {
 
 func start(t *testing.T, binary, endpoint, key string, env ...string) deployment {
 	t.Helper()
+	return startBroker(t, binary, key, []string{"openai-models", endpoint}, append(env, "CLAVIGO_UPSTREAM_TOKEN="+key)...)
+}
+
+func startBroker(t *testing.T, binary, key string, args []string, env ...string) deployment {
+	t.Helper()
 	socket := filepath.Join(t.TempDir(), "broker.sock")
-	cmd := exec.Command(binary, "server", "openai-models", endpoint)
-	cmd.Env = append([]string{"CLAVIGO_SOCKET=" + socket, "CLAVIGO_LISTEN=127.0.0.1:0", "CLAVIGO_UPSTREAM_TOKEN=" + key,
+	cmd := exec.Command(binary, append([]string{"server"}, args...)...)
+	cmd.Env = append([]string{"CLAVIGO_SOCKET=" + socket, "CLAVIGO_LISTEN=127.0.0.1:0",
 		`CLAVIGO_CLIENTS={"agentic":"local-test-client","gotham":"second-client"}`}, env...)
 	if !strings.Contains(strings.Join(env, "\n"), "CLAVIGO_OIDC_ISSUER=") {
 		file := filepath.Join(t.TempDir(), "operator.json")
@@ -95,6 +100,15 @@ func (d deployment) request(t *testing.T, decide func(string), failure string) s
 	defer cancel()
 	cmd := exec.CommandContext(ctx, d.binary, "request", "openai-models", "--reason", "Check <models>")
 	cmd.Env = []string{"CLAVIGO_SOCKET=" + d.socket, "CLAVIGO_CLIENT_TOKEN=" + clientToken}
+	out, diagnostic, err := d.approvedCommand(t, cmd, decide)
+	if (failure == "") != (err == nil) || !strings.Contains(diagnostic, failure) || (err != nil && len(out) != 0) {
+		t.Fatalf("expected %q, got %v: %s", failure, err, diagnostic)
+	}
+	return out
+}
+
+func (d deployment) approvedCommand(t *testing.T, cmd *exec.Cmd, decide func(string)) (string, string, error) {
+	t.Helper()
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	stderr, err := cmd.StderrPipe()
@@ -121,10 +135,7 @@ func (d deployment) request(t *testing.T, decide func(string), failure string) s
 	if strings.Contains(line+string(diagnostic)+out.String(), d.key) {
 		t.Fatal("upstream key in CLI output")
 	}
-	if (failure == "") != (err == nil) || !strings.Contains(string(diagnostic), failure) || (err != nil && out.Len() != 0) {
-		t.Fatalf("expected %q, got %v: %s", failure, err, diagnostic)
-	}
-	return out.String()
+	return out.String(), string(diagnostic), err
 }
 
 func form(t *testing.T, client *http.Client, target string, fields url.Values, want int) string {
@@ -260,6 +271,9 @@ func TestLostResponse(t *testing.T) {
 		}
 		resp.Body.Close()
 		return resp
+	}
+	if post(d.socket, "/disclosures/openai-models", clientToken).StatusCode != 404 {
+		t.Fatal("relay resource offered disclosure")
 	}
 	const create = "/requests/openai-models"
 	if post(d.socket, create, "wrong-token").StatusCode != 401 {
