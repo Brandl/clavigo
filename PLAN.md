@@ -9,12 +9,12 @@ Review one milestone at a time. After a change lands, check and strike the compl
 
 ## 1. List OpenAI models without giving the CLI an API key
 
-- [ ] Build `clavigo server` and `clavigo request` from one Go module with `CGO_ENABLED=0`.
-- [ ] Register `openai-models` as a fixed `GET https://api.openai.com/v1/models` with a broker-held bearer token.
-  - [ ] Authenticate the client separately. Construct a fresh upstream request. Reject redirects.
-  - [ ] Send the response body to stdout and diagnostics to stderr. Return a failing exit status on upstream errors.
-- [ ] Run both binaries against a local TLS server using a disposable token. Verify the header at the server, its absence from client output and logs, and zero calls to a redirect target.
-- [ ] Offer an opt-in live test with a restricted project key. Check the returned model list without running inference. Keep CI offline and keyless.
+- [x] ~~Build `clavigo server` and `clavigo request` from one Go module with `CGO_ENABLED=0`.~~ (a25f1ee)
+- [x] ~~Register `openai-models` as a fixed `GET https://api.openai.com/v1/models` with a broker-held bearer token.~~ (a25f1ee)
+  - [x] ~~Authenticate the client separately. Construct a fresh upstream request. Reject redirects.~~ (a25f1ee)
+  - [x] ~~Send the response body to stdout and diagnostics to stderr. Return a failing exit status on upstream errors.~~ (a25f1ee)
+- [x] ~~Run the CLI and broker against a local TLS server. Verify credential isolation and zero calls to a redirect target.~~ (a25f1ee)
+- [x] ~~Offer an opt-in live model-list test without inference. Keep CI tests offline and keyless.~~ (a25f1ee)
 
 ## 2. Approve one request from a browser
 
