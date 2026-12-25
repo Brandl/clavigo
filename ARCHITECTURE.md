@@ -1,6 +1,6 @@
 # What an approval means
 
-Clavigo starts as one Go process with an embedded web UI and SQLite. The operator signs in through OpenID Connect. A client authenticates separately with a machine identity. The browser link identifies a pending request; it cannot approve it or collect the result.
+Clavigo starts as one Go process with an embedded web UI and SQLite. Choose one operator sign-in mode at setup: a single local account or OpenID Connect. Both produce the same operator session. Clients authenticate separately with machine identities. The browser link identifies a pending request; it cannot approve it or collect the result.
 
 ## Shared decisions
 

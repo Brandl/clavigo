@@ -1,21 +1,59 @@
-# Review plan
+# Clavigo roadmap
 
-Each milestone ends with a demonstration. Use disposable credentials until the recovery and disclosure checks in [SECURITY.md](SECURITY.md) pass.
+Review one milestone at a time. After a change lands, check and strike the completed item in the next commit. Put the short commit hash in parentheses after the item.
 
-## 1. Fetch one report
+## 0. Define what the operator approves
 
-Run a CLI against a local broker with one preconfigured resource and a test credential. Start a TLS server that requires the expected header. Show that the CLI receives the report, a redirect target receives no request, and the credential appears in neither client output nor broker logs. This proves the relay only; no approval UI yet.
+- [x] ~~Separate a grant from the session it authorizes.~~ (b92678f)
+- [x] ~~Document who can read credentials and what revocation cannot undo.~~ (b92678f)
 
-## 2. Require a decision
+## 1. List OpenAI models without giving the CLI an API key
 
-Reproduce the [README walkthrough](README.md) with two client identities and a local OIDC provider. Opening the link must not dispatch the request. Approve once, race two redemptions and count upstream calls. Repeat after changing the destination: the old approval must authorize neither host.
+- [ ] Build `clavigo server` and `clavigo request` from one Go module with `CGO_ENABLED=0`.
+- [ ] Register `openai-models` as a fixed `GET https://api.openai.com/v1/models` with a broker-held bearer token.
+  - [ ] Authenticate the client separately. Construct a fresh upstream request. Reject redirects.
+  - [ ] Send the response body to stdout and diagnostics to stderr. Return a failing exit status on upstream errors.
+- [ ] Run both binaries against a local TLS server using a disposable token. Verify the header at the server, its absence from client output and logs, and zero calls to a redirect target.
+- [ ] Offer an opt-in live test with a restricted project key. Check the returned model list without running inference. Keep CI offline and keyless.
 
-## 3. Survive a restart
+## 2. Approve one request from a browser
 
-Persist encrypted credentials, grants and audit events. Restore a backup on a clean host with separate recovery material. Fetch the report again with a fresh grant. A consumed grant must stay unusable even when restoring an older backup.
+- [ ] Initialize one local operator from the terminal. Complete the [walkthrough](README.md) with no identity provider.
+  - [ ] Show the verified requester, destination, operation and expiry separately from the supplied reason.
+  - [ ] Opening the link does nothing. Denial or expiry ends the CLI wait without contacting the upstream.
+- [ ] Bind approval to the client and reviewed resource revision. Reject a second client and invalidate approval after a destination change.
+- [ ] Race two redemptions of one grant. Count exactly one upstream request, even if the response is lost.
+- [ ] Repeat the walkthrough with OIDC. Confirm that an unavailable provider never enables local login.
 
-## 4. Revoke a live connection
+## 3. Recover the vault without restoring access
 
-Start a slow HTTP download and an SSH shell against a local OpenSSH server. Revoke each grant from the dashboard. Show that traffic stops and reconnecting fails. Use both implementations to decide what the session manager should own.
+- [ ] Store encrypted credential versions and authorization state in SQLite. Keep unlock material outside the database.
+  - [ ] Rotate a credential and verify the next approved request uses the new value.
+  - [ ] Restart between approval and redemption. Confirm single-use accounting survives a second restart.
+- [ ] Restore an older backup on a clean host. Require policy review and fresh grants before serving requests.
+- [ ] Check database files, backups, logs and audit exports for a known disposable secret before using production credentials.
 
-Defer provider-specific rules until a real task cannot be expressed safely with the generic connectors.
+## 4. Stream an approved OpenAI response
+
+- [ ] Allow a bounded JSON `POST` to a fixed URL. Bind approval to the exact body and content type. Reject changed bytes before dispatch.
+  - [ ] Let the operator inspect the submitted body without writing prompts to the audit log.
+  - [ ] Stream server-sent events without buffering the full response or retrying a billable request.
+- [ ] Point an unmodified OpenAI SDK at the relay using its base URL setting and a Clavigo token. Exercise `/v1/responses` against a local streaming fixture.
+- [ ] Revoke mid-stream. Observe cancellation upstream and a closed client stream. Do not promise that billing stops.
+- [ ] Run one explicitly approved, opt-in live inference. Keep OpenAI-specific code in examples and tests.
+
+## 5. Manage access across machines
+
+- [ ] Enroll a headless client by device code. Deliver approval links through an optional notification webhook.
+- [ ] Support always-ask, single-use, session, time-limited and standing approvals without issuing permanent access tokens.
+  - [ ] Enforce use counts and concurrency limits across clients. Show remaining access on the dashboard.
+  - [ ] Disable a machine and verify its active sessions close and outstanding grants fail.
+- [ ] Trace a request from decision to termination by audit ID without recording credentials or traffic contents.
+
+## 6. Open and terminate an SSH shell
+
+- [ ] Connect to a local OpenSSH server with a pinned host key and fixed target account. Keep the upstream private key on the broker.
+  - [ ] Reject a changed host key before authenticating. Disable agent forwarding, port forwarding and unrequested subsystems.
+  - [ ] Show the account’s effective privileges in the approval prompt. Never describe an unrestricted shell as read-only.
+- [ ] Expire a live shell and revoke a simultaneous HTTP stream. Verify both connections close and neither client can reconnect with its old grant.
+- [ ] Extract the session lifecycle shared by both connectors. Reject unsupported restrictions at configuration time.

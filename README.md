@@ -2,6 +2,8 @@
 
 Clavigo lets an operator approve an agent’s access to a service without handing the agent the service credential. It’s a self-hosted project in design. There is no runnable release yet.
 
+Run it with one local operator account or connect an OpenID Connect provider. Either way, each machine has its own identity.
+
 Suppose a build failed. An agent needs the latest report, but your API key also lets it delete builds. You register `GET https://builds.example.org/reports/latest` as `latest-report` and keep the key on the broker.
 
 ```console

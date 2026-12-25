@@ -5,9 +5,11 @@ Treat the client as compromised. It can exercise every grant it holds and copy e
 | Trusted party | What it can do |
 | --- | --- |
 | Broker administrator | Read process memory, replace the binary or alter local audit records. Run the broker outside the requesting agent’s administrative control. |
-| Identity provider | Assert who signed in. Clavigo must separately decide who can approve each resource. |
+| Identity provider (OIDC only) | Assert who signed in. Clavigo decides who can approve each resource. |
 | Resource administrator | Choose where credentials go. Binding a credential to a new destination requires authority over that credential, not just permission to use it. |
 | Upstream service | Receive the credential and potentially echo it. Never register request inspectors or arbitrary relay endpoints. |
+
+In single-user mode, create or reset the operator password from the broker host with an interactive prompt. Store a salted Argon2id hash, rate-limit sign-in attempts and invalidate operator sessions on reset. Never offer browser-based first-user registration or fall back to local sign-in when OIDC fails.
 
 An approval link may appear in shell history or a notification preview. Opening it must have no side effects. Approval requires an authenticated, authorized action protected against cross-site requests.
 
