@@ -34,11 +34,11 @@ Review one milestone at a time. After a change lands, check and strike the compl
 
 ## 3. Recover the vault without restoring access
 
-- [ ] Store encrypted credential versions and authorization state in SQLite. Keep unlock material outside the database.
-  - [ ] Rotate a credential and verify the next approved request uses the new value.
-  - [ ] Restart between approval and redemption. Confirm single-use accounting survives a second restart.
+- [x] ~~Store encrypted credential versions and authorization state in SQLite. Keep unlock material outside the database.~~ (9f89415)
+  - [x] ~~Rotate a credential and verify the next approved request uses the new value.~~ (9f89415)
+  - [x] ~~Restart between approval and redemption. Confirm single-use accounting survives a second restart.~~ (9f89415)
 - [ ] Restore an older backup on a clean host. Require policy review and fresh grants before serving requests.
-- [ ] Check database files, backups, logs and audit exports for a known disposable secret before using production credentials.
+- [x] ~~Check database files, backups, logs and audit exports for a known disposable secret before using production credentials.~~ (9f89415)
 
 ## 4. Stream an approved OpenAI response
 
