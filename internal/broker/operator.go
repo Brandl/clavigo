@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/scope"
 )
 
 //go:embed approval.html
@@ -20,6 +21,8 @@ var approvalHTML string
 var page = template.Must(template.New("approval").Parse(approvalHTML))
 
 type reviewPage struct {
+	Actor                                              scope.Context
+	Proposal                                           *scope.Proposal
 	Local                                              bool
 	ID, Proof, Client, Name, Endpoint, Expires, Reason string
 	Path, Field                                        string
@@ -83,7 +86,7 @@ func (b *broker) review(w http.ResponseWriter, id string) {
 	proof := rand.Text()
 	a.reviewToken = proof
 	b.mu.Unlock()
-	view := reviewPage{ID: id, Proof: proof, Client: a.client, Name: b.name,
+	view := reviewPage{Proposal: a.proposal, ID: id, Proof: proof, Client: a.actor.Client, Actor: a.actor, Name: b.name,
 		Expires: a.expires.UTC().Format(time.RFC3339), Reason: a.reason}
 	if b.endpoint != nil {
 		view.Endpoint = b.endpoint.String()
@@ -108,7 +111,20 @@ func (b *broker) decide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if b.binding != nil && decision != "deny" {
-		if err := b.binding.Authorize(r.PathValue("id"), a.client, b.identities[a.client], a.version, a.expires); err != nil {
+		var err error
+		id := r.PathValue("id")
+		if a.proposal != nil {
+			narrowed, invalid := a.proposal.Narrow(r.PostFormValue("duration"), r.PostFormValue("uses"), r.PostForm["rule"])
+			if invalid != nil {
+				b.mu.Unlock()
+				http.Error(w, invalid.Error(), http.StatusBadRequest)
+				return
+			}
+			err = b.binding.Grant(id, a.actor, b.identities[a.actor.Client], a.version, narrowed, r.PostFormValue("follow") == "yes")
+		} else {
+			err = b.binding.Authorize(id, a.actor.Client, b.identities[a.actor.Client], a.version, a.expires)
+		}
+		if err != nil {
 			a.decision = "deny"
 			close(a.decided)
 			b.mu.Unlock()
@@ -119,7 +135,9 @@ func (b *broker) decide(w http.ResponseWriter, r *http.Request) {
 	a.decision = decision
 	close(a.decided)
 	b.mu.Unlock()
-	if decision != "deny" {
+	if decision == "grant" {
+		fmt.Fprintln(w, "API access granted. You can close this tab.")
+	} else if decision != "deny" {
 		fmt.Fprintln(w, "Approved once. You can close this tab.")
 	} else {
 		fmt.Fprintln(w, "Denied. You can close this tab.")

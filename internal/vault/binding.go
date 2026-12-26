@@ -15,14 +15,20 @@ func compatible(value []byte, target string) bool {
 	return len(value) > 0 && (target == credential.Disclosure || credential.ValidToken(string(value)))
 }
 
-func (v *vault) bind(name, path, field, target string) error {
+func (v *vault) bind(name, path, field, target string, api bool) error {
 	if !credential.ValidName(name) || !validPath(path) || !credential.ValidName(field) {
 		return errors.New("invalid name, path or field")
 	}
-	if target != credential.Disclosure {
+	if api || target != credential.Disclosure {
 		u, err := credential.HTTPS(target)
 		if err != nil {
 			return err
+		}
+		if api {
+			if target != "https://"+u.Host {
+				return errors.New("API origin must be https://host[:port] without a path")
+			}
+			target = "api+" + target
 		}
 		if u.RawQuery != "" {
 			return errors.New("vault endpoints must not contain a query string")
@@ -58,7 +64,7 @@ func (v *vault) unbind(name string) error {
 	})
 }
 
-// Binding pins one resource revision. Spend is the only method that returns plaintext.
+// Binding pins one resource revision. Spend and Use return plaintext only after commit.
 type Binding struct {
 	*vault
 	name, revision, secret, field, target string
@@ -69,10 +75,17 @@ func OpenBinding(name string) (*Binding, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Binding{vault: v, name: name}
-	err = v.db.QueryRow(`SELECT revision,secret,field,target FROM resources,vault WHERE name=? AND needs_review=0`, name).Scan(&r.revision, &r.secret, &r.field, &r.target)
+	r, err := v.binding(name)
 	if err != nil {
 		v.db.Close()
+	}
+	return r, err
+}
+
+func (v *vault) binding(name string) (*Binding, error) {
+	r := &Binding{vault: v, name: name}
+	err := v.db.QueryRow(`SELECT revision,secret,field,target FROM resources,vault WHERE name=? AND needs_review=0`, name).Scan(&r.revision, &r.secret, &r.field, &r.target)
+	if err != nil {
 		if err == sql.ErrNoRows {
 			err = errors.New("resource unavailable; check the binding and restore review")
 		}

@@ -21,7 +21,11 @@ const Usage = `usage: clavigo vault init | backup FILE | restore FILE | activate
        clavigo secrets move PATH NEW_PATH | rollback PATH VERSION
        clavigo secrets delete PATH | restore PATH
        clavigo resources bind NAME PATH FIELD HTTPS_URL|--disclose
-       clavigo resources list | unbind NAME`
+       clavigo resources api NAME PATH FIELD HTTPS_ORIGIN
+       clavigo resources list | unbind NAME
+       clavigo grants add NAME SUBJECT DURATION USES 'METHOD /path' [...]
+       clavigo grants list | revoke ID
+       clavigo sessions list | end ID`
 
 func Manage(args []string) error {
 	if len(args) < 2 {
@@ -41,7 +45,7 @@ func Manage(args []string) error {
 	}
 	defer v.db.Close()
 	if err = v.command(args[0], args[1], args[2:]); errors.Is(err, sql.ErrNoRows) {
-		return errors.New("secret, resource or version not found")
+		return errors.New("secret, resource, version, session or grant not found")
 	}
 	return err
 }
@@ -58,12 +62,29 @@ func (v *vault) command(group, action string, args []string) error {
 		case action == "audit" && n == 0:
 			return v.printRows(`SELECT json_object('at',at,'action',action,'object',object,'actor',actor) FROM events ORDER BY rowid`)
 		}
+	case "sessions":
+		if action == "list" && n == 0 {
+			return v.sessions()
+		}
+		if action == "end" && n == 1 {
+			return v.End(args[0])
+		}
+	case "grants":
+		if action == "add" && n >= 5 {
+			return v.addGrant(args[0], args[1], args[2:])
+		}
+		if action == "list" && n == 0 {
+			return v.grants()
+		}
+		if action == "revoke" && n == 1 {
+			return v.revoke(args[0])
+		}
 	case "resources":
 		switch {
 		case action == "list" && n == 0:
 			return v.printRows(`SELECT json_object('name',r.name,'path',s.path,'field',r.field,'target',r.target,'version',s.version) FROM resources r JOIN secrets s ON s.id=r.secret ORDER BY r.name`)
-		case action == "bind" && n == 4:
-			return v.bind(args[0], args[1], args[2], args[3])
+		case (action == "bind" || action == "api") && n == 4:
+			return v.bind(args[0], args[1], args[2], args[3], action == "api")
 		case action == "unbind" && n == 1:
 			return v.unbind(args[0])
 		}

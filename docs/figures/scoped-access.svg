@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 375" role="img" aria-labelledby="title desc">
+<title id="title">One approval can cover a whole investigation</title>
+<desc id="desc">The agent proposes three permissions for thirty minutes. The operator removes the write and cuts the budget to ten calls. Two matching reads go through. A rerun is blocked locally.</desc>
+<style>text{font-family:Inter,Arial,sans-serif;fill:#192931}path,circle,rect{stroke-linecap:round;stroke-linejoin:round}</style>
+<defs>
+<marker id="a216958" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#216958" stroke-width="1.4" fill="none"/></marker>
+<marker id="a30579a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#30579a" stroke-width="1.4" fill="none"/></marker>
+<marker id="aad491b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#ad491b" stroke-width="1.4" fill="none"/></marker>
+<marker id="a52636d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#52636d" stroke-width="1.4" fill="none"/></marker>
+</defs>
+<rect x="0" y="0" width="960" height="375" rx="0" fill="white" stroke="none" stroke-width="1.5"/>
+<text x="28" y="39" text-anchor="start" style="font-size:24px;fill:#192931;font-weight:600">One approval can cover a whole investigation</text>
+<text x="24" y="82" text-anchor="start" style="font-size:18px;fill:#52636d;font-weight:600">Agent proposes</text>
+<path d="M24 94h266" stroke="#52636d" stroke-width="1" fill="none"/>
+<text x="322" y="82" text-anchor="start" style="font-size:18px;fill:#30579a;font-weight:600">Operator narrows</text>
+<path d="M322 94h258" stroke="#30579a" stroke-width="1" fill="none"/>
+<text x="612" y="82" text-anchor="start" style="font-size:18px;fill:#216958;font-weight:600">Broker checks every call</text>
+<path d="M612 94h324" stroke="#216958" stroke-width="1" fill="none"/>
+<rect x="24" y="115" width="266" height="206" rx="8" fill="#f5f7f7" stroke="none" stroke-width="1.5"/>
+<rect x="322" y="115" width="258" height="206" rx="8" fill="#eef3fc" stroke="none" stroke-width="1.5"/>
+<text x="42" y="145" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:600">30 minutes · 50 calls</text>
+<text x="340" y="145" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:600">15 minutes · 10 calls</text>
+<text x="42" y="191" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:400">GET /runs</text>
+<text x="42" y="233" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:400">GET /runs/*/jobs</text>
+<text x="42" y="275" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:400">POST /runs/*/rerun</text>
+<text x="340" y="191" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:400">GET /runs</text>
+<text x="340" y="233" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:400">GET /runs/*/jobs</text>
+<text x="340" y="275" text-anchor="start" style="font-size:17px;fill:#52636d;font-weight:400">Removed</text>
+<path d="M295 216H317" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
+<path d="M585 216H607" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
+<g transform="translate(636 186)">
+<circle cx="0" cy="0" r="15" stroke="#216958" stroke-width="1.6" fill="white"/>
+<path d="M-8 0L-2 6 9 -6" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="664" y="192" text-anchor="start" style="font-size:17px;fill:#216958;font-weight:400">GET /runs</text>
+<g transform="translate(636 228)">
+<circle cx="0" cy="0" r="15" stroke="#216958" stroke-width="1.6" fill="white"/>
+<path d="M-8 0L-2 6 9 -6" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="664" y="234" text-anchor="start" style="font-size:17px;fill:#216958;font-weight:400">GET /runs/42/jobs</text>
+<g transform="translate(636 270)">
+<circle cx="0" cy="0" r="15" stroke="#ad491b" stroke-width="1.6" fill="white"/>
+<path d="M-6 -6L6 6M-6 6L6 -6" stroke="#ad491b" stroke-width="2" fill="none"/>
+</g>
+<text x="664" y="276" text-anchor="start" style="font-size:17px;fill:#ad491b;font-weight:400">POST /runs/42/rerun</text>
+<text x="619" y="145" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:600">Same client and resource</text>
+<text x="622" y="312" text-anchor="start" style="font-size:17px;fill:#216958;font-weight:600">8 calls left</text>
+<text x="480" y="354" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">The rejected call never reaches the API and does not use the budget.</text>
+</svg>

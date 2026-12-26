@@ -15,6 +15,10 @@ In single-user mode, create or reset the operator password from the broker host 
 
 An approval link may appear in shell history or a notification preview. Opening it must have no side effects. Approval requires an authenticated, authorized action protected against cross-site requests.
 
+A machine or workload assignment is an operator assertion about a bearer token. A copied token carries the same assignments elsewhere. A directory can suggest a project but cannot authorize it. Anyone with the parent token can enter any assigned project. Isolate the parent account and its token files from untrusted children; [session restrictions](SESSIONS.md) are not an OS sandbox. Revoke name-based grants before reassigning identities, machines or projects.
+
+Review [API scopes](ACCESS.md) as capabilities, not explanations of intent. A GET can expose secrets. A POST may mint new credentials or execute arbitrary operations through a single endpoint. Wildcards may cover future routes. Use a least-privileged provider token and deny any scope whose effects you cannot bound. A grant that follows rotation trusts every future replacement, including rollbacks. Revoke standing grants when retiring a client; removing its token from configuration alone does not delete them.
+
 A disclosure approval gives the client the credential’s full authority, including use outside Clavigo. Revoking the grant cannot recall it. Rotate the upstream credential if the recipient loses trust. Never approve disclosure based on an executable name or a container label.
 
 The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM using Go’s random-nonce API. Authenticated data binds the ciphertext to the secret ID and version. Paths, descriptions, field names, resource bindings and audit metadata remain readable. Protect database integrity: encryption does not defend against an administrator who can rewrite bindings or roll back the database.

@@ -10,12 +10,15 @@
   blockquote { margin: 0 0 2rem; border-left: 3px solid #bbb; padding: .5rem; white-space: pre-wrap }
   button, input { font: inherit; padding: .5rem .8rem }
   button { cursor: pointer }
-  button[value=approve] { background: #134a45; color: white; border: 2px solid #134a45 }
+  button[value=approve], button[value=grant] { background: #134a45; color: white; border: 2px solid #134a45 }
 </style>
 <main>
   <small>CLAVIGO</small>
   {{if .Proof}}
-    {{if .Endpoint}}
+    {{if .Proposal}}
+      <h1>Grant API access?</h1>
+      <p>Matching calls run without another prompt. Write permissions allow any JSON body, including operations that change access or create credentials.</p>
+    {{else if .Endpoint}}
       <h1>Allow one request?</h1>
     {{else}}
       <h1>Release the plaintext credential?</h1>
@@ -23,17 +26,31 @@
     {{end}}
     <dl>
       <dt>Authenticated client</dt><dd>{{.Client}}</dd>
+      {{with .Actor.Machine}}<dt>Assigned machine</dt><dd>{{.}}</dd>{{end}}
+      {{with .Actor.Workload}}<dt>Workload</dt><dd>{{.}}</dd>{{end}}
+      {{with .Actor.Project}}<dt>Project</dt><dd>{{.}}</dd>{{end}}
+      {{if .Proposal}}<dt>Grant recipient</dt><dd>{{if .Actor.Session}}{{if .Actor.Isolated}}Isolated session{{else}}Session{{end}} {{.Actor.Session}} only (ends with session){{else}}This client identity, including future non-isolated sessions{{end}}</dd>{{end}}
       <dt>Resource</dt><dd>{{.Name}}</dd>
       {{if .Path}}<dt>Credential</dt><dd>{{.Path}} · {{.Field}} · version {{.Version}}</dd>{{end}}
-      {{if .Endpoint}}<dt>Destination</dt><dd>GET {{.Endpoint}}</dd>{{end}}
-      <dt>Redeem before</dt><dd>{{.Expires}}</dd>
+      {{if .Proposal}}<dt>API origin</dt><dd>{{.Endpoint}}</dd>{{else if .Endpoint}}<dt>Destination</dt><dd>GET {{.Endpoint}}</dd>{{end}}
+      <dt>{{if .Proposal}}Review before{{else}}Redeem before{{end}}</dt><dd>{{.Expires}}</dd>
     </dl>
     <small>Reason supplied by the client (unverified)</small>
     <blockquote><bdi>{{if .Reason}}{{.Reason}}{{else}}None supplied{{end}}</bdi></blockquote>
     <form method="post" action="/decide/{{.ID}}">
       <input type="hidden" name="proof" value="{{.Proof}}">
+      {{with .Proposal}}
+      <fieldset style="min-width:0"><legend>Requested access</legend>
+        <p>Uncheck permissions or reduce limits. <code>*</code> matches one segment; <code>**</code> matches all descendants. <strong>/** covers every non-root path for that method.</strong></p>
+        {{range $n,$rule := .Rules}}<div><label><input type="checkbox" checked name="rule" value="{{$n}}"> <code>{{$rule}}</code></label></div>{{end}}
+        <p><label>Duration from approval <input name="duration" value="{{.Duration}}"></label></p>
+        <p><label>Total calls <input name="uses" value="{{.Uses}}"></label></p>
+        <p><label><input type="checkbox" name="follow" value="yes"> Keep access across credential changes, including rollbacks. Only allow for a stable upstream identity.</label></p>
+      </fieldset>
+      {{end}}
       <button name="decision" value="deny">Deny</button>
-      {{if .Endpoint}}<button name="decision" value="approve">Approve once</button>
+      {{if .Proposal}}<button name="decision" value="grant">Grant API access</button>
+      {{else if .Endpoint}}<button name="decision" value="approve">Approve once</button>
       {{else}}<button name="decision" value="disclose">Disclose credential</button>{{end}}
     </form>
   {{else}}

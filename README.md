@@ -27,6 +27,38 @@ Open the link on the broker host and sign in. The agent wrote the reason. **Clav
 
 Choose **Deny** and no request reaches the provider. Choose **Approve once** and Clavigo adds the bearer token, makes the GET and writes the model list to the agent’s stdout. The agent cannot substitute a different URL, follow a redirect through the broker or reuse the approval.
 
+## When one request isn’t enough
+
+A build investigation may take dozens of calls. You can register just the CI service’s HTTPS origin and let the agent propose its own scope. You don’t have to predict every endpoint or approve each call.
+
+```bash
+clavigo access request builds --duration 30m --uses 50 \
+  --reason 'Investigate the failed website build' \
+  --allow 'GET /runs' --allow 'GET /runs/*/jobs' --allow 'POST /runs/*/rerun'
+clavigo call builds GET /runs/42/jobs
+```
+
+![The operator removes the rerun permission and reduces the duration and call count. Clavigo checks each call against the approved scope.](docs/figures/scoped-access.svg)
+
+A client can request standing access with `--duration permanent --uses unlimited`. It still authenticates on every call. Inside a session, access ends with the session even if the request says `permanent`.
+
+[Set up scoped API access](ACCESS.md) · [Understand what a rule permits](ACCESS.md#know-what-a-rule-permits)
+
+## Same machine, different projects
+
+A bakery uses the same workstation for its online store and inventory system. Both projects need to check whether the build service is up. Only the store project needs its deployment history. A vault administrator can grant the first permission to the machine and the second to the project.
+
+```bash
+clavigo call builds GET /status
+clavigo session run --project bakery -- clavigo call builds GET /bakery/runs
+```
+
+![The bakery and stock projects inherit machine access, but not each other’s project permissions. An isolated session can ask for its own temporary access.](docs/figures/session-contexts.svg)
+
+**Callers name the resource. Clavigo finds the grant.** A session can select a project from a trusted local directory map or start with no inherited permissions. The broker decides which projects a client may enter. Machine labels are operator assignments to tokens, not proof of physical location.
+
+[Set up sessions, project membership and directory discovery](SESSIONS.md)
+
 ## Brokering and borrowing
 
 Moving a key from `.env` into an encrypted vault protects it on disk. What happens after a process reads it? A program that receives a static key can keep a copy, even if you immediately revoke its vault access.
@@ -49,6 +81,7 @@ After you choose **Disclose credential**, Clavigo replaces itself with Python. T
 
 | Task | What you authorize | Status |
 | --- | --- | --- |
+| Give a project ongoing API access | Client-proposed methods and paths, with optional time and use limits | Available |
 | Let an agent fetch a build report | One HTTPS GET to a fixed URL with a bearer token | Available |
 | Run a vendor SDK without a persistent `.env` file | Plaintext delivery to a client launching a process | Available |
 | Start a container without baking a key into the image | Plaintext delivery to a client writing a Linux tmpfs file | Available |
@@ -160,7 +193,7 @@ Run `kill "$broker"` to stop. If the broker restarted after approval but before 
 
 Omit `CLAVIGO_OPERATOR_FILE`. Set `CLAVIGO_OIDC_ISSUER`, `CLAVIGO_OIDC_CLIENT_ID` and `CLAVIGO_OIDC_SUBJECT` to the issuer URL, client ID and operator’s exact `sub` claim. Supply `CLAVIGO_OIDC_CLIENT_SECRET` for a confidential client. Register `http://127.0.0.1:8787/callback` for authorization code flow with PKCE. Failed discovery stops startup; it never enables password login.
 
-The default review address is `127.0.0.1:8787` (`CLAVIGO_LISTEN`). Requests expire after five minutes (`CLAVIGO_APPROVAL_TTL`, maximum `15m`). Give each entry in `CLAVIGO_CLIENTS` a different random token. Only the server needs the full map.
+The default review address is `127.0.0.1:8787` (`CLAVIGO_LISTEN`). Pending reviews expire after five minutes (`CLAVIGO_APPROVAL_TTL`, maximum `15m`). Give each entry in `CLAVIGO_CLIENTS` a different random token. Only the server needs the full map.
 
 For an opt-in live test, set `CLAVIGO_TEST_OPENAI_KEY` and run `go test -count=1 -run '^TestOpenAI$' ./integration -live-openai`. The test approves its own model listing. It does not run inference.
 
@@ -175,7 +208,7 @@ See [Trust boundaries](SECURITY.md) before deciding where to run Clavigo.
 
 ## How it fits together
 
-Clavigo builds as one Go binary with an embedded approval page. SQLite keeps credential versions and grant consumption on the broker host, so a local installation needs neither a database server nor an external identity provider. The CLI manages the vault; the browser reviews individual requests.
+Clavigo builds as one Go binary with an embedded approval page. SQLite keeps credential versions and grant consumption on the broker host, so a local installation needs neither a database server nor an external identity provider. The CLI manages the vault; the browser reviews individual operations or reusable scopes.
 
 To audit a request, start with [client authentication and dispatch](internal/broker/approval.go), follow [the transaction that spends the grant](internal/vault/binding.go), then inspect [the HTTPS request sent upstream](internal/relay/https.go). The [architecture guide](ARCHITECTURE.md) explains what happens if the broker crashes between those steps.
 

@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 458" role="img" aria-labelledby="title desc">
+<title id="title">Same workstation, different access</title>
+<desc id="desc">A developer on one workstation opens the bakery project, the stock project and an isolated session. Both projects can check service health. Only bakery can inspect its builds. A temporary grant for the isolated session does not transfer to either project.</desc>
+<style>text{font-family:Inter,Arial,sans-serif;fill:#192931}path,circle,rect{stroke-linecap:round;stroke-linejoin:round}</style>
+<defs>
+<marker id="a216958" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#216958" stroke-width="1.4" fill="none"/></marker>
+<marker id="a30579a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#30579a" stroke-width="1.4" fill="none"/></marker>
+<marker id="aad491b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#ad491b" stroke-width="1.4" fill="none"/></marker>
+<marker id="a52636d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#52636d" stroke-width="1.4" fill="none"/></marker>
+</defs>
+<rect x="0" y="0" width="960" height="458" rx="0" fill="white" stroke="none" stroke-width="1.5"/>
+<text x="28" y="39" text-anchor="start" style="font-size:24px;fill:#192931;font-weight:600">Same workstation, different access</text>
+<text x="28" y="74" text-anchor="start" style="font-size:18px;fill:#52636d;font-weight:400">One CI service. Each call needs a complete grant for the current context.</text>
+<rect x="336" y="100" width="178" height="286" rx="8" fill="#edf6f1" stroke="none" stroke-width="1.5"/>
+<g transform="translate(425 128)">
+<rect x="-18" y="-14" width="36" height="28" rx="4" fill="white" stroke="#216958" stroke-width="1.5"/>
+<path d="M-18 -7H18M-10 -1L-5 4 -10 9M0 9H8" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="425" y="165" text-anchor="middle" style="font-size:18px;fill:#216958;font-weight:600">bakery</text>
+<rect x="536" y="100" width="178" height="286" rx="8" fill="#edf6f1" stroke="none" stroke-width="1.5"/>
+<g transform="translate(625 128)">
+<rect x="-18" y="-14" width="36" height="28" rx="4" fill="white" stroke="#216958" stroke-width="1.5"/>
+<path d="M-18 -7H18M-10 -1L-5 4 -10 9M0 9H8" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="625" y="165" text-anchor="middle" style="font-size:18px;fill:#216958;font-weight:600">stock</text>
+<rect x="736" y="100" width="178" height="286" rx="8" fill="#eef3fc" stroke="none" stroke-width="1.5"/>
+<g transform="translate(825 128)">
+<rect x="-18" y="-14" width="36" height="28" rx="4" fill="white" stroke="#30579a" stroke-width="1.5"/>
+<path d="M-18 -7H18M-10 -1L-5 4 -10 9M0 9H8" stroke="#30579a" stroke-width="2" fill="none"/>
+</g>
+<text x="825" y="165" text-anchor="middle" style="font-size:18px;fill:#30579a;font-weight:600">Isolated</text>
+<text x="28" y="126" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Who has permission?</text>
+<text x="28" y="159" text-anchor="start" style="font-size:17px;fill:#52636d;font-weight:400">Operation on builds</text>
+<path d="M28 179H932" stroke="#cbd7d9" stroke-width="1" fill="none"/>
+<text x="28" y="209" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:600">Machine: dev-box</text>
+<text x="28" y="232" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">GET /status</text>
+<g transform="translate(425 213)">
+<circle cx="0" cy="0" r="15" stroke="#216958" stroke-width="1.6" fill="white"/>
+<path d="M-8 0L-2 6 9 -6" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<g transform="translate(625 213)">
+<circle cx="0" cy="0" r="15" stroke="#216958" stroke-width="1.6" fill="white"/>
+<path d="M-8 0L-2 6 9 -6" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<path d="M816 213h18" stroke="#52636d" stroke-width="2" fill="none"/>
+<path d="M28 247H932" stroke="#cbd7d9" stroke-width="1" fill="none"/>
+<text x="28" y="277" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:600">Project: bakery</text>
+<text x="28" y="300" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">GET /bakery/runs</text>
+<g transform="translate(425 281)">
+<circle cx="0" cy="0" r="15" stroke="#216958" stroke-width="1.6" fill="white"/>
+<path d="M-8 0L-2 6 9 -6" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<path d="M616 281h18" stroke="#52636d" stroke-width="2" fill="none"/>
+<path d="M816 281h18" stroke="#52636d" stroke-width="2" fill="none"/>
+<path d="M28 315H932" stroke="#cbd7d9" stroke-width="1" fill="none"/>
+<text x="28" y="345" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:600">This isolated session only</text>
+<text x="28" y="368" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">GET /diagnostics/42</text>
+<path d="M416 349h18" stroke="#52636d" stroke-width="2" fill="none"/>
+<path d="M616 349h18" stroke="#52636d" stroke-width="2" fill="none"/>
+<g transform="translate(825 349)">
+<circle cx="0" cy="0" r="15" stroke="#216958" stroke-width="1.6" fill="white"/>
+<path d="M-8 0L-2 6 9 -6" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<g transform="translate(49 422)">
+<circle cx="0" cy="0" r="15" stroke="#216958" stroke-width="1.6" fill="white"/>
+<path d="M-8 0L-2 6 9 -6" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="78" y="428" text-anchor="start" style="font-size:17px;fill:#216958;font-weight:600">Allowed</text>
+<path d="M189 422h18" stroke="#52636d" stroke-width="2" fill="none"/>
+<text x="223" y="428" text-anchor="start" style="font-size:17px;fill:#52636d;font-weight:400">No matching grant</text>
+<text x="932" y="428" text-anchor="end" style="font-size:16px;fill:#30579a;font-weight:400">An isolated session starts with no inherited access.</text>
+</svg>

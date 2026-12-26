@@ -40,6 +40,13 @@ Review one milestone at a time. After a change lands, check and strike the compl
 - [ ] Restore an older backup on a clean host. Require policy review and fresh grants before serving requests.
 - [x] ~~Check database files, backups, logs and audit exports for a known disposable secret before using production credentials.~~ (9f89415)
 
+## 3a. Extend scoped API access
+
+- [ ] Add resource-specific scope ceilings above administrator grants and browser approvals.
+  - [ ] Automatically approve proposals within explicit policy and require review for exceptions within the ceiling.
+- [ ] Add rate limits and constrained query parameters without weakening path matching.
+- [ ] Review related requests together while recording independent grants for each resource.
+
 ## 4. Stream an approved OpenAI response
 
 - [ ] Allow a bounded JSON `POST` to a fixed URL. Bind approval to the exact body and content type. Reject changed bytes before dispatch.
@@ -52,7 +59,8 @@ Review one milestone at a time. After a change lands, check and strike the compl
 ## 5. Manage access across machines
 
 - [ ] Enroll a headless client by device code. Deliver approval links through an optional notification webhook.
-- [ ] Support always-ask, single-use, session, time-limited and standing approvals without issuing permanent access tokens.
+- [ ] Replace bootstrap bearer tokens with cryptographic machine enrollment and verified workload identities.
+- [ ] Require fresh human authentication for elevated profiles. Evaluate WebAuthn and local PAM without silently downgrading stronger policies.
   - [ ] Enforce use counts and concurrency limits across clients. Show remaining access on the dashboard.
   - [ ] Disable a machine and verify its active sessions close and outstanding grants fail.
 - [ ] Trace a request from decision to termination by audit ID without recording credentials or traffic contents.

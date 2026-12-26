@@ -42,7 +42,7 @@ clavigo resources list
 
 These are independent permissions. Omit the second binding unless a client should be able to request plaintext. The endpoint must be HTTPS without user info, query or fragment. Keep secrets out of paths, descriptions, field names and URLs: this metadata is readable in SQLite.
 
-Start `clavigo server models --vault` with the [operator and client settings](README.md#approve-a-model-listing). The server reads the current version for each new request. Rotation invalidates unused grants and prevents approval of stale requests. Moving a path preserves bindings. To change a destination, unbind and recreate the resource, then restart its broker.
+Start `clavigo server models --vault` with the [operator and client settings](README.md#approve-a-model-listing). The server reads the current version for each new request. Rotation invalidates version-pinned grants and prevents approval of stale requests. For [scoped API resources](ACCESS.md), use `clavigo resources api NAME PATH FIELD HTTPS_ORIGIN`. Only these grants can explicitly follow rotation. Moving a path preserves bindings. To change a destination, unbind and recreate the resource, then restart its broker.
 
 `clavigo resources unbind sdk` removes that binding and its outstanding grants. Unbind all dependents before `clavigo secrets delete PATH`. Deletion is reversible with `clavigo secrets restore PATH`; it does not erase historical ciphertext or recreate bindings.
 
@@ -54,7 +54,7 @@ Suppose you backed up on Monday and removed an `sdk` disclosure on Tuesday. Rest
 
 1. Run `clavigo vault backup /private/backup.clavigo` to create a new authenticated, encrypted snapshot. The broker can stay online. This implementation holds the snapshot in memory and caps it at 128 MiB.
 2. On the recovery host, point `CLAVIGO_KEY_FILE` at the separately recovered key and `CLAVIGO_VAULT` at a **new** database path. Run `clavigo vault restore /private/backup.clavigo`.
-3. Run `clavigo resources list`. Check every destination and disclosure against current policy. Remove stale bindings and replace credentials revoked since the snapshot. Review client and operator settings separately; the backup excludes them.
+3. Run `clavigo resources list`. Check every destination and disclosure against current policy. Remove stale bindings and replace credentials revoked since the snapshot. Review client, context and operator settings separately; the backup excludes them. Neither sessions nor standing grants are restored.
 4. Run `clavigo vault activate --reviewed` and start the broker. Requests require fresh approval. Copying a live database instead of using this procedure can replay old state.
 
-`clavigo vault audit` emits local management, approval and grant consumption events as JSON lines. A spend records authorization before dispatch, not evidence that a provider completed the operation.
+`clavigo vault audit` emits local management, approval and grant consumption events as JSON lines. A `spend` (one-shot) or `use` (scoped API) event records authorization before dispatch, not evidence that a provider completed the operation.

@@ -142,6 +142,10 @@ func openVault() (*vault, error) {
 		v.db.Close()
 		return nil, errors.New("cannot unlock database; check the vault and key files")
 	}
+	if _, err = v.db.Exec(accessSchema); err != nil {
+		v.db.Close()
+		return nil, err
+	}
 	return v, nil
 }
 
