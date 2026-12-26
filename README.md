@@ -12,8 +12,6 @@ Clavigo gives you one place to organize and version secrets, and a common way to
 
 [Try it locally](docs/README.md#try-it-locally) · [Agent guide](docs/AGENT-GUIDE.md) · [Documentation](docs/README.md) · [Security boundaries](docs/SECURITY.md) · [Roadmap](docs/PLAN.md)
 
-**Prototype: use disposable credentials.** Standalone mode trusts your OS account. To restrict an untrusted agent, keep the broker, vault and operator terminal outside its control. `clavigo help agents` works offline, even before setup.
-
 ## What the agent asks for
 
 Suppose the build failed with `model_not_found`. The agent needs to check which models your project can use. Your project key also permits paid inference. Rather than export it into the agent’s shell, you register `openai-models` as a single GET to the model list endpoint.
@@ -124,6 +122,8 @@ After the operator verifies the recipient and types `disclose` in `clavigo revie
 
 ## Try it locally
 
+Use disposable credentials while Clavigo is a prototype. The example below needs no API key.
+
 Clavigo builds as one Go binary with an embedded approval page and a SQLite vault. No external database or identity provider is required. From the repository root on Linux with Go 1.26:
 
 ```bash
@@ -152,7 +152,7 @@ Today clients connect locally over a Unix socket or opt-in loopback HTTP. Remote
 
 Read the [confidentiality and cryptography review](docs/CONFIDENTIALITY.md) for what is encrypted, what remains visible and the open release gates.
 
-- **The broker host.** An agent that controls the host can bypass approval. A Clavigo session is not an OS sandbox.
+- **Your OS account.** In standalone mode, an agent running as you can modify the broker’s files. Run untrusted agents under a separate account with no access to the vault or your approval terminal.
 - **The registered destination.** An upstream can echo a credential in a successful response. Only bind credentials to services you trust.
 - **The client identity.** A token identifies its holder, not the program described in the reason.
 - **The recipient of a disclosure.** Expiry stops a late handoff, not later use of a copy.
