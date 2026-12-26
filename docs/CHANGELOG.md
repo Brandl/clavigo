@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+## v0.3.0-alpha.1 — proposed, not published
+
+Find duplicate credentials across projects, consolidate them without changing application code, and share a vault across machines. Use disposable credentials only.
+
+**Before upgrading:** Keep the previous binary and key. Stop all vault users, [upgrade schema 3 to 4](RELEASES.md#upgrade-a-schema-3-vault) on the vault host and update scripts and service definitions for the new commands. Connected workstations do not migrate the server.
+
 ### Command changes
 
 - `access review`, `access grant`, `access revoke` and `access list --all` replace separate review and grant commands. Use `access grant --borrow` for project launches. API grants and requests now share `--allow`, `--uses` and `--duration`, defaulting to one call in five minutes. Manage sessions with `access sessions list` and `access sessions end`.
@@ -30,7 +36,7 @@
 - [Connect directly](DIRECT.md) over mutual TLS with a pinned broker certificate, enrolled machine certificate and matching bearer. Credentials bypass the API gateway. Operators can revoke a machine without restarting the broker.
 - Delegate management under a vault prefix. Import `.env` files, list and inspect secrets, review version history, rotate or roll back values, and move, delete or restore secrets remotely.
 - Share `clavigo.toml` instead of copying `.env`. Run an unchanged application on another machine after an operator approves its exact mappings. Changed mappings require a new approval.
-- Borrow once within five minutes by default. Operators can approve session access, set time and launch limits, or grant permanent access. Inspect and revoke permissions with the existing access and grant commands.
+- Borrow once within five minutes by default. Operators can approve session access, set time and launch limits, or grant permanent access. Inspect permissions with `access list` and revoke them on the host with `access revoke ID`.
 - Pin a grant to the reviewed versions or explicitly follow rotations and rollbacks. With rotation following enabled, both machines receive the replacement on their next authorized launch. Running applications retain the old value.
 - Filter audit history by actor, elapsed time or recorded argument exposure. Remote audit requires separate vault-wide permission.
 
