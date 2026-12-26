@@ -8,7 +8,70 @@ The agent runs `clavigo curl https://ci.example.com/runs/42/jobs`. The URL ident
 
 This guide follows that request through the working broker. [The planned agent architecture](#where-the-local-agent-fits) explains how the same decision could move off the workstation. There is no separate agent daemon or remote broker transport today.
 
-[Runtime](#what-runs-today) · [Approvals](#what-an-approval-means) · [Sessions](#how-a-session-gets-its-permissions) · [Request trace](#follow-one-api-call) · [Failure semantics](#why-the-broker-spends-before-dispatch) · [Recovery](#what-survives-a-restart-or-restore) · [Future deployments](#where-the-local-agent-fits)
+[Standalone or server](#standalone-or-server) · [Runtime](#what-runs-today) · [Approvals](#what-an-approval-means) · [Sessions](#how-a-session-gets-its-permissions) · [Request trace](#follow-one-api-call) · [Failure semantics](#why-the-broker-spends-before-dispatch) · [Recovery](#what-survives-a-restart-or-restore) · [Future deployments](#where-the-local-agent-fits)
+
+## Standalone or server
+
+Choose **standalone** for your own projects. Choose **server** when a service manager should control the broker’s lifetime or clients need separate identities. Both use the same local Unix socket protocol and approval rules. `server` does not expose a remote endpoint or isolate a client by itself.
+
+The examples below are alternatives. Start with `clavigo` on your `PATH` and no `CLAVIGO_*` settings. They use a fictional CI service and stop before sending an upstream request.
+
+### Standalone
+
+Run `clavigo init` once. It creates a password-protected vault, operator identity and client `local` under `~/.clavigo`. [Importing a `.env` file and launching a trusted app](VAULT.md#replace-a-dotenv-file) require no broker. For API access, register a disposable credential and start the broker:
+
+```bash
+printf %s 'disposable-example' | clavigo resources api builds https://ci.example.com --unlock
+clavigo status
+```
+
+Check that `builds` is listed. The broker runs in the background for at most 30 minutes, even if you close the terminal. [Verify access](#verify-access) from the same account, then run `clavigo lock`. Next time, run `clavigo unlock builds` rather than registering again.
+
+### Server
+
+**Broker terminal.** Follow [Broker settings](README.md#broker-settings) once in a fresh shell. That exercise creates a separate disposable vault, an operator and a client named `build-helper`. The operator password authenticates reviews. It **does not encrypt the server’s raw vault key**. Anyone with the database and key can bypass review.
+
+In that same shell, register the resource, print the temporary directory path (not the token) and start the foreground process:
+
+```bash
+printf %s 'disposable-example' | clavigo resources api builds https://ci.example.com
+printf 'Demo directory: %s\n' "$work"
+clavigo server builds
+```
+
+**Client terminal.** For this exercise, open a clean terminal under the same trusted account. Enter the printed directory path when prompted. The client needs only its own token file and the broker socket:
+
+```bash
+printf 'Demo directory: '
+read -r work
+export CLAVIGO_SOCKET="$work/broker.sock"
+export CLAVIGO_CLIENT_TOKEN_FILE="$work/build-helper"
+clavigo status
+```
+
+Expect the identity `build-helper`. Explicit socket, credential, vault or operator settings disable standalone defaults, even when incomplete. A failed connection never switches to your personal vault.
+
+**Operator terminal.** In another clean, trusted terminal, enter the same path. Leave this terminal ready for the review below.
+
+```bash
+printf 'Demo directory: '
+read -r work
+export CLAVIGO_OPERATOR_FILE="$work/operator.json"
+```
+
+After [verifying access](#verify-access), press Ctrl-C in the broker terminal. To restart, rerun `clavigo server builds` there. For a managed installation, use persistent private paths and have the service manager start and stop that foreground command, not `unlock` or `lock`. Keep the vault, key, client map and operator files outside the client’s reach. [Separate the client’s mounts](WORKLOADS.md#start-a-process) before testing an untrusted workload.
+
+### Verify access
+
+In the client terminal (your ordinary shell for standalone), request one read:
+
+```bash
+clavigo access request builds --allow 'GET /runs/42/jobs'
+```
+
+While it waits, run `clavigo review` in the operator terminal (a second trusted shell for standalone). Check the recipient, CI origin, path and one-use limit before typing `grant`. Back in the client terminal, run `clavigo access list`. Expect one remaining read. Listing it does not contact the fictional provider or spend the use.
+
+Starting a broker grants no access. Stopping it does not revoke grants or reset budgets. [Grant deadlines keep running](#what-survives-a-restart-or-restore).
 
 ## What runs today
 
@@ -16,12 +79,7 @@ A developer replacing a `.env` file can use [personal project mode](VAULT.md#rep
 
 One Go binary runs as the administrator CLI, client, operator terminal or broker. SQLite runs inside the process that opens the vault. No database service or external identity provider is required.
 
-| Setup | Who starts the broker? | How it stops |
-| --- | --- | --- |
-| Standalone | `clavigo unlock` starts a detached process for selected resources. New API registration can include `--unlock`. | `clavigo lock` or the 30-minute deadline |
-| Explicit | An administrator or service manager runs `clavigo server NAME [NAME ...]` in the foreground. | Interrupt, termination signal or service manager |
-
-[`clavigo init`](../standalone.go) creates the standalone vault, operator and client `local` for one trusted OS account. Explicit socket, credential, vault or operator settings disable these defaults even when incomplete. Both setups serve only named vault bindings: any combination of fixed and scoped HTTP resources, **or** one disclosure resource alone.
+Both setups serve only named vault bindings: any combination of fixed and scoped HTTP resources, **or** one disclosure resource alone.
 
 ![The operator, client CLI and application use distinct broker interfaces. The host administrator manages SQLite directly. The broker commits the use before sending a bearer to the registered service.](figures/broker-boundaries.svg)
 

@@ -11,6 +11,7 @@
 | List secrets or check older versions | [Inspect vault metadata](VAULT.md#check-what-is-in-the-vault) |
 | Rotate a key | [Store and rotate](VAULT.md#store-and-rotate) |
 | Back up the vault or recover it on another host | [Backup and recovery](VAULT.md#recover-without-reviving-access) |
+| Choose a standalone or managed broker | [Setup, client access and shutdown](ARCHITECTURE.md#standalone-or-server) |
 | Start, inspect or lock the local broker | [Standalone setup](#standalone-setup) · [Check what is running](#check-what-is-running) |
 | Review a pending request | [Terminal and OIDC review](#operator-authentication) |
 | Use Clavigo as an agent or recover from a failed call | [Agent guide](AGENT-GUIDE.md) · `clavigo help agents` |
@@ -149,15 +150,14 @@ export CLAVIGO_SOCKET="$work/broker.sock"
 export CLAVIGO_VAULT="$work/vault.db"
 export CLAVIGO_KEY_FILE="$keys/vault.key"
 export CLAVIGO_OPERATOR_FILE="$work/operator.json"
-export CLAVIGO_CLIENT_TOKEN="$(openssl rand -hex 32)"
-export CLAVIGO_CLIENTS="{\"build-helper\":\"$CLAVIGO_CLIENT_TOKEN\"}"
+export CLAVIGO_CLIENT_TOKEN_FILE="$work/build-helper"
+(umask 077; openssl rand -hex 32 > "$CLAVIGO_CLIENT_TOKEN_FILE")
+export CLAVIGO_CLIENTS="{\"build-helper\":\"$(cat "$CLAVIGO_CLIENT_TOKEN_FILE")\"}"
 clavigo init "$CLAVIGO_OPERATOR_FILE"
 clavigo vault init
 ```
 
-After registering resources, start `clavigo server NAME [NAME ...]` in the foreground. Stop with Ctrl-C or your service manager. Standalone `unlock` and `lock` reject explicit broker settings.
-
-Give clients only the socket and their own `CLAVIGO_CLIENT_TOKEN` or `CLAVIGO_CLIENT_TOKEN_FILE`. Never give them the vault, unlock key or client map. Explicit socket, credential, vault or operator settings disable standalone defaults, even if incomplete. Listener addresses and project mappings alone do not.
+Keep this shell open. [Start the server and connect a client](ARCHITECTURE.md#server) or continue with the resource in your chosen guide. Never share the entire `$work` directory: it also holds the database and operator identity.
 
 ## Operator authentication
 

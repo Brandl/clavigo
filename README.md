@@ -81,6 +81,13 @@ The grant ends after ten calls or fifteen minutes, whichever comes first. The pr
 
 [Try a request and review offline](docs/README.md#review-a-scope-without-calling-an-upstream) · [Connect an HTTP client](docs/ACCESS.md#connect-an-ordinary-http-client) · [Isolate session permissions](docs/SESSIONS.md)
 
+## Standalone or server?
+
+- **Standalone** is for your own workstation. Import secrets and run trusted apps without a background process. For brokered calls, `clavigo unlock` starts a local broker for up to 30 minutes. `clavigo lock` stops it sooner.
+- **Server** is for a broker you manage separately. `clavigo server NAME [NAME ...]` runs in the foreground until stopped. Clients use a local Unix socket and their own tokens. You decide which OS accounts or containers can reach the vault files.
+
+[Set up either mode and verify access](docs/ARCHITECTURE.md#standalone-or-server)
+
 ## Try it locally
 
 On a trusted account, [choose and verify a Linux or macOS alpha build](docs/RELEASES.md), or build from the repository root with Go 1.26.12 or later:
