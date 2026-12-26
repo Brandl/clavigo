@@ -10,6 +10,8 @@ Now a coding agent needs to investigate. Giving it your shell could also give it
 
 **Clavigo is a local secrets manager.** Store the shipping key once in an encrypted vault. Each application keeps its existing environment variable name. If an agent only needs to check a build, you can grant it [limited API access](#brokering-and-borrowing) without sharing the key.
 
+**Alpha software.** Use disposable credentials. Clavigo hasn’t had an independent security review. Commands and vault formats may change without migration.
+
 [Try it locally](#try-it-locally) · [Documentation](docs/README.md) · [Agent guide](docs/AGENT-GUIDE.md) · [Security](docs/SECURITY.md) · [Roadmap](docs/PLAN.md)
 
 ## Replace a `.env` file
@@ -81,7 +83,7 @@ The grant ends after ten calls or fifteen minutes, whichever comes first. The pr
 
 ## Try it locally
 
-Use disposable credentials on a trusted account. [Choose and verify a Linux or macOS alpha build](docs/RELEASES.md), or build from the repository root with Go 1.26:
+On a trusted account, [choose and verify a Linux or macOS alpha build](docs/RELEASES.md), or build from the repository root with Go 1.26.12 or later:
 
 ```bash
 go mod download
@@ -109,4 +111,4 @@ Check the mapping and type `disclose`. Expect `Shipping key received`. The saved
 
 **Standalone mode trusts your OS account.** Keep untrusted agents away from the vault, broker files and approval terminal. A session is not a sandbox. Only register services you trust: an upstream can echo a credential in its response.
 
-[Security boundaries](docs/SECURITY.md) · [What the vault protects](docs/CONFIDENTIALITY.md) · [How a request works](docs/ARCHITECTURE.md)
+[Security boundaries](docs/SECURITY.md) · [What the vault protects](docs/CONFIDENTIALITY.md) · [How a request works](docs/ARCHITECTURE.md) · [Contributing](.github/CONTRIBUTING.md) · [Apache 2.0](LICENSE)

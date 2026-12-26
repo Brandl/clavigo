@@ -1,4 +1,14 @@
-# Trust boundaries
+# Security
+
+## Report a vulnerability
+
+Use [GitHub’s private vulnerability report form](https://github.com/Brandl/clavigo/security/advisories/new). If the form is unavailable, ask for a private reporting channel without posting details publicly. Don’t open a public issue or pull request with a vulnerability or reproduction.
+
+Include the Clavigo version or commit, operating system, expected access boundary, observed behavior and steps using disposable credentials. Never attach credentials, vaults, key files, backups or unredacted logs. If a real credential was exposed, revoke it at the provider first.
+
+During alpha, fixes target `main`. There are no maintained older release branches.
+
+## Trust boundaries
 
 [Confidentiality and cryptography review](CONFIDENTIALITY.md) · [Open release gates](CONFIDENTIALITY.md#findings-and-release-gates)
 

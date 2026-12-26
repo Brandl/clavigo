@@ -1,0 +1,22 @@
+# Contributing to Clavigo
+
+For suspected vulnerabilities, [report privately](../docs/SECURITY.md#report-a-vulnerability). For other bugs, include the version or commit, operating system, minimal steps and expected result. Use fictional paths and disposable credentials. Don’t upload your `.env`, vault, keys or raw logs.
+
+## Run the checks
+
+Use Linux with Git, curl and the Go version in [go.mod](../go.mod). Start in a clean shell without Clavigo credentials or configuration. From the repository root:
+
+```bash
+go mod download && go mod verify
+export CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local
+go vet ./...
+go test -count=1 -timeout 120s ./...
+```
+
+The default suite uses local upstreams and needs no provider account. Don’t supply a live API key. To check a dependency change, also run `bash .github/notices.sh` and review `dist/THIRD-PARTY-NOTICES.txt` against the upstream license terms.
+
+## Send a change
+
+Keep each pull request focused on one user-visible problem. Describe the behavior before and after, what you tested and any change in who can access a credential. For authorization changes, test denial as well as success and verify what reached the upstream. Format Go files with `gofmt` and update the affected guides and CLI help.
+
+See the [roadmap](../docs/PLAN.md) and [working agreements](../AGENTS.md). Contributions are licensed under [Apache 2.0](../LICENSE).
