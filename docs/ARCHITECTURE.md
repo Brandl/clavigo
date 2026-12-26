@@ -12,7 +12,7 @@ This guide follows that request through the working broker. [The planned agent a
 
 ## What runs today
 
-Clavigo ships as one Go binary. An installation can run a broker, several client processes and a local administrator CLI without a database service or external identity provider. [`clavigo init`](../standalone.go) sets up a single trusted OS account with a local operator, a client named `local` and a private vault. Explicit socket, credential, vault or operator settings disable this fallback. Local review runs in a terminal. The OIDC review page is embedded. `clavigo server NAME [NAME ...]` looks up every name in the vault. A process serves any combination of fixed and scoped HTTP bindings, **or** one disclosure resource. All three use the same encrypted storage and durable accounting.
+Clavigo ships as one Go binary. An installation can run a broker, several client processes and a local administrator CLI without a database service or external identity provider. [`clavigo init`](../standalone.go) sets up a single trusted OS account with a local operator, a client named `local` and a private vault. Explicit socket, credential, vault or operator settings disable this fallback. Local review runs in a terminal. The OIDC review page is embedded. Standalone `clavigo unlock NAME [NAME ...]` and explicitly configured `clavigo server NAME [NAME ...]` look up every name in the vault. A process serves any combination of fixed and scoped HTTP bindings, **or** one disclosure resource. All three use the same encrypted storage and durable accounting.
 
 ![The operator, client CLI and application use distinct broker interfaces. The host administrator manages SQLite directly. The broker commits the use before sending a bearer to the registered service.](figures/broker-boundaries.svg)
 
@@ -32,7 +32,7 @@ The administrator is deliberately outside the client authorization model. A user
 
 ## Execution model: design decisions
 
-Standalone means **no external service required**, not unrestricted direct vault access for applications. Today the operator starts the broker explicitly. The target is on-demand local startup with explicit unlocking and locking. Keeping the key in a broker lets multiple commands use grants without repeatedly exposing the master password. Same-account operation remains a convenience for trusted users, not isolation from an agent.
+Standalone means **no external service required**, not unrestricted direct vault access for applications. Only `unlock` starts the [background broker](../lifecycle.go). The CLI passes the password through a private inherited pipe, waits for listener readiness and returns. The child holds an exclusive kernel lock on the private directory. A short-lived file records resource names and a deadline, not the key. `lock` removes this file and waits for the broker to release its directory lock. The broker checks every 250 ms and stops after 30 minutes even if busy. A stale file alone cannot make `status` report an unlocked broker. Keeping the key in a broker lets multiple commands use grants without repeatedly exposing the master password. Same-account operation remains a convenience for trusted users, not isolation from an agent.
 
 For protected local use, the broker should run under a separate OS identity. For remote use, the target is an explicitly enrolled HTTPS broker. Neither deployment is automatic today. An unavailable broker must never trigger direct vault access, a change of identity or routing to a different broker.
 

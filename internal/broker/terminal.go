@@ -130,7 +130,7 @@ func terminalDecision(tty io.ReadWriter, v reviewDetails) (url.Values, error) {
 		for i, rule := range p.Rules {
 			fmt.Fprintf(tty, "  %d. %s\n", i+1, rule)
 		}
-		fmt.Fprintf(tty, "Requested: %s, %s calls\n", p.Duration, p.Uses)
+		fmt.Fprintf(tty, "Requested duration: %s  Total calls: %s\n", p.Duration, p.Uses)
 		selected := ask("Rule numbers, comma separated [all], or deny: ", "all")
 		if selected == "deny" {
 			fields.Set("decision", "deny")
@@ -167,7 +167,7 @@ func terminalDecision(tty io.ReadWriter, v reviewDetails) (url.Values, error) {
 		} else if follow != "n" {
 			return nil, errors.New("expected y or n; no decision sent")
 		}
-		fmt.Fprintf(tty, "Grant %s for %s, %s calls, follow rotation: %s\n", strings.Join(approved.Rules, ", "), duration, uses, follow)
+		fmt.Fprintf(tty, "Grant %s for %s. Total calls: %s. Follow rotation: %s\n", strings.Join(approved.Rules, ", "), duration, uses, follow)
 	} else if v.Endpoint != "" {
 		fmt.Fprintf(tty, "Allow one GET %q for this recipient only.\n", v.Endpoint)
 	} else {

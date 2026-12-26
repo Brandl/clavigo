@@ -8,7 +8,7 @@ Run these commands on the broker host. Anyone who can unlock the database can ma
 
 For a single trusted account, [standalone setup](README.md#standalone-setup) creates `~/.clavigo/vault.db` and `~/.clavigo/vault.key`. The master password protects a randomly generated 256-bit vault key. The same password derives a separate terminal review key. Replacing the operator file cannot unlock the vault. Do not run `vault init` again.
 
-Vault administration prompts on the controlling terminal, leaving stdin available for piped secret values. Start the server in the foreground and unlock it once. Client calls use their client or session token, never the master password.
+Vault administration prompts on the controlling terminal, leaving stdin available for piped secret values. In standalone mode, `clavigo unlock NAME [NAME ...]` starts a [time-limited broker](README.md#check-what-is-running). Administration still requires the master password. Client calls use their client or session token, never the master password.
 
 For trusted automation, `CLAVIGO_PASSWORD_FD` can name an inherited descriptor numbered 3 or higher. Clavigo reads one password line from that descriptor instead of prompting, including at initialization. Pass the descriptor number, never a password, in the environment. Client commands reject this setting. Do not supply the descriptor to applications or requesting agents.
 

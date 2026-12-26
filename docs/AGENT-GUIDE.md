@@ -4,6 +4,8 @@ Run `clavigo help agents` to read this guide offline. You need a configured clie
 
 ## Check access before asking
 
+Run `clavigo status --json` to check your execution context. If the broker is locked or unreachable, stop and ask the operator. Do not initialize a new vault, clear explicit settings, start a broker, or run `unlock` or `lock` on the operator's behalf. An unlocked broker is not a grant.
+
 ```bash
 clavigo access list --json
 ```

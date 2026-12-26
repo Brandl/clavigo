@@ -35,6 +35,10 @@ The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM using Go
 
 Keep the key separate from the database and its encrypted backups. Before storing a real credential, demonstrate recovery on a clean host and verify that logs, errors and audit exports contain no secret values.
 
+## What standalone locking protects
+
+`clavigo unlock` starts a detached process with a 30-minute lifetime. It keeps the unlocked vault in memory, not in the [lifecycle file](../lifecycle.go). `clavigo lock` waits for that process to relinquish the standalone directory. It does not lock other brokers, revoke grants, cancel completed upstream actions or recall plaintext. Interrupted requests may already have spent a use. A process with control of the same OS account can interfere with the broker. For untrusted workloads, use a separately administered account and expose only the client interface.
+
 ## Server security: authenticate separately, authorize every operation
 
 The useful lesson from `sudo` is that recent authentication can save a prompt, but it never replaces the policy check. Clavigo does not need root privileges to enforce this. It needs exclusive control of its credentials, policy and execution path.

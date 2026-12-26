@@ -138,12 +138,14 @@ export PATH="$PWD:$PATH"
 clavigo init
 printf %s 'disposable-example' | clavigo secrets put website/ci
 clavigo resources api builds website/ci https://ci.example.com
-clavigo server builds
+clavigo unlock builds
+clavigo status
+clavigo curl https://ci.example.com/runs
 ```
 
-Use one master password for vault access and approvals. After `Listening`, open another terminal in the repository root and run `./clavigo curl https://ci.example.com/runs`. The first call is denied locally and shows how to request access. Follow the [account-free walkthrough](docs/README.md#review-a-scope-without-calling-an-upstream) to narrow a proposal. Stop the broker with Ctrl-C. The vault stays in `~/.clavigo`. [Recovery](docs/VAULT.md#recover-without-reviving-access) needs the password and the protected key file.
+`unlock builds` starts a local broker for 30 minutes. **Unlocking does not grant access.** The first call is denied locally and shows how to request access. Follow the [account-free walkthrough](docs/README.md#review-a-scope-without-calling-an-upstream) to narrow a proposal. Run `clavigo lock` when finished. Closing the terminal does not stop the broker, and locking does not revoke grants. The vault stays in `~/.clavigo`. [Recovery](docs/VAULT.md#recover-without-reviving-access) needs the password and the protected key file.
 
-**This is a prototype. Use disposable credentials.** `clavigo server` serves resources registered in the vault: any combination of fixed GETs and scoped APIs, or one separate disclosure resource. The proxy uses a Unix socket or opt-in loopback HTTP. Remote agents, automatic application profiles, SSH and Kubernetes brokering are [planned](docs/PLAN.md), not available today.
+**This is a prototype. Use disposable credentials.** Standalone `unlock` and explicitly configured `server` serve only registered resources: any combination of fixed GETs and scoped APIs, or one separate disclosure resource. The proxy uses a Unix socket or opt-in loopback HTTP. Remote agents, automatic application profiles, SSH and Kubernetes brokering are [planned](docs/PLAN.md), not available today.
 
 ## What you still have to trust
 

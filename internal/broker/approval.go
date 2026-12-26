@@ -131,6 +131,10 @@ func (b *broker) authenticated(next func(http.ResponseWriter, *http.Request, sco
 func (b *broker) clientAPI() http.Handler {
 	auth := b.authenticated
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /status", auth(func(w http.ResponseWriter, r *http.Request, c scope.Context) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(c)
+	}))
 	if b.api() {
 		mux.HandleFunc("POST /sessions", auth(b.startSession))
 		mux.HandleFunc("DELETE /sessions/current", auth(b.endSession))

@@ -13,14 +13,16 @@ Start with [standalone setup](README.md#standalone-setup) or an explicitly confi
 ```bash
 clavigo secrets put projects/website/ci
 clavigo resources api builds projects/website/ci https://ci.example.com
-clavigo server builds
+clavigo unlock builds
 ```
+
+These examples use standalone mode. Run `clavigo lock` before changing the served resource list. For [explicit deployments](README.md#broker-settings) use `clavigo server NAME [NAME ...]` instead of `unlock`.
 
 The origin includes the scheme, host and optional port, **no trailing slash or path**. The selected field must contain a bearer token. Registering an origin creates no grants. Use `resources bind` instead if the client must never propose a different operation from one fixed GET.
 
 ### Restrict a resource to one exact GET
 
-Use `clavigo resources bind status projects/website/ci value https://ci.example.com/status` to fix the destination. Serve it alone or together with scoped APIs, for example `clavigo server status builds`. Keep disclosure on a separate broker. Restricting one binding does not restrict another binding to the same account.
+Use `clavigo resources bind status projects/website/ci value https://ci.example.com/status` to fix the destination. Serve it alone or together with scoped APIs, for example `clavigo unlock status builds`. Keep disclosure on a separate broker. Restricting one binding does not restrict another binding to the same account.
 
 ```bash
 clavigo access request status --allow 'GET /status'
@@ -63,7 +65,7 @@ Suppose a script needs to read CI runs and publish reports. Register the second 
 ```bash
 clavigo secrets put projects/website/reports
 clavigo resources api publishing projects/website/reports https://reports.example.com
-CLAVIGO_PROXY_LISTEN=127.0.0.1:8788 clavigo server builds publishing
+CLAVIGO_PROXY_LISTEN=127.0.0.1:8788 clavigo unlock builds publishing
 ```
 
 Skip this listener if you only use `clavigo curl`. The proxy is off by default on TCP. The optional listener accepts only `127.0.0.1:PORT` and serves only `/broker/` routes. Operator review uses a separate socket or, with OIDC, a separate browser listener. Use the exact proxy IP and port in the URL. This is local HTTP, **not a remote TLS endpoint**.

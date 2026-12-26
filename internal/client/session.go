@@ -43,6 +43,30 @@ func control(socket, token, method, path string, body []byte) ([]byte, error) {
 	return io.ReadAll(resp.Body)
 }
 
+func Status(socket string, asJSON bool) error {
+	token, err := clientToken()
+	if err != nil {
+		return err
+	}
+	data, err := control(socket, token, "GET", "/status", nil)
+	if err != nil {
+		return err
+	}
+	var c scope.Context
+	if json.Unmarshal(data, &c) != nil || c.Client == "" {
+		return errors.New("invalid broker status")
+	}
+	if asJSON {
+		return json.NewEncoder(os.Stdout).Encode(struct {
+			Mode   string `json:"mode"`
+			Socket string `json:"socket"`
+			scope.Context
+		}{"connected", socket, c})
+	}
+	fmt.Printf("Mode: connected\nSocket: %s\n%s\n", socket, contextLine(c))
+	return nil
+}
+
 func List(socket string, asJSON bool) error {
 	token, err := clientToken()
 	if err != nil {

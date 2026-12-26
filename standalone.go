@@ -13,24 +13,30 @@ import (
 	"github.com/Brandl/clavigo/internal/vault"
 )
 
-// Standalone is one local trust domain. Never fill gaps in an explicit
-// configuration with a different vault, operator or parent client identity.
-func standalone(command string) error {
-	create := command == "init"
+func explicitSetting() string {
 	for _, key := range []string{"CLAVIGO_SOCKET", "CLAVIGO_VAULT", "CLAVIGO_KEY_FILE", "CLAVIGO_CLIENT_TOKEN", "CLAVIGO_CLIENT_TOKEN_FILE", "CLAVIGO_CLIENTS", "CLAVIGO_OPERATOR_FILE", "CLAVIGO_OIDC_ISSUER", "CLAVIGO_OIDC_CLIENT_ID", "CLAVIGO_OIDC_CLIENT_SECRET", "CLAVIGO_OIDC_SUBJECT"} {
 		if _, ok := os.LookupEnv(key); ok {
-			if create {
-				return fmt.Errorf("%s is set; use a clean shell for standalone setup or specify an operator file", key)
-			}
-			return nil
+			return key
 		}
+	}
+	return ""
+}
+
+// Standalone is one local trust domain. Never fill gaps in explicit configuration.
+func standalone(command string) error {
+	create := command == "init"
+	if key := explicitSetting(); key != "" {
+		if create {
+			return fmt.Errorf("%s is set; use a clean shell for standalone setup or specify an operator file", key)
+		}
+		if command == "unlock" || command == "lock" || command == "_serve" {
+			return fmt.Errorf("%s is set; %s requires standalone mode", key, command)
+		}
+		return nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || !filepath.IsAbs(home) {
-		if create {
-			return errors.New("standalone setup requires an absolute home directory")
-		}
-		return nil
+		return errors.New("standalone mode requires an absolute home directory")
 	}
 	dir := filepath.Join(home, ".clavigo")
 	if create {
@@ -54,9 +60,12 @@ func standalone(command string) error {
 	path := func(name string) string { return filepath.Join(dir, name) }
 	operator, token := path("operator.json"), path("client")
 	if command == "review" {
-		return os.Setenv("CLAVIGO_OPERATOR_FILE", operator)
+		return errors.Join(os.Setenv("CLAVIGO_OPERATOR_FILE", operator), os.Setenv("CLAVIGO_SOCKET", path("broker.sock")))
 	}
-	if command == "server" || create || isAdmin(command) {
+	if command == "server" {
+		return errors.New("for standalone use, run clavigo unlock NAME [NAME ...]; server requires explicit configuration")
+	}
+	if command == "_serve" || create || isAdmin(command) {
 		if err := os.Setenv("CLAVIGO_VAULT", path("vault.db")); err != nil {
 			return err
 		}
@@ -86,9 +95,10 @@ func standalone(command string) error {
 		}
 		fmt.Println("Standalone vault initialized in", dir)
 		fmt.Println("Recovery requires both the master password and vault.key. Back up the key separately.")
+		fmt.Println("Trusted account only: this setup does not isolate agents running as you.")
 		return nil
 	}
-	if isAdmin(command) || command == "server" {
+	if isAdmin(command) || command == "_serve" {
 		info, err := os.Lstat(path("vault.key"))
 		if err != nil {
 			return err
@@ -103,7 +113,10 @@ func standalone(command string) error {
 	if err := os.Setenv("CLAVIGO_SOCKET", path("broker.sock")); err != nil {
 		return err
 	}
-	if command != "server" {
+	if command != "_serve" {
+		if command == "unlock" || command == "lock" || command == "status" {
+			return nil
+		}
 		return os.Setenv("CLAVIGO_CLIENT_TOKEN_FILE", token)
 	}
 	value, err := credential.ReadFile(token)

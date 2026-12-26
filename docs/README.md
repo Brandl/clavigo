@@ -45,6 +45,12 @@ Use the same password for vault administration, broker startup and terminal appr
 
 Keep this setup on a trusted account. If an agent must not be able to read the key, use [explicit broker settings](#broker-settings) and separate OS permissions instead.
 
+### Check what is running
+
+`clavigo status` shows the standalone vault, whether its broker is running and, while unlocked, the served resources and deadline. `clavigo status --json` is for automation. Inside a session or with explicit client settings, status contacts that broker and shows the authenticated identity and context instead. A connection failure never switches to local administration.
+
+`clavigo unlock NAME [NAME ...]` starts one background broker for up to 30 minutes. Name only the resources you need. `clavigo resources list` shows registered names to the administrator. The clock does not reset with use. Closing your terminal is **not** a lock. Run `clavigo lock` before leaving or changing the resource list. Locking stops the standalone broker, not other installations or direct password-authenticated administration. It does not revoke grants, expire sessions or undo dispatches. Once unlocked again, unexpired permissions still apply.
+
 ### Review a scope without calling an upstream
 
 Imagine a build helper needs to investigate a failed job. Register a fictional CI origin and a dummy credential. No connection is made to that origin when requesting or reviewing access.
@@ -52,10 +58,11 @@ Imagine a build helper needs to investigate a failed job. Register a fictional C
 ```bash
 printf %s 'disposable-example' | clavigo secrets put website/ci
 clavigo resources api builds website/ci https://ci.example.com
-clavigo server builds
+clavigo unlock builds
+clavigo status
 ```
 
-Unlock the broker in the foreground. After `Listening`, open a second terminal in the repository root, run `export PATH="$PWD:$PATH"` and try `clavigo curl https://ci.example.com/runs`. In a fresh vault the broker returns `403` and suggests a one-operation request. For this investigation, propose a wider scope instead:
+In the same terminal, try `clavigo curl https://ci.example.com/runs`. In a fresh vault the broker returns `403` and suggests a one-operation request. For this investigation, propose a wider scope instead:
 
 ```bash
 clavigo access request builds --duration 30m --uses 50 \
@@ -63,7 +70,7 @@ clavigo access request builds --duration 30m --uses 50 \
   --allow 'GET /runs' --allow 'GET /runs/*/jobs' --allow 'POST /runs/*/rerun'
 ```
 
-Leave the request waiting. In a third trusted terminal on the broker host, run `clavigo review ID` with the printed ID (use `./clavigo` from the repository if needed). Enter your master password. Select `1,2` to omit the rerun permission, press Enter to keep the duration, enter `10` calls and press Enter to keep the credential pinned. Check the summary and type `grant`. The client prints the approved rules, removed rule, expiry and budget. Inspect current access:
+Leave the request waiting. In a second trusted terminal on the broker host, run `clavigo review ID` with the printed ID (use `./clavigo` from the repository if needed). Enter your master password. Select `1,2` to omit the rerun permission, press Enter to keep the duration, enter `10` calls and press Enter to keep the credential pinned. Check the summary and type `grant`. The client prints the approved rules, removed rule, expiry and budget. Inspect current access:
 
 ```bash
 clavigo access list
@@ -76,7 +83,7 @@ clavigo curl https://ci.example.com/runs/42/rerun --json '{}'
 clavigo access list
 ```
 
-Expect `403 Forbidden` and all 10 uses remaining. The broker rejects the operation without contacting the fictional service. Stop the broker with Ctrl-C in the first terminal before trying another example on the same socket.
+Expect `403 Forbidden` and all 10 uses remaining. The broker rejects the operation without contacting the fictional service. Run `clavigo lock` before trying another example.
 
 To make real requests, use the [terminal guide](ACCESS.md#call-an-api-from-the-terminal) with a service you control, or try the optional example below. For an account-free plaintext handoff, see [workload delivery](WORKLOADS.md#try-a-disposable-disclosure).
 
@@ -87,10 +94,10 @@ This optional walkthrough uses the standalone setup above. Enter a disposable Op
 ```bash
 clavigo secrets put providers/openai/dev
 clavigo resources bind openai-models providers/openai/dev value https://api.openai.com/v1/models
-clavigo server openai-models
+clavigo unlock openai-models
 ```
 
-After `Listening`, run in the second terminal:
+In the same terminal, request one use:
 
 ```bash
 clavigo access request openai-models --allow 'GET /v1/models' \
@@ -107,7 +114,7 @@ clavigo curl https://api.openai.com/v1/models
 
 The CLI writes the response to stdout and errors to stderr. An unused grant survives a restart until its deadline. Check `clavigo access list` before trying again. A failed upstream call still [spends the approval](ARCHITECTURE.md#if-the-connection-drops).
 
-Stop the broker with Ctrl-C. Revoke the disposable key at the provider. The standalone vault persists after the shell closes.
+Run `clavigo lock`. Revoke the disposable key at the provider. The standalone vault persists after the shell closes.
 
 ## Broker settings
 
@@ -125,6 +132,8 @@ export CLAVIGO_CLIENTS="{\"build-helper\":\"$CLAVIGO_CLIENT_TOKEN\"}"
 clavigo init "$CLAVIGO_OPERATOR_FILE"
 clavigo vault init
 ```
+
+After registering resources, start `clavigo server NAME [NAME ...]` in the foreground. Stop with Ctrl-C or your service manager. Standalone `unlock` and `lock` reject explicit broker settings.
 
 Give clients only the socket and their own `CLAVIGO_CLIENT_TOKEN` or `CLAVIGO_CLIENT_TOKEN_FILE`. Never give them the vault, unlock key or client map. Explicit socket, credential, vault or operator settings disable standalone defaults, even if incomplete. Listener addresses and project mappings alone do not.
 

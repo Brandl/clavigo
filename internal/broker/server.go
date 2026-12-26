@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-func Serve(socket string, args []string) error {
+func Serve(parent context.Context, socket string, args []string, ready func() error) error {
 	b, err := newBroker(args)
 	if err != nil {
 		return err
@@ -67,7 +67,7 @@ func Serve(socket string, args []string) error {
 		return err
 	}
 	defer client.Close()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errs := make(chan error, 3)
 	start := func(l net.Listener, h http.Handler) {
@@ -90,7 +90,13 @@ func Serve(socket string, args []string) error {
 		}))
 		fmt.Fprintln(os.Stderr, "Application proxy on http://"+host+"/broker/")
 	}
-	fmt.Fprintln(os.Stderr, "Listening on", socket)
+	if ready != nil {
+		if err := ready(); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprintln(os.Stderr, "Listening on", socket)
+	}
 	if err := <-errs; !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

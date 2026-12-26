@@ -92,9 +92,13 @@ func TestSessionAccess(t *testing.T) {
 	if err != nil || !bytes.Contains(list, []byte(`"project": "bakery"`)) || !bytes.Contains(list, []byte(`"subject": "machine:desk"`)) || !bytes.Contains(list, []byte(`"subject": "project:bakery"`)) {
 		t.Fatal("wrong effective access")
 	}
-	expired := command("client-one", "session", "run", "--duration", "1s", "--", "/bin/sh", "-c", get+`/bin/sleep 1.1; get /status`)
-	if out, err := expired.CombinedOutput(); err == nil || !bytes.Contains(out, []byte("401")) {
-		t.Fatal("expired session could still use a global grant")
+	status, err := command("client-one", "session", "run", "--", binary, "status", "--json").Output()
+	if err != nil || !bytes.Contains(status, []byte(`"project":"bakery"`)) || !bytes.Contains(status, []byte(`"mode":"connected"`)) || bytes.Contains(status, []byte("client-one")) {
+		t.Fatal("wrong connected status")
+	}
+	expired := command("client-one", "session", "run", "--duration", "1s", "--", "/bin/sh", "-c", get+`/bin/sleep 1.1; "$1" status --json && exit 0; get /status`, "test", binary)
+	if out, err := expired.CombinedOutput(); err == nil || expired.ProcessState.ExitCode() != 22 || !bytes.Contains(out, []byte("/status: 401")) || !bytes.Contains(out, []byte("curl: (22)")) {
+		t.Fatal("expected status and dispatch to reject expired session")
 	}
 	check(command("client-one", "session", "run", "--isolated", "--", binary, "session", "run", "--project", "bakery", "--", "/bin/true"), false)
 	// The same running process loses access as soon as the project grant is revoked.

@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"bufio"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -105,21 +104,59 @@ func TestStandalone(t *testing.T) {
 	if restore("another wrong password") == nil || restore(password) != nil {
 		t.Fatal("wrapped key backup recovery failed")
 	}
-	server := unlock(command("server", "builds"), password)
-	server.Env = append(server.Env, ca, "CLAVIGO_LISTEN=127.0.0.1:0")
-	logs, err := server.StderrPipe()
-	if err != nil {
-		t.Fatal(err)
+	status := func(active bool) {
+		t.Helper()
+		out, err := command("status", "--json").Output()
+		var state struct {
+			Mode     string
+			Unlocked *bool
+			Lease    *struct {
+				Resources []string
+				Until     string
+			}
+		}
+		if err != nil || json.Unmarshal(out, &state) != nil || state.Mode != "standalone" || state.Unlocked == nil || *state.Unlocked != active || active && (state.Lease == nil || state.Lease.Until == "" || strings.Join(state.Lease.Resources, ",") != "builds") {
+			t.Fatal("wrong standalone broker state")
+		}
 	}
-	if err = server.Start(); err != nil {
-		t.Fatal(err)
+	start := func() {
+		t.Helper()
+		cmd := unlock(command("unlock", "builds"), password)
+		cmd.Env = append(cmd.Env, ca)
+		if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "Unlocked builds") {
+			t.Fatalf("unlock: %v: %s", err, out)
+		}
+		status(true)
 	}
-	defer func() { server.Process.Signal(os.Interrupt); server.Wait() }()
-	if line, _ := bufio.NewReader(logs).ReadString('\n'); !strings.HasPrefix(line, "Listening on ") {
-		t.Fatalf("standalone startup: %s", line)
+	stop := func() {
+		t.Helper()
+		if out, err := command("lock").CombinedOutput(); err != nil {
+			t.Fatalf("lock: %v: %s", err, out)
+		}
+		status(false)
 	}
+	defer func() { command("lock").Run() }()
+	status(false)
+	if out, err := command("curl", endpoint+"/runs").CombinedOutput(); err == nil || !strings.Contains(string(out), "clavigo unlock") {
+		t.Fatal("locked client did not explain how to unlock")
+	}
+	if unlock(command("unlock", "builds"), "bad disposable password").Run() == nil {
+		t.Fatal("bad password started broker")
+	}
+	status(false)
+	start()
+	if unlock(command("unlock", "builds"), password).Run() == nil {
+		t.Fatal("duplicate unlock")
+	}
+	if out, err := command("session", "run", "--", binary, "status", "--json").Output(); err != nil || !strings.Contains(string(out), `"mode":"connected"`) || !strings.Contains(string(out), `"session":`) {
+		t.Fatal("session did not report connected identity")
+	}
+	if command("session", "run", "--", binary, "lock").Run() == nil {
+		t.Fatal("session switched to standalone control")
+	}
+	status(true)
 	// A partially configured external client must never pick up local authority.
-	for _, args := range [][]string{{"access", "list"}, {"secrets", "list"}} {
+	for _, args := range [][]string{{"access", "list"}, {"secrets", "list"}, {"status"}, {"lock"}, {"unlock", "builds"}} {
 		cmd := command(args...)
 		cmd.Env = append(cmd.Env, "CLAVIGO_SOCKET="+filepath.Join(home, ".clavigo", "broker.sock"))
 		if cmd.Run() == nil {
@@ -143,6 +180,16 @@ func TestStandalone(t *testing.T) {
 	if list := run("", "access", "list"); !strings.Contains(list, "Identity: local") || !strings.Contains(list, " UTC") || !strings.Contains(list, "GET /runs") {
 		t.Fatal("missing human-readable access")
 	}
+	stop()
+	offline := command("status", "--json")
+	offline.Env = append(offline.Env, "CLAVIGO_SOCKET="+filepath.Join(home, "missing.sock"), "CLAVIGO_CLIENT_TOKEN=test-client")
+	if out, err := offline.Output(); err == nil || len(out) != 0 {
+		t.Fatal("unreachable broker fell back to local status")
+	}
+	if command("curl", endpoint+"/runs").Run() == nil || calls.Load() != 0 {
+		t.Fatal("locked broker dispatched")
+	}
+	start()
 	if run("", "curl", endpoint+"/runs") != "ok" || command("curl", endpoint+"/runs").Run() == nil || calls.Load() != 1 {
 		t.Fatal("unexpected dispatch or exhausted grant accepted")
 	}
