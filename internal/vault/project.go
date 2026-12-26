@@ -95,16 +95,20 @@ type ProjectSecret struct {
 
 // Personal disclosure uses master authentication, not a requester token. Do not
 // hold a write lock at the prompt or silently follow a change during review.
-func DiscloseProject(refs map[string]string, confirm func([]ProjectSecret, time.Time) (bool, error)) (map[string][]byte, error) {
+func DiscloseProject(refs map[string]string, args []string, confirm func([]ProjectSecret, time.Time) (bool, error)) (map[string][]byte, error) {
 	v, err := openProjectVault()
 	if err != nil {
 		return nil, err
 	}
 	defer v.db.Close()
-	return v.discloseProject(refs, confirm)
+	return v.discloseProject(refs, args, confirm)
 }
 
-func (v *vault) discloseProject(refs map[string]string, confirm func([]ProjectSecret, time.Time) (bool, error)) (map[string][]byte, error) {
+func (v *vault) discloseProject(refs map[string]string, args []string, confirm func([]ProjectSecret, time.Time) (bool, error)) (map[string][]byte, error) {
+	mode, err := CommandPolicy()
+	if err != nil {
+		return nil, err
+	}
 	const current = `SELECT secrets.id,secrets.version FROM secrets,vault WHERE path=? AND deleted=0 AND needs_review=0`
 	var review []ProjectSecret
 	for _, name := range slices.Sorted(maps.Keys(refs)) {
@@ -149,8 +153,18 @@ func (v *vault) discloseProject(refs map[string]string, confirm func([]ProjectSe
 				return fmt.Errorf("%s requires a nonempty value field without NUL", s.Name)
 			}
 			out[s.Name] = value
-			detail.Version = n
-			if err := detail.record(tx, "disclose", fmt.Sprintf("%s@%d", id, n), "operator"); err != nil {
+		}
+		detail.Command = credential.Command(mode, args)
+		for _, value := range out {
+			if credential.InCommand([]string{detail.Command}, value) {
+				detail.Command = "[redacted]"
+				break
+			}
+		}
+		for _, s := range review {
+			detail.Version = s.Version
+			detail.Exposure = mode != "off" && credential.InCommand(args, out[s.Name])
+			if err := detail.record(tx, "disclose", fmt.Sprintf("%s@%d", s.id, s.Version), "operator"); err != nil {
 				return err
 			}
 		}

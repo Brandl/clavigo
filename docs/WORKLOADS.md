@@ -8,6 +8,8 @@ If the workload needs an API response, use [`clavigo curl` or a configured HTTP 
 
 Suppose a bakery’s shipping SDK needs a key to print labels and cannot use a custom API endpoint. With a key stored at `bakery/shipping`, run `clavigo resources bind shipping bakery/shipping value --disclose`, then `clavigo server shipping` with the [broker settings](README.md#broker-settings). Only the broker needs the vault files. Use explicitly provisioned client credentials for workloads; a process with access to the standalone owner’s home directory could open the vault itself.
 
+A `run --secret` [audit entry](VAULT.md#investigate-a-suspicious-launch) can include a client-reported command label. It is not proof of which process received the key and never grants access.
+
 ## Try a disposable disclosure
 
 Build `clavigo` as in the [quickstart](README.md#try-it-locally). In a fresh shell, set up a disposable vault on Linux tmpfs with an explicit unattended key. The wrapper needs only the `client` directory, never the vault or key. Use Bash, OpenSSL and a private test account. The demo keeps the disposable key and database together on tmpfs; protect them separately in a managed installation.

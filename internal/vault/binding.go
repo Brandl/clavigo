@@ -165,7 +165,7 @@ func (r *Binding) AuthorizeDisclosure(id, client, token string, version int, exp
 	})
 }
 
-func (r *Binding) Spend(id, client, token string) ([]byte, error) {
+func (r *Binding) Spend(id, client, token, command string) ([]byte, error) {
 	if r.API() {
 		return nil, errors.New("not a disclosure binding")
 	}
@@ -186,7 +186,10 @@ func (r *Binding) Spend(id, client, token string) ([]byte, error) {
 		if !compatible(value, r.target) {
 			return errors.New("credential unavailable")
 		}
-		detail := auditDetail{Mode: "borrow", Version: n}
+		if credential.InCommand([]string{command}, value) {
+			command = "[redacted]"
+		}
+		detail := auditDetail{Mode: "borrow", Version: n, Command: command, Reported: command != ""}
 		return detail.record(tx, "spend", r.name+"/"+id, client)
 	})
 	if err != nil {

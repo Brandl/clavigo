@@ -70,10 +70,10 @@ func Access(socket, name string, args []string) error {
 	if _, err := scope.Parse(text); err != nil {
 		return err
 	}
-	return exchange(socket, "/access/"+name, "/decision/", text, func(body io.Reader) error { return showAccess(body, *asJSON, true) })
+	return exchange(socket, "/access/"+name, "/decision/", text, nil, func(body io.Reader) error { return showAccess(body, *asJSON, true) })
 }
 
-func exchange(socket, create, redeem, reason string, consume func(io.Reader) error) error {
+func exchange(socket, create, redeem, reason string, args []string, consume func(io.Reader) error) error {
 	token, err := clientToken()
 	if err != nil {
 		return err
@@ -84,15 +84,18 @@ func exchange(socket, create, redeem, reason string, consume func(io.Reader) err
 	transport := unixTransport(socket)
 	ctx, cancel := context.WithTimeout(context.Background(), 16*time.Minute)
 	defer cancel()
-	post := func(path, body string) (*http.Response, error) {
+	post := func(path, body, command string) (*http.Response, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://clavigo"+path, strings.NewReader(body))
 		if err != nil {
 			return nil, err
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
+		if command != "" {
+			req.Header.Set("Clavigo-Command", command)
+		}
 		return transport.RoundTrip(req)
 	}
-	created, err := post(create, reason)
+	created, err := post(create, reason, "")
 	if err != nil {
 		return err
 	}
@@ -110,7 +113,8 @@ func exchange(socket, create, redeem, reason string, consume func(io.Reader) err
 	} else {
 		fmt.Fprintln(os.Stderr, "Waiting for approval:", link)
 	}
-	resp, err := post(redeem+path.Base(link.Path), "")
+	command := credential.Command(created.Header.Get("Clavigo-Audit-Commands"), args)
+	resp, err := post(redeem+path.Base(link.Path), "", command)
 	if err != nil {
 		return err
 	}

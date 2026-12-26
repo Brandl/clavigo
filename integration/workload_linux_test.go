@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +23,10 @@ func TestWorkload(t *testing.T) {
 	const secret = "disposable value with spaces\n"
 	binary := build(t)
 	env := fixedVault(t, binary, "example", "--disclose", secret)
+	db := strings.TrimPrefix(env[0], "CLAVIGO_VAULT=")
+	if err := os.WriteFile(filepath.Join(filepath.Dir(db), "audit.toml"), []byte(`commands = "redacted"`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	d := startBroker(t, binary, secret, []string{"example"}, env...)
 	identity := filepath.Join(filepath.Dir(d.socket), "identity")
 	if err := os.WriteFile(identity, []byte(clientToken+"\n"), 0600); err != nil {
@@ -60,6 +65,37 @@ func TestWorkload(t *testing.T) {
 		t.Fatal("expected denial before launching child")
 	}
 	check(client(args...))
+
+	t.Run("untrusted command report", func(t *testing.T) {
+		post := func(path, command string, status int) string {
+			t.Helper()
+			req, err := http.NewRequestWithContext(t.Context(), "POST", "http://clavigo"+path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+clientToken)
+			req.Header.Set("Clavigo-Command", command)
+			resp, err := unixTransport(d.socket).RoundTrip(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != status {
+				t.Fatal(resp.Status)
+			}
+			return resp.Header.Get("Location")
+		}
+		link := post("/disclosures/example", "", http.StatusCreated)
+		d.review(t, link, "disclose")
+		post("/collect/"+strings.TrimPrefix(link, "/approve/"), "curl --token=untrusted-input", http.StatusOK)
+		cmd := exec.CommandContext(t.Context(), binary, "vault", "audit", "--action", "spend", "--json")
+		cmd.Env = env
+		data, err := cmd.Output()
+		log := string(data)
+		if err != nil || strings.Count(log, "\n") != 2 || strings.Count(log, `"client_reported":true`) != 1 || !strings.Contains(log, `"command":"sh -c [redacted]"`) || strings.Contains(log, "untrusted-input") || strings.Contains(log, "APP_KEY") {
+			t.Fatal("wrong or unsafe command reports")
+		}
+	})
 
 	t.Run("tmpfs", func(t *testing.T) {
 		dir, err := os.MkdirTemp("/dev/shm", "clavigo-")

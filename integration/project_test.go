@@ -111,7 +111,12 @@ echo delivered`)
 	admin("disposable-two", "secrets", "put", shipping)
 	write("clavigo.toml", "[profiles.test]\nSHIPPING_KEY = 'machineA/backup/SHIPPING_KEY'\n")
 	write("labels.sh", `test "$SHIPPING_KEY" = disposable-two && test -z "${POSTGRES_Password+x}"`)
-	out = terminal("disclose", true, "run", "--profile", "test", "--", "sh", "labels.sh")
+	policy := filepath.Join(home, ".clavigo", "audit.toml")
+	write(policy, `commands = "redacted"`)
+	out = terminal("disclose", true, "run", "--profile", "test", "--", "sh", "labels.sh", "--token=disposable-two", "unmanaged-test-input")
+	if !strings.Contains(out, "supplied credential may be in command arguments") {
+		t.Fatal("missing exposure warning")
+	}
 	if !strings.Contains(out, "version 2") {
 		t.Fatal("shared path did not follow rotation")
 	}
@@ -120,7 +125,10 @@ echo delivered`)
 		t.Fatal("wrong disclosure or denial audit count")
 	}
 	log := admin("", "vault", "audit", "--action", "disclose", "--json")
-	if strings.Contains(log, "disposable-") || strings.Contains(log, "shipping.sh") || strings.Contains(log, home) {
+	if strings.Count(log, `"command":"sh"`) != 2 || strings.Count(log, `"command":"sh [redacted]"`) != 1 || strings.Count(log, `"credential_in_argv":true`) != 1 {
+		t.Fatal("wrong command context")
+	}
+	if strings.Contains(log, "unmanaged-test-input") || strings.Contains(log, "labels.sh") || strings.Contains(log, "disposable-") || strings.Contains(log, "shipping.sh") || strings.Contains(log, home) {
 		t.Fatal("audit leaked launch input")
 	}
 	launches := map[string]int{}
@@ -143,6 +151,15 @@ echo delivered`)
 	if len(launches) != 2 || strings.Count(log, "\n") != 3 {
 		t.Fatal("lost launch grouping")
 	}
+	write(policy, `commands = "off"`)
+	out = terminal("disclose", true, "run", "--profile", "test", "--", "sh", "labels.sh", "disposable-two")
+	if !strings.Contains(out, "supplied credential may be in command arguments") {
+		t.Fatal("turning logging off also stopped warnings")
+	}
+	log = admin("", "vault", "audit", "--action", "disclose", "--json")
+	if strings.Count(log, `"command":`) != 3 || strings.Count(log, `"credential_in_argv"`) != 1 || strings.Count(log, "\n") != 4 {
+		t.Fatal("off should omit command context, not the event")
+	}
 	for _, setting := range []string{"CLAVIGO_SOCKET=/no-socket", "CLAVIGO_CLIENT_TOKEN=wrong", "CLAVIGO_PASSWORD_FD=3"} {
 		cmd := exec.Command(binary, "run", "--profile", "test", "--", "true")
 		cmd.Env = append(env, setting)
@@ -161,7 +178,7 @@ echo delivered`)
 	if _, err := os.Stat("clavigo.toml"); !os.IsNotExist(err) || strings.Contains(admin("", "secrets", "list"), "A_NEW") {
 		t.Fatal("partial import")
 	}
-	if strings.Contains(read(filepath.Join(home, ".clavigo", "vault.db")), "disposable-") {
+	if raw := read(filepath.Join(home, ".clavigo", "vault.db")); strings.Contains(raw, "disposable-") || strings.Contains(raw, "unmanaged-test-input") {
 		t.Fatal("plaintext in database")
 	}
 }

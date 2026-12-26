@@ -208,7 +208,7 @@ func TestVaultLifecycle(t *testing.T) {
 				t.Fatal("missing handoff limits")
 			}
 			handoff = entry.Object
-		} else if entry.Object != handoff {
+		} else if entry.Object != handoff || !strings.Contains(line, `"command":"sh"`) || !strings.Contains(line, `"client_reported":true`) || strings.Contains(line, "sha256sum") {
 			t.Fatal("handoff did not match approval")
 		}
 	}

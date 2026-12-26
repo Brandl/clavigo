@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -12,9 +13,9 @@ import (
 	"github.com/Brandl/clavigo/internal/credential"
 )
 
-func borrow(socket, name, reason string) ([]byte, error) {
+func borrow(socket, name, reason string, args []string) ([]byte, error) {
 	var value []byte
-	err := exchange(socket, "/disclosures/"+name, "/collect/", reason, func(body io.Reader) error {
+	err := exchange(socket, "/disclosures/"+name, "/collect/", reason, args, func(body io.Reader) error {
 		var err error
 		value, err = credential.Read(body)
 		return err
@@ -31,7 +32,7 @@ func Run(socket, spec string, args []string) error {
 	if err != nil {
 		return err
 	}
-	value, err := borrow(socket, name, "Supply process environment variable "+variable)
+	value, err := borrow(socket, name, "Supply process environment variable "+variable, args)
 	if err != nil {
 		return err
 	}
@@ -48,7 +49,12 @@ func Exec(binary string, args []string, values map[string][]byte) error {
 			keep = append(keep, entry)
 		}
 	}
+	warned := false
 	for key, value := range values {
+		if !warned && credential.InCommand(args, value) {
+			fmt.Fprintln(os.Stderr, "Warning: a supplied credential may be in command arguments. Check process listings and shell history; rotate if exposed.")
+			warned = true
+		}
 		if bytes.IndexByte(value, 0) >= 0 {
 			return errors.New("environment variables cannot contain NUL; use materialize")
 		}

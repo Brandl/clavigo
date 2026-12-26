@@ -192,7 +192,7 @@ func runProject(args []string) error {
 	if profile != "" {
 		fmt.Fprintln(tty, "Profile:", profile)
 	}
-	values, err := vault.DiscloseProject(refs, func(review []vault.ProjectSecret, until time.Time) (bool, error) {
+	values, err := vault.DiscloseProject(refs, args, func(review []vault.ProjectSecret, until time.Time) (bool, error) {
 		fmt.Fprintf(tty, "One launch. Decide before: %s\n", until.UTC().Format(time.RFC3339))
 		for _, s := range review {
 			fmt.Fprintf(tty, "  %s <- %+q (version %d)\n", s.Name, s.Path, s.Version)

@@ -8,7 +8,7 @@
 
 | Someone obtains… | What they can see or do |
 | --- | --- |
-| Live SQLite database | Names, paths, descriptions, field names, destinations, permissions, session metadata and audit history. Values are encrypted. The database is not an encrypted filesystem. |
+| Live SQLite database | Names, paths, descriptions, field names, destinations, permissions, session metadata and audit history, including [command labels and exposure flags](VAULT.md#investigate-a-suspicious-launch) when enabled. Values are encrypted. The database is not an encrypted filesystem. |
 | Standalone database, `vault.key` and `operator.json` | The same metadata plus material for offline password guessing. Use a unique high-entropy passphrase. The operator file can impersonate the review server but does not contain the operator signing key or vault key. |
 | Standalone `client` file | The bearer for `local`. A holder with socket access can exercise its grants and request more, not approve a request with that token. |
 | Standalone `unlocked.json` | Served resource names and the broker deadline, not a credential. A leftover file is not evidence that the broker is running. |

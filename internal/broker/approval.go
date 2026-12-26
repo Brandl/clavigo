@@ -22,13 +22,14 @@ import (
 
 // Serve HTTP resources together, but keep plaintext disclosure separate.
 type broker struct {
-	origin     string
-	clients    map[string]string // token -> operator-assigned name
-	identities map[string]string // name -> token, for binding grants across restarts
-	binding    *vault.Binding    // owns the shared vault connection
-	routes     *apiRoutes
-	contexts   map[string]membership
-	ttl        time.Duration
+	origin        string
+	clients       map[string]string // token -> operator-assigned name
+	identities    map[string]string // name -> token, for binding grants across restarts
+	binding       *vault.Binding    // owns the shared vault connection
+	routes        *apiRoutes
+	contexts      map[string]membership
+	ttl           time.Duration
+	commandPolicy string
 
 	mu      sync.Mutex
 	pending map[string]*approval
@@ -87,7 +88,8 @@ func newBroker(names []string) (*broker, error) {
 	b.binding = binding
 	if binding.API() || len(names) > 1 {
 		b.routes, err = registerAPIs(binding, names[1:])
-
+	} else {
+		b.commandPolicy, err = vault.CommandPolicy()
 	}
 	if err != nil {
 		binding.Close()
@@ -219,6 +221,9 @@ func (b *broker) create(w http.ResponseWriter, r *http.Request, actor scope.Cont
 			}
 		}
 	})
+	if !b.api() {
+		w.Header().Set("Clavigo-Audit-Commands", b.commandPolicy)
+	}
 	w.Header().Set("Location", b.origin+"/approve/"+id)
 	w.WriteHeader(http.StatusCreated)
 }
@@ -226,13 +231,18 @@ func (b *broker) create(w http.ResponseWriter, r *http.Request, actor scope.Cont
 func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Context) {
 	client := actor.Client
 	id := r.PathValue("id")
+	// Collection metadata is untrusted, never part of the authorization decision.
+	command := r.Header.Get("Clavigo-Command")
+	if len(command) > 64 || credential.Command(b.commandPolicy, strings.Fields(command)) != command {
+		command = ""
+	}
 	b.mu.Lock()
 	a := b.pending[id]
 	b.mu.Unlock()
 	if a == nil && !b.api() {
 		// Pending reviews are volatile, but an approved handoff may have
 		// committed before a restart. Spend verifies the original client.
-		b.collect(w, id, client)
+		b.collect(w, id, client, command)
 		return
 	}
 	if a == nil || a.actor != actor {
@@ -277,11 +287,11 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Cont
 		_ = json.NewEncoder(w).Encode(receipt)
 		return
 	}
-	b.collect(w, id, client)
+	b.collect(w, id, client, command)
 }
 
-func (b *broker) collect(w http.ResponseWriter, id, client string) {
-	value, err := b.binding.Spend(id, client, b.identities[client])
+func (b *broker) collect(w http.ResponseWriter, id, client, command string) {
+	value, err := b.binding.Spend(id, client, b.identities[client], command)
 	if err == sql.ErrNoRows {
 		w.WriteHeader(http.StatusNotFound)
 		return

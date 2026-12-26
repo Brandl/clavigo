@@ -6,6 +6,8 @@ Run these commands on the machine that holds the vault. You can manage secrets a
 
 ## Initialize once
 
+This alpha uses vault schema 2. Schema 1 vaults and snapshots are rejected, not upgraded. Keep the matching older binary and key for old data; never overwrite an existing vault.
+
 For a single trusted account, [standalone setup](README.md#standalone-setup) creates `~/.clavigo/vault.db` and `~/.clavigo/vault.key`. The master password protects a randomly generated 256-bit vault key. The same password derives a separate terminal review key. Replacing the operator file cannot unlock the vault. Do not run `vault init` again.
 
 Vault administration prompts on the controlling terminal, leaving stdin available for piped secret values. In standalone mode, `clavigo unlock` asks which resources to serve and starts a [time-limited broker](README.md#check-what-is-running). Administration still requires the master password. Client calls use their client or session token, never the master password.
@@ -181,6 +183,26 @@ Events are ordered by local sequence number, with UTC timestamps. `--json` emits
 
 `actor` identifies the recipient of a broker decision or the local operator for administrative actions, not a verified human approver. `review_until` bounds a decision; `expires` bounds permission. Neither expires a copied credential. A committed event precedes dispatch or release: it does not prove a program started or a provider completed an operation.
 
-The local audit log is readable and mutable. It omits command arguments, request reasons, HTTP paths, payloads and credential values. Protect exports. Sequence numbers are local to one database history; restoring a backup also restores its history.
+The local audit log is readable and mutable. It omits raw argument lists, request reasons, HTTP paths, payloads and credential values. Protect exports. Sequence numbers are local to one database history; restoring a backup also restores its history.
 
-This alpha uses vault schema 2. Schema 1 vaults and snapshots are rejected, not upgraded. Keep the matching older binary and key for old data; never overwrite an existing vault.
+### Investigate a suspicious launch
+
+Look at `clavigo vault audit --action disclose --json` for personal launches or `clavigo vault audit --action spend --json` for broker handoffs. Check the actor, time, `object`, `detail.version` and `detail.command`. For a personal launch, check **all** entries with the same `detail.launch`. These credentials were authorized together.
+
+By default, `run` records a recognized executable name such as `git` or `sh`, not a path. Unrecognized programs appear as `[other]`. To include recognized operations, put this in the operator’s private `audit.toml` beside the vault database (`~/.clavigo/audit.toml` for standalone use), with permissions `0600`:
+
+```toml
+commands = "redacted"
+```
+
+| Setting | `npm run dev` | `git push origin main` | `sh -c '…'` |
+| --- | --- | --- | --- |
+| `executable` (default) | `npm` | `git` | `sh` |
+| `redacted` | `npm run dev` | `git push [redacted]` | `sh -c [redacted]` |
+| `off` | No command context | No command context | No command context |
+
+Only a fixed vocabulary is retained. There is no raw mode. Personal launches read the policy each time. Restart a disclosure broker after changing it. The policy is not part of `clavigo.toml` or the database backup.
+
+Both `run` paths warn on stderr if an argument appears to contain a credential being supplied, including common URL and Base64 encodings. This check is local, even with logging off. Personal launches with logging enabled mark matching versions with `detail.credential_in_argv`. Clavigo does not scan unrelated vault entries. Short values can match by coincidence, and transformed or unrelated credentials can go undetected.
+
+For `run --secret`, the broker receives only a restricted label at collection, marked `detail.client_reported`. A requester can omit or misrepresent it. **Neither a label nor a handoff proves execution or theft.** Compare provider activity with the timeline. If exposure is plausible, revoke or rotate the affected credentials at the provider; locking Clavigo cannot recall a copy.

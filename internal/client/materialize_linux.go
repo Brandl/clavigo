@@ -42,7 +42,7 @@ func Materialize(socket, name, target string) error {
 	}
 	file := os.NewFile(uintptr(tmp), "temporary credential")
 	defer file.Close()
-	value, err := borrow(socket, name, "Supply a credential file")
+	value, err := borrow(socket, name, "Supply a credential file", nil)
 	if err != nil {
 		return err
 	}
