@@ -13,7 +13,9 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 - [ ] Run the [release workflow](RELEASES.md#cut-an-alpha-maintainers) for `v0.1.0-alpha.1` and confirm all four native smoke tests pass.
   - [ ] Review the release notes, checksums and downloaded binaries before publishing the draft as a prerelease.
 
-## Signed updates and database migrations
+## v0.3 — Signed update verification and database migrations
+
+For v0.3 the publisher signs release manifests offline. The updater verifies signatures without contacting a vault. Using Clavigo to create signatures belongs to v0.4.
 
 - [x] ~~Implement `clavigo update` with signed release verification and a read-only `--check` that reports required migrations.~~ (d21e835)
   - [x] ~~Upgrade the first tagged schema (3) to 4, including verification against a vault initialized by the original binary.~~ (d21e835)
@@ -21,6 +23,18 @@ Review one milestone at a time. Checked entries describe work at the referenced 
   - [ ] Provision the publisher’s offline key, configure its public key for release builds and verify a signed GitHub draft before publication.
   - [ ] Test interrupted updates, recovery of the matching binary and database, and refusal of unknown schemas. Verify credential versions, audit history and access limits without resurrecting revoked authority.
   - [x] ~~Keep remote client updates independent of server upgrades. Verify a schema 3 recovery snapshot using the matching binary and upgrade the restored database.~~ (d21e835)
+
+## v0.4 — Managed keys and signing
+
+- [ ] Generate typed Ed25519 keys inside the vault. Ship the schema migration through `clavigo update`.
+  - [ ] Prevent private-key export through borrowing, materialization, API bindings or type changes. Document the software custody boundary.
+  - [ ] Support versioned public keys, rotation, retirement and revocation without reactivating old signing authority.
+- [ ] Add `crypto sign`, `crypto verify` and `crypto public-key`. Keep permissions and operator review under `access`.
+  - [ ] Bind each approval to the exact payload, key version, recipient and purpose. Reject substitutions, expired decisions and replay.
+  - [ ] Separate generic detached signing from constrained release-manifest signing. Record attributable decisions without storing payloads in audit metadata.
+- [ ] Use Clavigo to sign its own releases only after independent review and recovery testing.
+  - [ ] Keep the root of trust offline. Test release-key delegation, revocation and compromise recovery while preserving offline verification.
+  - [ ] Rehearse a signed draft with a separate operator before granting production signing authority.
 
 ## 0. Define what the operator approves
 
