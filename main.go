@@ -22,6 +22,7 @@ var agentGuide string
 
 const usage = `usage: clavigo --version
        clavigo help agents
+       ` + updateUsage + `
        clavigo init [OPERATOR_FILE]
        clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM [SERVER_CERT]]
        ` + importUsage + `
@@ -65,6 +66,8 @@ func commandHelp(command string) error {
 	}
 	fmt.Println(strings.Join(lines, "\n"))
 	switch command {
+	case "update":
+		fmt.Println("\nCheck or install a signed release. --database applies only the installed binary's local vault migrations. Stop the broker first. --check makes no changes.")
 	case "connect":
 		fmt.Println("\nUse an HTTPS broker and absolute paths to owner-only files. MACHINE_PEM contains the enrolled certificate and private key. For direct vault access, pin the broker's public leaf with SERVER_CERT. Saves references only. Never replaces an existing setup.")
 	case "secrets":
@@ -149,6 +152,9 @@ func run(argv []string) error {
 		if err := loadConnection(); err != nil {
 			return err
 		}
+	}
+	if cmd == "update" {
+		return update(args)
 	}
 	remote, configured := os.LookupEnv("CLAVIGO_BROKER")
 	if file, ok := os.LookupEnv("CLAVIGO_MACHINE_FILE"); ok && (!configured || !filepath.IsAbs(file) || filepath.Clean(file) != file) {

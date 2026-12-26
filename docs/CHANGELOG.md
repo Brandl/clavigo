@@ -29,7 +29,10 @@
 
 **Verification:** Two separately enrolled clients on one test host exercised shared borrowing, rotation and revocation. The offline suite, Go vet, Staticcheck, Podman workload and recovery tests passed. Linux and macOS builds succeeded for AMD64 and ARM64. Independent-host testing and final release verification remain open.
 
-**Breaking change:** Requires schema 4. Older vaults and snapshots are rejected, not migrated. Backups exclude machine enrollments and borrowing grants. Use disposable credentials.
+### Updates and recovery
+
+- [Check for a signed update](RELEASES.md#update-policy) with `clavigo update --check`. Self-installation requires a tagged build with a publisher key and a signed release. Development builds cannot replace themselves.
+- **Schema 4:** Use the new binary’s `clavigo update --database` to upgrade a stopped schema 3 vault. The updater verifies an encrypted recovery snapshot before changing the database. Normal opens never migrate data. Restore older snapshots with the matching binary first. Backups exclude machine enrollments and borrowing grants. Use disposable credentials.
 
 ## v0.1.0-alpha.1 — tagged 2026-12-26
 

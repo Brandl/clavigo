@@ -16,7 +16,12 @@ import (
 )
 
 //go:embed vault.sql
-var schema string
+var baseline string
+
+//go:embed 004.sql
+var migration4 string
+
+const currentSchema = 4
 
 const keyCheck = "clavigo/v1/key-check"
 
@@ -96,7 +101,7 @@ func initVault(password []byte) error {
 	}
 	defer v.db.Close()
 	return v.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(schema); err != nil {
+		if _, err := tx.Exec(baseline + migration4); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`INSERT INTO vault(id,key_check) VALUES(1,?)`, box.Seal(nil, nil, nil, []byte(keyCheck)))
@@ -124,20 +129,27 @@ func openDB(path string, box cipher.AEAD) (*vault, error) {
 		return nil, err
 	}
 	var version int
-	if err := v.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 4 {
+	if err := v.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != currentSchema {
 		v.db.Close()
 		return nil, errors.New("unsupported or unreadable vault schema")
 	}
+	if err := v.verifyKey(); err != nil {
+		v.db.Close()
+		return nil, err
+	}
+	return v, nil
+}
+
+func (v *vault) verifyKey() error {
 	var check []byte
-	err = v.db.QueryRow(`SELECT key_check FROM vault WHERE id=1`).Scan(&check)
+	err := v.db.QueryRow(`SELECT key_check FROM vault WHERE id=1`).Scan(&check)
 	if err == nil {
 		_, err = v.box.Open(nil, nil, check, []byte(keyCheck))
 	}
 	if err != nil {
-		v.db.Close()
-		return nil, errors.New("cannot unlock database; check the vault and key files")
+		return errors.New("cannot unlock database; check the vault and key files")
 	}
-	return v, nil
+	return nil
 }
 
 // BEGIN IMMEDIATE serializes the authorization check and its effects across

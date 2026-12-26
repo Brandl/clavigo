@@ -39,7 +39,9 @@ jobs:
         env:
           GOPROXY: 'off'
           GOTOOLCHAIN: local
+          CLAVIGO_RELEASE_PUBLIC_KEY: ${{ vars.CLAVIGO_RELEASE_PUBLIC_KEY }}
         run: |
+          [[ "$CLAVIGO_RELEASE_PUBLIC_KEY" =~ ^[0-9a-f]{64}$ ]] || { echo 'Set the publisher Ed25519 public key first'; exit 1; }
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o goreleaser.tgz https://github.com/goreleaser/goreleaser/releases/download/v2.20.7/goreleaser_Linux_x86_64.tar.gz
           echo '64e922d54505a8ac65e01b8d494833092c28310c49f4601a41a9d5bc7cda8553  goreleaser.tgz' | sha256sum -c -
@@ -110,11 +112,18 @@ jobs:
         run: |
           test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$COMMIT"
           sha256sum -c checksums.txt
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          archives = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('.').glob('*.tar.gz')}
+          assert len(archives) == 4
+          data = dict(version=os.environ['GITHUB_REF_NAME'], minimum_schema=3, schema=4, archives=archives)
+          pathlib.Path('update.json').write_text(json.dumps(data, sort_keys=True, indent=2) + '\n')
+          PY
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease \
-            --title "Clavigo $GITHUB_REF_NAME" --notes-file - checksums.txt *.tar.gz <<EOF
+            --title "Clavigo $GITHUB_REF_NAME" --notes-file - checksums.txt update.json *.tar.gz <<EOF
           Try importing a disposable .env file, launching an application, or approving scoped API access.
 
-          **Alpha: use disposable credentials only.** No independent security review. This build requires vault schema 4 and rejects older vaults and snapshots. macOS binaries are not notarized.
+          **Alpha: use disposable credentials only.** No independent security review. This build uses schema 4. Run clavigo update --database with the new binary for schema 3 vaults. macOS binaries are not notarized.
 
           [Downloads and verification]($GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_REF_NAME/docs/RELEASES.md) · [Getting started]($GITHUB_SERVER_URL/$GH_REPO/tree/$GITHUB_REF_NAME#try-it-locally)
           EOF

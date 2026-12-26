@@ -1,0 +1,97 @@
+package vault
+
+import (
+	"bytes"
+	"database/sql"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestSchemaUpdate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "vault.db")
+	key := filepath.Join(dir, "key")
+	t.Setenv("CLAVIGO_VAULT", path)
+	t.Setenv("CLAVIGO_KEY_FILE", key)
+	if err := initVault(nil); err != nil {
+		t.Fatal(err)
+	}
+	v, err := openVault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"first-fixture", "second-fixture"} {
+		if err := v.put("shipping", fields{"value": []byte(value)}, nil, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := v.db.Exec(`DROP TABLE project_grants; DROP TABLE machines; PRAGMA user_version=3`); err != nil {
+		t.Fatal(err)
+	}
+	v.db.Close()
+	if _, err := openVault(); err == nil {
+		t.Fatal("ordinary open upgraded an old vault")
+	}
+	plan := func(want int) {
+		t.Helper()
+		from, to, err := SchemaPlan()
+		if err != nil || from != want || to != 4 {
+			t.Fatalf("unexpected plan %d -> %d: %v", from, to, err)
+		}
+	}
+	plan(3)
+	// A mid-migration SQL failure must roll back both DDL and user_version.
+	ddl := migration4
+	migration4 += "; SELECT * FROM absent_table;"
+	snapshot, err := UpdateSchema()
+	migration4 = ddl
+	if err == nil || snapshot == "" {
+		t.Fatal("failed update did not leave recovery material")
+	}
+	plan(3)
+	prior, err := os.ReadFile(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpdateSchema(); err == nil {
+		t.Fatal("replaced an existing snapshot")
+	}
+	plan(3)
+	after, err := os.ReadFile(snapshot)
+	if err != nil || !bytes.Equal(prior, after) {
+		t.Fatal("previous recovery material changed")
+	}
+	if err := os.Rename(snapshot, snapshot+".previous"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpdateSchema(); err != nil {
+		t.Fatal(err)
+	}
+	plan(4)
+	upgraded, err := openVault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.db.Close()
+	err = upgraded.write(func(tx *sql.Tx) error {
+		var id string
+		if err := tx.QueryRow(`SELECT id FROM secrets WHERE path='shipping'`).Scan(&id); err != nil {
+			return err
+		}
+		for n, want := range []string{"first-fixture", "second-fixture"} {
+			values, err := upgraded.readVersion(tx, id, n+1)
+			if err != nil || string(values["value"]) != want {
+				t.Fatal("credential history changed")
+			}
+		}
+		var n int
+		if err := tx.QueryRow(`SELECT count(*) FROM events WHERE action='version'`).Scan(&n); err != nil || n != 2 {
+			t.Fatal("audit history changed")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

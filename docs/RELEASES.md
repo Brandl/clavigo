@@ -2,13 +2,26 @@
 
 [Documentation](README.md) · [Changelog](CHANGELOG.md) · [Security review](CONFIDENTIALITY.md)
 
-Use a disposable vault and test credentials. This build requires vault schema 4. Older vaults and snapshots are rejected, not upgraded. Keep the matching binary and key for any old data.
+Use a disposable vault and test credentials. This build uses schema 4. Keep the previous binary and key until you have tested recovery.
 
 ## Update policy
 
-`clavigo update` is planned, not available in this build. Releases that change the database schema must include tested migrations in the signed update. The first required path is schema 3 to 4. Routine commands must never migrate a vault on open.
+`clavigo update --check [--json]` checks GitHub Releases on demand. Stable builds select stable releases. Alpha builds also consider newer alphas. Use `--channel stable`, `--channel alpha` or `--version TAG` to select explicitly. Downgrades are refused. No signed release is available yet; a tagged binary with the publisher key embedded is required for self-update.
 
-The updater must report the migration before making changes, obtain exclusive access, verify a recovery copy and validate the upgraded database before switching versions. If a step fails, keep the matching old binary and database recoverable together. An unknown schema or missing migration blocks installation, even with `--yes`. Updating a connected workstation must never modify the broker’s database.
+`clavigo update` asks before installation. `--yes` skips confirmation only. The updater verifies an Ed25519 signature over the version, supported schemas and archive hashes, then checks the target archive and Go build information. Only a user-owned `~/.local/bin/clavigo` is replaced. Other installations must use their original installation method. The old executable is retained alongside the new one. Brokers never restart automatically. A connected client never updates the server database.
+
+### Upgrade a schema 3 vault
+
+For an older binary without self-update, install the new binary separately. Stop **all** processes using the vault, including any independently managed server. Use the new binary on the vault host:
+
+```sh
+clavigo update --database --check --json
+clavigo update --database
+```
+
+This path works offline without release credentials. The local broker directory lock and SQLite exclusive lock protect the migration, but cannot detect an idle older service. The updater validates the old database and key, writes and verifies an encrypted `.schema3.backup` beside the database, then applies the schema change and integrity checks in one transaction. Normal opens never migrate. The live vault retains permissions; the recovery snapshot excludes grants and sessions.
+
+If interrupted, keep both binaries and all recovery material. Check the schema before starting any service. Database commit and binary replacement are separate operations. If schema 4 committed, use the new binary. If still at 3, preserve any existing snapshot elsewhere before retrying. To recover a schema 3 snapshot, restore with the matching old binary and key into a fresh location, then upgrade and review before activation. Never reactivate an old live database to recover access.
 
 ## Choose an archive
 
@@ -51,6 +64,13 @@ git tag -a "$tag" origin/main -m "Clavigo $tag" &&
 
 Tests run before [GoReleaser](../.github/goreleaser.yml) cross-compiles all four binaries. Each native runner verifies the checksums, runs the packaged CLI, checks its embedded guide and initializes a disposable vault. Only the draft job can write releases. It rechecks the tag before attaching the archives and checksums.
 
+Before building, set the repository variable `CLAVIGO_RELEASE_PUBLIC_KEY` to the 64 lowercase hex characters of the publisher’s raw Ed25519 public key. Keep the private key offline, not in Actions. Check the embedded key and independently verify the draft `update.json` version, schema bounds and all four hashes against the reviewed archives. Sign the exact downloaded bytes with OpenSSL 3 and attach `update.sig` to the draft:
+
+```sh
+openssl pkeyutl -sign -rawin -inkey "$SIGNING_KEY" -in update.json -out update.sig
+openssl pkeyutl -verify -rawin -pubin -inkey "$PUBLIC_KEY" -in update.json -sigfile update.sig
+```
+
 Review all four assets and their checksum file, test the downloads and use the version’s changelog entry for the release notes before manually publishing **as a prerelease**. If the code needs a fix, use a new tag. Never move a published tag.
 
-`clavigo --version` reads Go’s embedded module version. An untagged commit normally gets a pseudo-version, local changes add `+dirty`, and builds without version information report `(devel)`. For a local rehearsal, use a fresh checkout of the exact tag with full history, the Go version from `go.mod`, GoReleaser 2.20.7 and a fresh Go module cache. Run `go mod download` then `goreleaser release -f .github/goreleaser.yml --skip=publish`. Inspect `dist/` and verify the packaged version matches the tag.
+`clavigo --version` reads Go’s embedded module version. An untagged commit normally gets a pseudo-version, local changes add `+dirty`, and builds without version information report `(devel)`. For a local rehearsal, use a fresh checkout of the exact tag with full history, the Go version from `go.mod`, GoReleaser 2.20.7 and a fresh Go module cache. Export `CLAVIGO_RELEASE_PUBLIC_KEY` for the rehearsal. Run `go mod download` then `goreleaser release -f .github/goreleaser.yml --skip=publish`. Inspect `dist/` and verify the packaged version matches the tag.
