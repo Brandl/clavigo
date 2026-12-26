@@ -308,7 +308,7 @@ func localStatus(dir string, asJSON bool) error {
 	}
 	fmt.Printf("Mode: standalone (trusted account, no agent isolation)\nVault: %s\nIdentity: local\n", state.Vault)
 	if !active {
-		fmt.Println("Broker: locked. Run clavigo unlock NAME [NAME ...].")
+		fmt.Println("Broker: locked. You can still manage secrets and run trusted apps with your master password.")
 		return nil
 	}
 	fmt.Printf("Broker: unlocked until %s\nResources: %s\nCheck permissions with clavigo access list. Stop with clavigo lock.\n", state.Lease.Until.Format(time.RFC3339), strings.Join(state.Lease.Resources, ", "))

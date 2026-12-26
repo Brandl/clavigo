@@ -16,10 +16,14 @@ import (
 )
 
 const Usage = `usage: clavigo vault init | backup FILE | restore FILE | activate --reviewed | audit
-       clavigo secrets put PATH [--json] [--description TEXT] < INPUT
-       clavigo secrets list [PREFIX] | inspect PATH | history PATH
-       clavigo secrets move PATH NEW_PATH | rollback PATH VERSION
-       clavigo secrets delete PATH | restore PATH
+       clavigo secrets list [PREFIX] [--json]
+       clavigo secrets inspect PATH [--json]
+       clavigo secrets history PATH [--json]
+       clavigo secrets put PATH [--json] [--description TEXT]
+       clavigo secrets move PATH NEW_PATH
+       clavigo secrets rollback PATH VERSION
+       clavigo secrets delete PATH
+       clavigo secrets restore PATH
        clavigo resources bind NAME PATH FIELD HTTPS_URL|--disclose
        clavigo resources api NAME HTTPS_ORIGIN [--unlock]   (create a new secret named NAME)
        clavigo resources api NAME PATH [FIELD] HTTPS_ORIGIN  (use an existing secret)
@@ -38,6 +42,15 @@ func Manage(args []string) error {
 		}
 		if args[1] == "restore" && len(args) == 3 {
 			return restoreVault(args[2])
+		}
+	}
+	if args[0] == "secrets" {
+		switch args[1] {
+		case "list", "inspect", "history":
+			return showSecrets(args[1], args[2:])
+		case "put", "move", "rollback", "delete", "restore":
+		default:
+			return errors.New("unknown secrets command; see clavigo secrets --help")
 		}
 	}
 	v, err := openVault()
@@ -97,32 +110,11 @@ func (v *vault) command(group, action string, args []string) error {
 		if n > 0 && !validPath(args[0]) {
 			return errors.New("invalid secret path")
 		}
-		if action == "list" && n <= 1 {
-			prefix := ""
-			if n == 1 {
-				prefix = args[0]
-			}
-			return v.printRows(`SELECT json_object('path',path,'version',version,'deleted',deleted) FROM secrets
-			 WHERE ?1='' OR path=?1 OR instr(path,?1||'/')=1 ORDER BY path`, prefix)
-		}
 		if n == 0 {
 			return errors.New(Usage)
 		}
 		path := args[0]
 		switch {
-		case action == "inspect" && n == 1:
-			var metadata string
-			err := v.db.QueryRow(`SELECT json_object('id',s.id,'path',s.path,'description',s.description,'deleted',s.deleted,
-			 'version',s.version,'fields',json(v.fields),'resources',json((SELECT json_group_array(name) FROM resources WHERE secret=s.id)))
-			 FROM secrets s JOIN versions v ON v.secret=s.id AND s.version=v.version WHERE s.path=?`, path).Scan(&metadata)
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Println(metadata)
-			return err
-		case action == "history" && n == 1:
-			return v.printRows(`SELECT json_object('version',v.version,'created',v.created,'fields',json(v.fields))
-			 FROM versions v JOIN secrets s ON s.id=v.secret WHERE s.path=? ORDER BY v.version DESC`, path)
 		case action == "put":
 			return v.putInput(path, args[1:])
 		case action == "rollback" && n == 2:

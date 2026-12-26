@@ -6,7 +6,8 @@
 | --- | --- |
 | Replace a `.env` file and launch an existing application | [Import, project mappings and profiles](VAULT.md#replace-a-dotenv-file) |
 | Share one credential across existing projects | [Consolidate existing projects](VAULT.md#consolidate-existing-projects) |
-| Rotate a key or check older versions | [Store and rotate](VAULT.md#store-and-rotate) |
+| List secrets or check older versions | [Inspect vault metadata](VAULT.md#check-what-is-in-the-vault) |
+| Rotate a key | [Store and rotate](VAULT.md#store-and-rotate) |
 | Back up the vault or recover it on another host | [Backup and recovery](VAULT.md#recover-without-reviving-access) |
 | Start, inspect or lock the local broker | [Standalone setup](#standalone-setup) · [Check what is running](#check-what-is-running) |
 | Review a pending request | [Terminal and OIDC review](#operator-authentication) |
@@ -48,7 +49,7 @@ Use the same password for vault administration, broker startup and terminal appr
 
 ### Check what is running
 
-`clavigo status` shows the standalone vault, whether its broker is running and, while unlocked, the served resources and deadline. `clavigo status --json` is for automation. Inside a session or with explicit client settings, status contacts that broker and shows the authenticated identity and context instead. A connection failure never switches to local administration.
+`clavigo status` shows the configured vault path and whether the standalone broker is running. A locked broker is normal when you only use `clavigo secrets` or `clavigo run -- COMMAND`. Status does not open the vault or verify the password. While the broker is unlocked, status also shows the served resources and deadline. `clavigo status --json` is for automation. Inside a session or with explicit client settings, status contacts that broker and shows the authenticated identity and context instead. A connection failure never switches to local administration.
 
 After registration, `clavigo unlock` lists resources. Enter their numbers separated by commas, or press Enter to cancel. To skip the picker, use `clavigo unlock NAME [NAME ...]`. Serve any combination of HTTP resources or **one disclosure resource alone**.
 

@@ -1,10 +1,16 @@
 # Clavigo
 
-**Keep credentials in one local vault and share them across projects.**
+**How many places would you have to update if you rotated an API key today?**
 
-You rotated the shipping API key in the online store’s `.env`. Orders go through, but the warehouse can’t print labels. Its copy of the key is still in `inventory/.env.local`.
+The original is in your password manager. There’s a copy in the store’s `.env`, another in `inventory/.env.local` and one in CI under a different name. You update the store and run the tests. Orders go through. The next morning the warehouse can’t print shipping labels.
 
-Clavigo stores the key once in an encrypted vault. Both applications keep reading `SHIPPING_API_KEY` from their environment. If an agent only needs an API response, you can [limit its requests without handing it the key](#when-one-request-isnt-enough).
+Now a coding agent needs to investigate. Giving it your shell could also give it the production database password, your SSH keys and access to a cluster it has no reason to touch.
+
+![A developer, coding agent and build job depend on credentials scattered across files and services. A vault can supply selected values to an application or broker a request for an agent.](docs/figures/overview.svg)
+
+**Clavigo is a local secrets manager.** Store the shipping key once in an encrypted vault and point both applications at it. Each keeps its existing environment variable name. For an agent that only needs to check a build, [allow specific API calls for a limited time](#when-one-request-isnt-enough) without sharing the key.
+
+[Try it locally](#try-it-locally) · [Documentation](docs/README.md) · [Agent guide](docs/AGENT-GUIDE.md) · [Security](docs/SECURITY.md) · [Roadmap](docs/PLAN.md)
 
 ## Replace a `.env` file
 
@@ -57,11 +63,18 @@ clavigo secrets put store/SHIPPING_API_KEY
 
 Restart both applications, verify that each works, then revoke the old key at the provider. Running processes keep their old copy.
 
-[Organize existing projects](docs/VAULT.md#consolidate-existing-projects) · [Check version history](docs/VAULT.md#store-and-rotate) · [Back up the vault](docs/VAULT.md#recover-without-reviving-access)
+[Organize existing projects](docs/VAULT.md#consolidate-existing-projects) · [Check version history](docs/VAULT.md#check-what-is-in-the-vault) · [Back up the vault](docs/VAULT.md#recover-without-reviving-access)
 
-![Scattered credentials on the left. On the right a trusted app receives selected values, while an agent can ask for an API response instead.](docs/figures/overview.svg)
+## Brokering and borrowing
 
-[Documentation](docs/README.md) · [Agent guide](docs/AGENT-GUIDE.md) · [Security boundaries](docs/SECURITY.md) · [Roadmap](docs/PLAN.md)
+The label printer needs the shipping key because its SDK signs in directly. A coding agent investigating a failed build may only need the list of available models. The difference is who sends the key to the provider.
+
+- **Borrowing:** Clavigo gives the program the credential, as in `clavigo run -- python print_labels.py` above. The program and its children can keep a copy. To invalidate it, revoke or rotate the key at the provider.
+- **Brokering:** Clavigo checks the requested operation, sends the credential to the registered service and returns the result. You can limit which calls the agent makes, how many and for how long.
+
+![Clavigo sends the key on a brokered GET. After disclosure, the application holds the key and can call the provider directly.](docs/figures/credential-paths.svg)
+
+A [separate workload](docs/WORKLOADS.md) can also request a credential without knowing your master password. The operator must explicitly approve disclosure. **One approval means one handoff, not one use of the key.**
 
 ## Let an agent use an API without handing it the key
 
@@ -154,24 +167,6 @@ The broker must already allow the client to enter `bakery`. Inside the shell, `c
 **Clavigo finds the grant for each operation.** A session can select a project from a local directory map or start with no inherited permissions. The broker decides which projects a client may enter. Machine labels are operator assignments to tokens, not proof of physical location.
 
 [Set up sessions, project membership and directory discovery](docs/SESSIONS.md)
-
-## Brokering and borrowing
-
-Moving a key from `.env` into an encrypted vault protects it on disk. What happens after a process reads it? A program that receives a static key can keep a copy, even if you immediately revoke its vault access.
-
-**Broker the request** when the caller only needs the result. **Lend the credential** when the caller must authenticate for itself.
-
-![Clavigo sends the key on a brokered GET. After disclosure, the application holds the key and can call the provider directly.](docs/figures/credential-paths.svg)
-
-For example, the bakery’s shipping SDK reads `SHIPPING_API_KEY` and cannot change its service URL. After an administrator registers and serves a separate disclosure resource, the client can ask for one handoff:
-
-```bash
-clavigo run --secret shipping:SHIPPING_API_KEY -- python print_labels.py
-```
-
-After the operator verifies the recipient and types `disclose` in `clavigo review`, Clavigo replaces itself with Python. The variable is available to the script and its children, not exported to your shell. **One approval means one handoff, not one use of the key.** To invalidate a copy, revoke or rotate the key at the provider.
-
-[Deliver credentials to processes and containers](docs/WORKLOADS.md)
 
 ## Try it locally
 

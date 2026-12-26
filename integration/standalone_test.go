@@ -58,7 +58,21 @@ func TestStandalone(t *testing.T) {
 		}
 		return string(out)
 	}
+	for _, args := range [][]string{{"secrets", "--help"}, {"secrets", "history", "--help"}, {"run", "--help"}, {"status", "--help"}, {"init", "--help"}} {
+		if out, err := command(args...).CombinedOutput(); err != nil || !strings.Contains(string(out), "clavigo "+args[0]+" ") {
+			t.Fatalf("offline help failed: %v: %s", args, out)
+		}
+	}
 	run("", "init")
+	if out, err := command("status").Output(); err != nil || !strings.Contains(string(out), "still manage secrets") || strings.Contains(string(out), "clavigo unlock") {
+		t.Fatal("status suggested starting the broker for personal use")
+	}
+	for _, args := range [][]string{{"scan", "."}, {"access", "lost"}, {"session", "bad"}, {"secrets", "inspect"}, {"secrets", "list", "--bad"}} {
+		out, err := command(args...).CombinedOutput()
+		if err == nil || strings.Contains(string(out), "unlock") || strings.Contains(string(out), "password") || !strings.Contains(string(out), "clavigo") {
+			t.Fatalf("wrong recovery guidance: %v: %s", args, out)
+		}
+	}
 	if command("init").Run() == nil {
 		t.Fatal("overwrote existing installation")
 	}
@@ -239,7 +253,7 @@ func TestStandalone(t *testing.T) {
 		t.Fatal("overwrote API")
 	}
 	run("", "resources", "unbind", "quick")
-	if _, err := register("quick", "new-disposable-bearer", true); err == nil || !strings.Contains(run("", "secrets", "inspect", "quick"), `"version":1`) {
+	if _, err := register("quick", "new-disposable-bearer", true); err == nil || !strings.Contains(run("", "secrets", "inspect", "quick", "--json"), `"version":1`) {
 		t.Fatal("rotated an existing secret")
 	}
 	status(false)

@@ -102,6 +102,23 @@ Paths are case-sensitive. Use `/` between segments. Leading or trailing slashes,
 
 The [short API setup](ACCESS.md#register-the-origin-once) creates a secret and a binding with the same name. They remain distinct: `clavigo secrets put builds` rotates the value, while `clavigo resources unbind builds` removes the route without deleting the value. Do not repeat registration to rotate a key.
 
+## Check what is in the vault
+
+`clavigo secrets list` shows paths, current versions and deletion state. To narrow the list, supply a prefix:
+
+```console
+$ clavigo secrets list store
+PATH                    VERSION  STATE
+store/DATABASE_URL      1        active
+store/SHIPPING_API_KEY  2        active
+```
+
+`clavigo secrets inspect store/SHIPPING_API_KEY` shows field names, the description if present and broker resources. `Broker resources: none` does not mean the secret is unused. Local application mappings live in `clavigo.toml` outside the vault.
+
+`clavigo secrets history store/SHIPPING_API_KEY` lists versions newest first, with UTC creation times and field names. None of these commands prints secret values.
+
+For automation, append `--json`. `list` and `history` return one JSON array each; `inspect` returns one object including the stable secret ID. An empty list is `[]`. A missing path for `inspect` or `history` is an error. For command syntax without opening a vault, run `clavigo secrets --help`.
+
 ## Store and rotate
 
 ```sh

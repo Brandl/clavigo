@@ -64,6 +64,10 @@ func TestVaultLifecycle(t *testing.T) {
 	})
 	cli("", true, "vault", "init")
 	cli("", false, "vault", "init")
+	if !strings.Contains(cli("", true, "secrets", "list"), "No secrets yet") || strings.TrimSpace(cli("", true, "secrets", "list", "--json")) != "[]" {
+		t.Fatal("empty vault output")
+	}
+	cli("", false, "secrets", "history", "absent")
 	put("openai", first)
 	cli("", true, "resources", "bind", "openai-models", "openai", "token", endpoint)
 	const name = "providers/openai/dev"
@@ -72,7 +76,10 @@ func TestVaultLifecycle(t *testing.T) {
 		Version   int
 		Resources []string
 	}
-	if err := json.Unmarshal([]byte(cli("", true, "secrets", "inspect", name)), &info); err != nil || len(info.Resources) != 1 || info.Resources[0] != "openai-models" {
+	if out := cli("", true, "secrets", "inspect", name); !strings.Contains(out, "Broker resources: openai-models") || !strings.Contains(out, "Fields: other, token") {
+		t.Fatal("missing field names or broker binding")
+	}
+	if err := json.Unmarshal([]byte(cli("", true, "secrets", "inspect", name, "--json")), &info); err != nil || len(info.Resources) != 1 || info.Resources[0] != "openai-models" {
 		t.Fatal("lost binding on move")
 	}
 	cli("", false, "secrets", "delete", name)
@@ -123,7 +130,11 @@ func TestVaultLifecycle(t *testing.T) {
 	approve(d)
 	call(d, clientToken, true)
 	cli("", true, "secrets", "rollback", name, "1")
-	if strings.Count(cli("", true, "secrets", "history", name), "\n") != 3 {
+	if out := cli("", true, "secrets", "history", name); !strings.Contains(out, "CREATED (UTC)") || strings.Count(out, "other, token") != 3 {
+		t.Fatal("expected version table")
+	}
+	var versions []struct{ Version int }
+	if err := json.Unmarshal([]byte(cli("", true, "secrets", "history", name, "--json")), &versions); err != nil || len(versions) != 3 || versions[0].Version != 3 || versions[2].Version != 1 {
 		t.Fatal("rollback must append a version")
 	}
 	approve(d)
@@ -181,6 +192,16 @@ func TestVaultLifecycle(t *testing.T) {
 	cli("", true, "resources", "unbind", "worker")
 	cli("", true, "resources", "unbind", "openai-models")
 	cli("", true, "secrets", "delete", name)
+	if out := cli("", true, "secrets", "list", "providers"); !strings.Contains(out, name) || !strings.Contains(out, "deleted") || !strings.Contains(out, "VERSION") {
+		t.Fatal("deleted secret not visible in list")
+	}
+	var listed []struct {
+		Path    string
+		Deleted bool
+	}
+	if err := json.Unmarshal([]byte(cli("", true, "secrets", "list", "providers", "--json")), &listed); err != nil || len(listed) != 1 || listed[0].Path != name || !listed[0].Deleted {
+		t.Fatal("unexpected JSON list")
+	}
 	cli("", false, "resources", "bind", "worker", name, "other", "--disclose")
 	cli("", true, "secrets", "restore", name)
 	cli("", true, "resources", "bind", "worker", name, "other", "--disclose")

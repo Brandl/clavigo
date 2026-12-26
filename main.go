@@ -37,6 +37,36 @@ const usage = `usage: clavigo help agents
        clavigo materialize NAME PATH
 ` + vault.Usage
 
+// Use the same command lines for global and focused help. Never inspect a
+// child program's arguments for --help.
+func commandHelp(command string) error {
+	if command == "import" {
+		fmt.Println(importHelp)
+		return nil
+	}
+	var lines []string
+	for line := range strings.SplitSeq(usage, "\n") {
+		line = strings.TrimPrefix(strings.TrimSpace(line), "usage: ")
+		prefix := "clavigo " + command
+		if line == prefix || strings.HasPrefix(line, prefix+" ") {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return errors.New("unknown command; see clavigo --help")
+	}
+	fmt.Println(strings.Join(lines, "\n"))
+	switch command {
+	case "secrets":
+		fmt.Println("\nList, inspect and history show metadata only. Use --json for automation.")
+	case "run":
+		fmt.Println("\nPersonal runs read clavigo.toml and require your master password and disclosure confirmation.\n--secret requests one credential from a broker instead.")
+	case "status":
+		fmt.Println("\nShows broker availability, not permission to read a secret or call an API.")
+	}
+	return nil
+}
+
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		if len(os.Args) > 1 && os.Args[1] == "_serve" {
@@ -53,14 +83,66 @@ func main() {
 	}
 }
 
+// Reject unknown commands and malformed routes before selecting a vault or
+// suggesting an unlock. Command-specific flags stay with their parsers.
+func checkCommand(args []string) error {
+	switch args[0] {
+	case "import":
+		if len(args) != 3 || strings.HasPrefix(args[1], "-") || strings.HasPrefix(args[2], "-") || args[1] == "" || args[2] == "" {
+			return errors.New(importHelp)
+		}
+	case "access":
+		if len(args) >= 3 && args[1] == "request" {
+			if !credential.ValidName(args[2]) {
+				return errors.New("expected a registered resource name, not a URL; clavigo curl reports the name on an eligible denied call")
+			}
+			return nil
+		}
+		if len(args) < 2 || args[1] != "list" || len(args) > 3 || len(args) == 3 && args[2] != "--json" {
+			return errors.New("use clavigo access list or clavigo access request NAME; see clavigo access --help")
+		}
+	case "session":
+		if len(args) < 4 || args[1] != "run" {
+			return errors.New("use clavigo session run -- COMMAND")
+		}
+	case "run":
+		if len(args) < 3 || args[1] == "--secret" && (len(args) < 5 || args[3] != "--") {
+			return errors.New("expected a program to run; see clavigo run --help")
+		}
+	case "materialize":
+		if len(args) != 3 || !credential.ValidName(args[1]) {
+			return errors.New("use clavigo materialize NAME PATH")
+		}
+	case "review":
+		if len(args) > 2 || len(args) == 2 && args[1] == "" {
+			return errors.New("use clavigo review [ID]")
+		}
+	case "shell", "status", "lock", "unlock":
+	case "curl", "server", "_serve":
+		if len(args) < 2 {
+			return errors.New(usage)
+		}
+	default:
+		if !isAdmin(args[0]) {
+			return errors.New("unknown command; see clavigo --help")
+		}
+		if len(args) < 2 {
+			return fmt.Errorf("missing subcommand; see clavigo %s --help", args[0])
+		}
+	}
+	return nil
+}
+
 func run(args []string) error {
 	if len(args) == 1 && (args[0] == "help" || args[0] == "--help") {
 		fmt.Println(usage)
 		return nil
 	}
-	if len(args) == 2 && args[0] == "curl" && args[1] == "--help" {
-		fmt.Println(client.CurlUsage)
-		return nil
+	if len(args) == 2 && args[1] == "--help" {
+		return commandHelp(args[0])
+	}
+	if len(args) == 3 && args[0] == "secrets" && args[2] == "--help" {
+		return commandHelp("secrets " + args[1])
 	}
 	if len(args) == 2 && args[0] == "help" && args[1] == "agents" {
 		_, err := fmt.Print(agentGuide)
@@ -87,21 +169,8 @@ func run(args []string) error {
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
-	if args[0] == "import" {
-		if len(args) == 2 && args[1] == "--help" {
-			fmt.Println(importHelp)
-			return nil
-		}
-		if len(args) != 3 || strings.HasPrefix(args[1], "-") || strings.HasPrefix(args[2], "-") || args[1] == "" || args[2] == "" {
-			return errors.New(importHelp)
-		}
-	}
-	if len(args) == 1 {
-		switch args[0] {
-		case "shell", "status", "lock", "unlock", "review":
-		default:
-			return errors.New(usage)
-		}
+	if err := checkCommand(args); err != nil {
+		return err
 	}
 	if args[0] == "import" || args[0] == "run" && args[1] != "--secret" {
 		if _, supplied := os.LookupEnv("CLAVIGO_PASSWORD_FD"); supplied {
@@ -159,15 +228,9 @@ func run(args []string) error {
 		}
 	}
 	if args[0] == "review" {
-		if len(args) > 2 {
-			return errors.New(usage)
-		}
 		var id string
 		if len(args) == 2 {
 			id = args[1]
-			if id == "" {
-				return errors.New(usage)
-			}
 		}
 		return broker.Review(os.Getenv("CLAVIGO_OPERATOR_FILE"), id)
 	}
@@ -180,21 +243,16 @@ func run(args []string) error {
 	if args[0] == "curl" {
 		return client.Curl(socket, args[1:])
 	}
-	if args[0] != "run" && !credential.ValidName(args[1]) {
-		return errors.New(usage)
-	}
-	switch {
-	case args[0] == "run" && len(args) >= 5 && args[1] == "--secret" && args[3] == "--":
+	switch args[0] {
+	case "run":
 		return client.Run(socket, args[2], args[4:])
-	case args[0] == "materialize" && len(args) == 3:
+	case "materialize":
 		return client.Materialize(socket, args[1], args[2])
-	case args[0] == "session" && args[1] == "run":
+	case "session":
 		return client.Session(socket, args[2:], false)
-	case args[0] == "access" && args[1] == "list" && (len(args) == 2 || len(args) == 3 && args[2] == "--json"):
-		return client.List(socket, len(args) == 3)
-	case args[0] == "access" && args[1] == "request" && len(args) >= 3:
-		if !credential.ValidName(args[2]) {
-			return errors.New("expected a registered resource name, not a URL; clavigo curl reports the name on an eligible denied call")
+	case "access":
+		if args[1] == "list" {
+			return client.List(socket, len(args) == 3)
 		}
 		return client.Access(socket, args[2], args[3:])
 	default:

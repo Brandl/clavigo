@@ -75,7 +75,7 @@ func TestPersonalProject(t *testing.T) {
 	for _, path := range []string{prefix, "machineA/backup2/other", "machinea/backup/other"} {
 		admin("disposable-sibling", "secrets", "put", path)
 	}
-	list := admin("", "secrets", "list", prefix)
+	list := admin("", "secrets", "list", prefix, "--json")
 	if strings.Count(list, `"path":`) != 3 || strings.Contains(list, "/other") || !strings.Contains(list, "machineA/backup/POSTGRES_Password") {
 		t.Fatal("prefix listing omitted a secret or crossed a case or path boundary")
 	}
