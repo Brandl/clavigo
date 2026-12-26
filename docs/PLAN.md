@@ -80,8 +80,11 @@ Review one milestone at a time. After a change lands, check and strike the compl
 - [x] ~~Extract operation authorization and dispatch without duplicating grant selection, spending or audit.~~ (1cc4f6f)
 - [x] ~~Support local on-demand startup with explicit unlock and lock. Never persist an unlocked key for convenience.~~ (cb30471)
 - [x] ~~Show broker, identity, session and isolation boundaries in `clavigo status` and `--json`. Test unavailable brokers, expired sessions and conflicting configuration.~~ (cb30471)
-- [ ] Reduce repeated master password entry during initial setup without turning an unlocked broker into an administrator session.
-- [ ] Make reviewing a single pending request easier without requiring the operator to copy a long ID. Always show the recipient, destination, operation and limits before a decision.
+- [x] ~~Reduce repeated master password entry during initial setup without turning an unlocked broker into an administrator session.~~ (7be9594)
+  - [x] ~~Create a new secret and API atomically, refuse collisions and optionally unlock just that API.~~ (7be9594)
+  - [x] ~~Let the operator select resources at unlock without a default selection.~~ (7be9594)
+- [x] ~~Make reviewing a single pending request easier without requiring the operator to copy a long ID. Always show the recipient, destination, operation and limits before a decision.~~ (7be9594)
+  - [x] ~~Distinguish concurrent requests by operation and shorten the decision for one exact, short-lived, version-pinned GET.~~ (7be9594)
 - [ ] Consolidate listeners only after proving equivalent caller isolation and authenticated review.
 
 ## 3c. Run a local agent
