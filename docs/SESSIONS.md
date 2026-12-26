@@ -1,24 +1,26 @@
 # Sessions and inherited access
 
+[Documentation](README.md) · [API access](ACCESS.md) · [Security](SECURITY.md)
+
 A bakery maintains two projects on the same workstation: `bakery` takes online orders and `stock` tracks ingredients. Order confirmation emails stopped arriving after a deployment. An assistant needs to check the build service, read the bakery’s deployment history and inspect one diagnostic report. It doesn't need the CI token or access to every project on the workstation.
 
 A **session** is the context in which a process runs. A **grant** is permission to perform an operation. The same grant can serve many sessions, and a session can use several grants. The caller names the resource, not the grant.
 
-![The bakery and stock sessions inherit the workstation’s service status permission. Only bakery can read bakery builds. An isolated session inherits neither and can receive its own temporary diagnostic permission.](docs/figures/session-contexts.svg)
+![The bakery and stock sessions inherit the workstation’s service status permission. Only bakery can read bakery builds. An isolated session inherits neither and can receive its own temporary diagnostic permission.](figures/session-contexts.svg)
 
 These examples apply to **vault-backed API resources**. Fixed GET and disclosure resources still require individual client approvals. Machine and workload names are operator assignments to client tokens, not hardware or process attestation.
 
 ## Broker host: establish membership
 
-Use the [vault setup](VAULT.md) and [broker environment](README.md#approve-a-model-listing). Register the trusted CI origin as `builds` using [resources api](ACCESS.md#register-the-origin-once). The examples use fictional CI routes; substitute your service's actual paths.
+Use the [vault setup](VAULT.md) and [broker environment](README.md#broker-settings). Register the trusted CI origin as `builds` using [resources api](ACCESS.md#register-the-origin-once). The examples use fictional CI routes; substitute your service's actual paths.
 
-Suppose the operator has provisioned `assistant` in `CLAVIGO_CLIENTS` with a distinct random token. Set the following **on the broker**, not in the repository:
+If you used the quickstart, its client is named `build-helper`. For this example use that same client and assign the workload label `diagnostics`. Set the following **on the broker**, not in the repository:
 
 ```bash
 export CLAVIGO_CONTEXTS='{
-  "assistant": {
+  "build-helper": {
     "machine": "dev-box",
-    "workload": "build-helper",
+    "workload": "diagnostics",
     "projects": ["bakery", "stock"]
   }
 }'
@@ -31,7 +33,7 @@ This says which projects the client may enter. It grants no API operations by it
 ```bash
 clavigo grants add builds machine:dev-box permanent unlimited 'GET /status'
 clavigo grants add builds project:bakery permanent unlimited 'GET /bakery/runs'
-clavigo server builds --vault
+clavigo server --vault builds
 ```
 
 `grants add RESOURCE SUBJECT DURATION USES RULE...` is a host administration command. Each rule is a quoted method and path. These grants pin the current secret version. `permanent` removes the time limit; it does not override rotation, unbinding or revocation.
@@ -40,27 +42,29 @@ clavigo server builds --vault
 | --- | --- |
 | `global` | All authenticated clients of this resource, including future ones |
 | `machine:dev-box` | Clients the operator assigns to that machine, even without a project |
-| `identity:assistant` | The named client, including after reissuing its client token |
-| `workload:build-helper` | Clients assigned that workload |
+| `identity:build-helper` | The named client, including after reissuing its client token |
+| `workload:diagnostics` | Clients assigned that workload |
 | `project:bakery` | Sessions that have entered the bakery project |
-| `project:bakery,machine:dev-box,workload:build-helper` | Sessions satisfying **all three** conditions |
+| `project:bakery,machine:dev-box,workload:diagnostics` | Sessions satisfying **all three** conditions |
 
 Multiple grants provide alternatives. Adding a narrower grant does not restrict a broader one. To tighten access, revoke the broader grant. A finite request count is shared across every eligible caller, not reset for each session.
 
 ## Client: use the context
 
-Give the launcher the broker socket and the `assistant` client token. No vault files are needed. A machine-wide operation works directly:
+Give the launcher the broker socket and the `build-helper` client token. No vault files are needed. A machine-wide operation works directly:
 
 ```bash
 clavigo call builds GET /status
 ```
 
-Enter a project for one command or a whole shell:
+Enter a project for a shell. The same session token works with [ordinary HTTP clients](ACCESS.md#connect-an-ordinary-http-client) and the CLI:
 
 ```bash
-clavigo session run --project bakery -- clavigo call builds GET /bakery/runs
-clavigo session run --project stock -- clavigo access list
 clavigo session run --project bakery --duration 30m -- sh
+# Inside the new shell:
+clavigo access list
+clavigo call builds GET /bakery/runs
+exit
 ```
 
 `clavigo access list` reports the current identity, context and matching grants for the API broker on `CLAVIGO_SOCKET`. `remaining: -1` means unlimited. Expiry values are Unix nanoseconds; `0` means no grant deadline. Switching directories inside a running session does not switch projects. Exit the shell to end the session.
@@ -72,7 +76,9 @@ In the launcher's trusted environment, map canonical absolute paths to names. Fo
 ```bash
 export CLAVIGO_PROJECTS='{"/home/demo/projects/bakery":"bakery","/home/demo/projects/stock":"stock"}'
 cd /home/demo/projects/bakery/src
-clavigo session run -- clavigo access list
+clavigo session run -- sh
+clavigo access list
+exit
 ```
 
 The nearest mapped ancestor wins after resolving symlinks. `--project` overrides discovery; `--isolated` skips it. Without a match, no project is selected. The broker still checks the requested project against the authenticated client's membership. Changing the map cannot add membership.

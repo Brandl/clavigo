@@ -150,7 +150,7 @@ func TestVaultLifecycle(t *testing.T) {
 	cli("", false, "vault", "restore", backup)
 	cli("", true, "resources", "list")
 	blocked := exec.CommandContext(t.Context(), binary, "server", "openai-models", "--vault")
-	blocked.Env = append(env(), "CLAVIGO_SOCKET="+filepath.Join(dir, "blocked.sock"), `CLAVIGO_CLIENTS={"agentic":"local-test-client"}`)
+	blocked.Env = append(env(), "CLAVIGO_SOCKET="+filepath.Join(dir, "blocked.sock"), `CLAVIGO_CLIENTS={"build-helper":"local-test-client"}`)
 	if data, err := blocked.CombinedOutput(); err == nil || !bytes.Contains(data, []byte("restore review")) {
 		t.Fatal("restored broker did not require review")
 	}

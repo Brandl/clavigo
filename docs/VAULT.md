@@ -1,10 +1,27 @@
 # Managing the vault
 
+[Documentation](README.md) · [API access](ACCESS.md) · [Security](SECURITY.md)
+
 Run these commands on the broker host. Anyone with the database and unlock key can manage all credentials without a browser login. Give workloads only their own client token and access to the broker socket. Keep both vault files outside client mounts and source repositories.
 
 ## Initialize once
 
 Set `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` to absolute file paths in separate, private directories. Run `clavigo vault init`. It creates a SQLite database and a random 32-byte key, both owner-only, without replacing existing files. Back up the key separately. The operator password cannot recover it.
+
+## Organize secrets
+
+A **secret** stores values. A **resource** selects one field and defines how it can be used. A **grant** authorizes an operation on that resource. Paths organize secrets; they never confer permissions.
+
+```text
+openai
+providers/openai/development
+providers/openai/production
+customers/example/production/database
+github
+github/automation
+```
+
+Paths are case-sensitive. Use `/` between segments. Leading or trailing slashes, empty segments, `.` and `..` are invalid. Folders are implied: `github` can hold its own secret and have descendants. No project or workspace is required. A move changes the path while preserving the stable ID, version history and bindings.
 
 ## Store and rotate
 
@@ -42,13 +59,13 @@ clavigo resources list
 
 These are independent permissions. Omit the second binding unless a client should be able to request plaintext. The endpoint must be HTTPS without user info, query or fragment. Keep secrets out of paths, descriptions, field names and URLs: this metadata is readable in SQLite.
 
-Start `clavigo server models --vault` with the [operator and client settings](README.md#approve-a-model-listing). The server reads the current version for each new request. Rotation invalidates version-pinned grants and prevents approval of stale requests. For [scoped API resources](ACCESS.md), use `clavigo resources api NAME PATH FIELD HTTPS_ORIGIN`. Only these grants can explicitly follow rotation. Moving a path preserves bindings. To change a destination, unbind and recreate the resource, then restart its broker.
+Start `clavigo server models --vault` with the [operator and client settings](README.md#broker-settings). The server reads the current version for each new request. Rotation invalidates version-pinned grants and prevents approval of stale requests. For [scoped API resources](ACCESS.md), use `clavigo resources api NAME PATH FIELD HTTPS_ORIGIN`. Only these grants can explicitly follow rotation. Moving a path preserves bindings. To change a destination, unbind and recreate the resource, then restart its broker.
 
 `clavigo resources unbind sdk` removes that binding and its outstanding grants. Unbind all dependents before `clavigo secrets delete PATH`. Deletion is reversible with `clavigo secrets restore PATH`; it does not erase historical ciphertext or recreate bindings.
 
 ## Recover without reviving access
 
-![A backup and its separate key restore versions and bindings to a new database. Grants are absent and serving stays disabled until review and activation.](docs/figures/vault-recovery.svg)
+![A backup and its separate key restore versions and bindings to a new database. Grants are absent and serving stays disabled until review and activation.](figures/vault-recovery.svg)
 
 Suppose you backed up on Monday and removed an `sdk` disclosure on Tuesday. Restoring Monday’s snapshot on Wednesday brings back the binding. No old grant works, but after activation a client could ask for a new disclosure. Remove `sdk` from the restored vault **before** activating it. `--reviewed` records your decision; Clavigo cannot infer Tuesday’s change from Monday’s backup.
 

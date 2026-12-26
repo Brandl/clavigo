@@ -1,5 +1,7 @@
 # Clavigo roadmap
 
+[Documentation](README.md) · [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md)
+
 Review one milestone at a time. After a change lands, check and strike the completed item in the next commit. Put the short commit hash in parentheses after the item.
 
 ## 0. Define what the operator approves
@@ -40,7 +42,25 @@ Review one milestone at a time. After a change lands, check and strike the compl
 - [ ] Restore an older backup on a clean host. Require policy review and fresh grants before serving requests.
 - [x] ~~Check database files, backups, logs and audit exports for a known disposable secret before using production credentials.~~ (9f89415)
 
-## 3a. Extend scoped API access
+## 3a. Resolve access from the caller’s context
+
+- [x] ~~Review requester-defined HTTP scopes and enforce time and use limits across restarts.~~ (4bdeb22)
+- [x] ~~Resolve grants by resource name for machine, project and isolated sessions. Verify revocation in a running process.~~ (4bdeb22)
+
+## 3b. Proxy multiple registered APIs from one broker
+
+- [x] ~~Serve multiple API resources in one process. Route `/broker/{alias}/...` only to registered HTTPS origins.~~ (b7764e5)
+  - [x] ~~Resolve the binding using verified context. Reject ambiguous matches before dispatch.~~ (b7764e5)
+  - [x] ~~Authenticate the client, strip caller credentials and inject the selected upstream credential. Keep administration off the proxy listener.~~ (b7764e5)
+  - [x] ~~Exercise GET and JSON POST with an ordinary HTTP client and two local TLS services. Verify isolation, denial, rotation and redirect handling.~~ (b7764e5)
+
+## 3c. Run a local agent
+
+- [ ] Add a local agent that supplies short-lived session credentials to applications instead of exposing parent client tokens.
+  - [ ] Run agent and broker together for standalone use without duplicating authorization logic.
+  - [ ] Supply endpoint and session settings through application profiles. Verify a client can run without grant IDs or upstream keys.
+
+## 3d. Extend scoped API access
 
 - [ ] Add resource-specific scope ceilings above administrator grants and browser approvals.
   - [ ] Automatically approve proposals within explicit policy and require review for exceptions within the ceiling.
@@ -60,18 +80,24 @@ Review one milestone at a time. After a change lands, check and strike the compl
 
 - [ ] Enroll a headless client by device code. Deliver approval links through an optional notification webhook.
 - [ ] Replace bootstrap bearer tokens with cryptographic machine enrollment and verified workload identities.
-- [ ] Require fresh human authentication for elevated profiles. Evaluate WebAuthn and local PAM without silently downgrading stronger policies.
-  - [ ] Enforce use counts and concurrency limits across clients. Show remaining access on the dashboard.
   - [ ] Disable a machine and verify its active sessions close and outstanding grants fail.
+- [ ] Require fresh human authentication for elevated profiles. Evaluate WebAuthn and local PAM without silently downgrading stronger policies.
+- [ ] Enforce concurrency limits across clients. Show remaining access on the dashboard.
 - [ ] Trace a request from decision to termination by audit ID without recording credentials or traffic contents.
 
-## 5a. Run unattended workloads
+## 5a. Route local and remote resources through one agent
+
+- [ ] Authenticate the agent to a remote broker with mutual TLS. Verify the broker independently enforces identity, scope, limits and revocation without releasing the provider key.
+- [ ] Route resources across independent brokers. Require explicit resolution of name collisions and fail closed on outages; never substitute a local credential.
+  - [ ] Run the same application unchanged against standalone and remote deployments. Check which process receives the upstream credential in each case.
+
+## 5b. Run unattended workloads
 
 - [ ] Authenticate remote agents over TLS. Bind a workload profile to permitted resources and delivery modes.
 - [ ] Renew scoped grants in a sidecar. Report readiness without triggering approval loops on restart.
 - [ ] Validate an audience-bound Kubernetes ServiceAccount token. Demonstrate an init container handing off a file without sharing its identity with the app.
 
-## 5b. Detect misuse with canary credentials
+## 5c. Detect misuse with canary credentials
 
 - [ ] Issue a distinct decoy per placement. Give it no upstream privileges and document where its use can be observed.
   - [ ] Distinguish listing a path, requesting disclosure and presenting the token to a monitored endpoint. Start in alert-only mode.

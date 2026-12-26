@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 405" role="img" aria-labelledby="title desc">
+<title id="title">One local endpoint, separate upstream credentials</title>
+<desc id="desc">An application sends a Clavigo token to the broker. The broker checks the grant for each request and replaces the token with the credential for either the build service or the reporting service. No matching access or multiple eligible bindings stops the request locally.</desc>
+<style>text{font-family:Inter,Arial,sans-serif;fill:#192931}path,circle,rect{stroke-linecap:round;stroke-linejoin:round}</style>
+<defs>
+<marker id="a216958" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#216958" stroke-width="1.4" fill="none"/></marker>
+<marker id="a30579a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#30579a" stroke-width="1.4" fill="none"/></marker>
+<marker id="aad491b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#ad491b" stroke-width="1.4" fill="none"/></marker>
+<marker id="a52636d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#52636d" stroke-width="1.4" fill="none"/></marker>
+</defs>
+<rect x="0" y="0" width="960" height="405" rx="0" fill="white" stroke="none" stroke-width="1.5"/>
+<text x="28" y="39" text-anchor="start" style="font-size:24px;fill:#192931;font-weight:600">One local endpoint, separate upstream credentials</text>
+<text x="24" y="82" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Application</text>
+<path d="M24 94h240" stroke="#192931" stroke-width="1" fill="none"/>
+<text x="292" y="82" text-anchor="start" style="font-size:18px;fill:#30579a;font-weight:600">Local broker</text>
+<path d="M292 94h333" stroke="#30579a" stroke-width="1" fill="none"/>
+<text x="650" y="82" text-anchor="start" style="font-size:18px;fill:#216958;font-weight:600">Registered origins</text>
+<path d="M650 94h285" stroke="#216958" stroke-width="1" fill="none"/>
+<rect x="292" y="112" width="333" height="193" rx="8" fill="#eef3fc" stroke="none" stroke-width="1.5"/>
+<g transform="translate(66 201)">
+<rect x="-18" y="-14" width="36" height="28" rx="4" fill="white" stroke="#192931" stroke-width="1.5"/>
+<path d="M-18 -7H18M-10 -1L-5 4 -10 9M0 9H8" stroke="#192931" stroke-width="2" fill="none"/>
+</g>
+<path d="M96 201H309" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
+<text x="192" y="183" text-anchor="middle" style="font-size:16px;fill:#30579a;font-weight:600">Clavigo token</text>
+<text x="31" y="246" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">HTTP client</text>
+<text x="31" y="271" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">No provider keys</text>
+<g transform="translate(338 201)">
+<circle cx="0" cy="0" r="15" stroke="#30579a" stroke-width="1.6" fill="white"/>
+<path d="M-8 0L-2 6 9 -6" stroke="#30579a" stroke-width="2" fill="none"/>
+</g>
+<text x="369" y="170" text-anchor="start" style="font-size:18px;fill:#30579a;font-weight:600">Match the route</text>
+<text x="369" y="197" text-anchor="start" style="font-size:18px;fill:#30579a;font-weight:600">Check access</text>
+<text x="369" y="224" text-anchor="start" style="font-size:18px;fill:#30579a;font-weight:600">Charge one use</text>
+<text x="369" y="251" text-anchor="start" style="font-size:18px;fill:#30579a;font-weight:600">Replace token</text>
+<path d="M545 201Q588 201 588 146H787" stroke="#216958" stroke-width="1.6" fill="none" marker-end="url(#a216958)"/>
+<g transform="translate(645 124)">
+<circle cx="-9" cy="0" r="7" stroke="#216958" stroke-width="1.6" fill="white"/>
+<path d="M-2 0H17V6M10 0V5" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="677" y="130" text-anchor="start" style="font-size:16px;fill:#216958;font-weight:600">Build key</text>
+<g transform="translate(815 146)">
+<path d="M-15 -13H15Q18 -13 18 -10V-3H-18V-10Q-18 -13 -15 -13ZM-18 3H18V10Q18 13 15 13H-15Q-18 13 -18 10ZM-12 -8H-9M-12 8H-9" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="844" y="152" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:600">Builds</text>
+<text x="683" y="172" text-anchor="middle" style="font-size:16px;fill:#52636d;font-weight:400">GET /runs</text>
+<path d="M545 201Q588 201 588 271H787" stroke="#216958" stroke-width="1.6" fill="none" marker-end="url(#a216958)"/>
+<g transform="translate(645 249)">
+<circle cx="-9" cy="0" r="7" stroke="#216958" stroke-width="1.6" fill="white"/>
+<path d="M-2 0H17V6M10 0V5" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="677" y="255" text-anchor="start" style="font-size:16px;fill:#216958;font-weight:600">Report key</text>
+<g transform="translate(815 271)">
+<path d="M-15 -13H15Q18 -13 18 -10V-3H-18V-10Q-18 -13 -15 -13ZM-18 3H18V10Q18 13 15 13H-15Q-18 13 -18 10ZM-12 -8H-9M-12 8H-9" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="844" y="277" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:600">Reports</text>
+<text x="683" y="297" text-anchor="middle" style="font-size:16px;fill:#52636d;font-weight:400">POST /reports</text>
+<path d="M338 224V340" stroke="#ad491b" stroke-width="1.6" fill="none" marker-end="url(#aad491b)" stroke-dasharray="5 5"/>
+<g transform="translate(338 365)">
+<circle cx="0" cy="0" r="15" stroke="#ad491b" stroke-width="1.6" fill="white"/>
+<path d="M-6 -6L6 6M-6 6L6 -6" stroke="#ad491b" stroke-width="2" fill="none"/>
+</g>
+<text x="370" y="371" text-anchor="start" style="font-size:17px;fill:#ad491b;font-weight:600">No match or ambiguous binding: no upstream call</text>
+</svg>

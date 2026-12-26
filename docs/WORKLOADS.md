@@ -1,12 +1,14 @@
 # Credentials for workloads
 
+[Documentation](README.md) · [Vault](VAULT.md) · [Security](SECURITY.md)
+
 Choose **relay** when the application can call a named endpoint. Choose **disclosure** only when the application must authenticate for itself. A deadline limits when Clavigo will hand over a value. It cannot expire a copy the application kept.
 
-To serve a vault field, run `clavigo resources bind newsdata providers/newsdata value --disclose`, then `clavigo server newsdata --vault` with the [broker settings](README.md#approve-a-model-listing). Only the broker needs the vault files.
+Suppose a bakery’s shipping SDK needs a key to print labels and cannot use a custom API endpoint. With a key stored at `bakery/shipping`, run `clavigo resources bind shipping bakery/shipping value --disclose`, then `clavigo server shipping --vault` with the [broker settings](README.md#broker-settings). Only the broker needs the vault files.
 
 ## Try a disclosure without a vault
 
-Build `clavigo` as in the [README](README.md). Start a separate broker with a disposable value. `--disclose-file` reads the file once at startup, preserving all bytes including trailing newlines (1–65536 bytes). This is a plaintext input, not an encrypted vault.
+Build `clavigo` as in the [quickstart](README.md#try-it-locally). Start a separate broker with a disposable value. `--disclose-file` reads the file once at startup, preserving all bytes including trailing newlines (1–65536 bytes). This is a plaintext input, not an encrypted vault.
 
 ```bash
 work=$(mktemp -d /dev/shm/clavigo.XXXXXXXX)
@@ -33,11 +35,11 @@ cmp "$work/input" "$work/value"
 
 ## Start a process
 
-![A wrapper leaves the socket and identity mounted. A separate helper can share just the credential file with the application.](docs/figures/workload-mounts.svg)
+![A wrapper leaves the socket and identity mounted. A separate helper can share just the credential file with the application.](figures/workload-mounts.svg)
 
 Decide whether the application should be able to **request another credential**. In the wrapper example below, a compromised application could read the mounted token and submit a new request as `demo`. It would still need approval. If the application should never be able to ask, use a separate helper and [hand off a file](#hand-off-a-file) instead.
 
-`clavigo run --secret newsdata:NEWSDATA_API_KEY -- python report.py` waits for approval, then replaces itself with Python. The application gets the value in its environment, not its arguments. It receives signals directly and owns the exit status. Its children can inherit the value.
+`clavigo run --secret shipping:SHIPPING_API_KEY -- python print_labels.py` waits for approval, then replaces itself with Python. The application gets the value in its environment, not its arguments. It receives signals directly and owns the exit status. Its children can inherit the value.
 
 Use this as a Docker or Podman entrypoint. Mount the broker socket directory and a separate client token file read-only. Point `CLAVIGO_SOCKET` and `CLAVIGO_CLIENT_TOKEN_FILE` at the mounted paths. The wrapper drops `CLAVIGO_*` variables, but the application can still read anything left mounted. Use a separate init container if the application must not inherit that access.
 
@@ -55,12 +57,12 @@ Stop the example with `kill "$broker"; wait "$broker"` and remove the temporary 
 
 ## Hand off a file
 
-`clavigo materialize newsdata /run/app-secrets/newsdata` publishes one complete, owner-only file on Linux tmpfs. Use a private directory on a kernel supporting `O_TMPFILE` and `linkat(AT_EMPTY_PATH)` for the caller. The target must not exist. The consumer owns cleanup. Tmpfs can swap; it is not a guarantee against disk writes.
+`clavigo materialize shipping /run/app-secrets/shipping` publishes one complete, owner-only file on Linux tmpfs. Use a private directory on a kernel supporting `O_TMPFILE` and `linkat(AT_EMPTY_PATH)` for the caller. The target must not exist. The consumer owns cleanup. Tmpfs can swap; it is not a guarantee against disk writes.
 
 For a Kubernetes init container, share a memory-backed `emptyDir` with the application, mount it read-only in the application and use the same non-root UID in both containers. Give only the init container the workload identity. A container restart can reuse the volume; a new Pod needs a new handoff. This pattern needs a reachable broker. Do not mount a host socket into arbitrary Pods.
 
 ## Deployment boundary
 
-The first implementation uses a local Unix socket, one client token per workload and manual approval. It supports a single credential per invocation. Keep the broker's input file and operator login outside the workload. A client can lie about its executable or output path, so approve disclosure to the **identity**, not the claimed process.
+Disclosure uses a local Unix socket, one client token per workload and manual approval. The HTTP proxy never serves disclosure routes. It supports a single credential per invocation. Keep the broker's input file and operator login outside the workload. A client can lie about its executable or output path, so approve disclosure to the **identity**, not the claimed process.
 
 For unattended jobs, authorize a workload identity once and issue short-lived grants at startup. Add a sidecar only for renewal or relay. Kubernetes should supply an audience-bound ServiceAccount token, not another stored API key. Remote transport, standing policies and Kubernetes authentication are separate milestones.

@@ -59,7 +59,7 @@ func startBroker(t *testing.T, binary, key string, args []string, env ...string)
 	socket := filepath.Join(t.TempDir(), "broker.sock")
 	cmd := exec.Command(binary, append([]string{"server"}, args...)...)
 	cmd.Env = append([]string{"CLAVIGO_SOCKET=" + socket, "CLAVIGO_LISTEN=127.0.0.1:0",
-		`CLAVIGO_CLIENTS={"agentic":"local-test-client","gotham":"second-client"}`}, env...)
+		`CLAVIGO_CLIENTS={"build-helper":"local-test-client","reviewer":"second-client"}`}, env...)
 	if !strings.Contains(strings.Join(env, "\n"), "CLAVIGO_OIDC_ISSUER=") {
 		file := filepath.Join(t.TempDir(), "operator.json")
 		init := exec.Command(binary, "init", file)
@@ -199,7 +199,7 @@ func review(t *testing.T, client *http.Client, link, decision string) {
 	login := strings.Replace(link, "/approve/", "/login/", 1)
 	body := form(t, client, login, credentials, 200)
 	proof := regexp.MustCompile(`name="proof" value="([^"]+)"`).FindStringSubmatch(body)
-	if proof == nil || !strings.Contains(body, "agentic") || !strings.Contains(body, "GET https://") || !strings.Contains(body, "Check &lt;models&gt;") {
+	if proof == nil || !strings.Contains(body, "build-helper") || !strings.Contains(body, "GET https://") || !strings.Contains(body, "Check &lt;models&gt;") {
 		t.Fatal("missing review details or unescaped reason")
 	}
 	decide := strings.Replace(link, "/approve/", "/decide/", 1)
