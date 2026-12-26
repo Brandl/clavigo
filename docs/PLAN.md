@@ -94,6 +94,7 @@ Review one milestone at a time. Checked entries describe work at the referenced 
   - [x] ~~Let the operator select resources at unlock without a default selection.~~ (7be9594)
 - [x] ~~Make reviewing a single pending request easier without requiring the operator to copy a long ID. Always show the recipient, destination, operation and limits before a decision.~~ (7be9594)
   - [x] ~~Distinguish concurrent requests by operation and shorten the decision for one exact, short-lived, version-pinned GET.~~ (7be9594)
+- [x] ~~Connect CLI API requests and sessions through one verified HTTPS gateway with bearer authentication. Reject endpoint conflicts and never fall back to a local broker.~~ (b18ec32)
 - [ ] Consolidate listeners only after proving equivalent caller isolation and authenticated review.
 
 ## 3c. Replace `.env` files for trusted local applications
