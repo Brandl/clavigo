@@ -13,6 +13,14 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 - [ ] Run the [release workflow](RELEASES.md#cut-an-alpha-maintainers) for `v0.1.0-alpha.1` and confirm all four native smoke tests pass.
   - [ ] Review the release notes, checksums and downloaded binaries before publishing the draft as a prerelease.
 
+## Signed updates and database migrations
+
+- [ ] Implement `clavigo update` with signed releases and a read-only `--check` that reports required migrations.
+  - [ ] Cover the first tagged schema (3) through schema 4 and require a tested migration path for each subsequent schema change.
+  - [ ] Require exclusive access on the vault host. Verify a protected recovery copy before migration and validate the resulting vault before activation.
+  - [ ] Test interrupted updates, recovery of the matching binary and database, and refusal of unknown schemas. Verify credential versions, audit history and access limits without resurrecting revoked authority.
+  - [ ] Keep remote client updates independent of server upgrades. Test recovery from older supported snapshots without restoring grants.
+
 ## 0. Define what the operator approves
 
 - [x] ~~Distinguish permission to perform an operation from the session in which it runs.~~ (b92678f)

@@ -4,6 +4,12 @@
 
 Use a disposable vault and test credentials. This build requires vault schema 4. Older vaults and snapshots are rejected, not upgraded. Keep the matching binary and key for any old data.
 
+## Update policy
+
+`clavigo update` is planned, not available in this build. Releases that change the database schema must include tested migrations in the signed update. The first required path is schema 3 to 4. Routine commands must never migrate a vault on open.
+
+The updater must report the migration before making changes, obtain exclusive access, verify a recovery copy and validate the upgraded database before switching versions. If a step fails, keep the matching old binary and database recoverable together. An unknown schema or missing migration blocks installation, even with `--yes`. Updating a connected workstation must never modify the broker’s database.
+
 ## Choose an archive
 
 Choose a published prerelease from [GitHub Releases](https://github.com/Brandl/clavigo/releases). A Git tag alone does not mean binaries are available. If there is no published build, [build from source](../README.md#try-it-locally). Run `uname -sm` to choose an archive:
