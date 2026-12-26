@@ -12,12 +12,16 @@
 
 **Boundary:** The gateway sees client tokens, requests and responses. It verifies the client certificate; the broker authenticates the bearer. Keep plaintext borrowing and vault operations off this gateway.
 
-### Share one vault across machines
+### One vault, multiple machines
 
-- [Connect directly](DIRECT.md) with a pinned broker certificate, enrolled machine certificate and matching bearer. Operators can revoke a machine without restarting the broker.
-- Delegate import, metadata and rotation under a vault prefix. Run an unchanged application on another machine using only the reference file and a separately approved borrowing grant.
-- Limit launches by time, count, profile or session. Choose whether a grant follows rotation. Inspect and revoke permissions with the existing access and grant commands.
+- [Connect directly](DIRECT.md) over mutual TLS with a pinned broker certificate, enrolled machine certificate and matching bearer. Credentials bypass the API gateway. Operators can revoke a machine without restarting the broker.
+- Delegate management under a vault prefix. Import `.env` files, list and inspect secrets, review version history, rotate or roll back values, and move, delete or restore secrets remotely.
+- Share `clavigo.toml` instead of copying `.env`. Run an unchanged application on another machine after an operator approves its exact mappings. Changed mappings require a new approval.
+- Borrow once within five minutes by default. Operators can approve session access, set time and launch limits, or grant permanent access. Inspect and revoke permissions with the existing access and grant commands.
+- Pin a grant to the reviewed versions or explicitly follow rotations and rollbacks. With rotation following enabled, both machines receive the replacement on their next authorized launch. Running applications retain the old value.
 - Filter audit history by actor, elapsed time or recorded argument exposure. Remote audit requires separate vault-wide permission.
+
+**Verification:** Two separately enrolled clients on one test host exercised shared borrowing, rotation and revocation. The offline suite, Go vet, Staticcheck, Podman workload and recovery tests passed. Linux and macOS builds succeeded for AMD64 and ARM64. Independent-host testing and final release verification remain open.
 
 **Breaking change:** Requires schema 4. Older vaults and snapshots are rejected, not migrated. Backups exclude machine enrollments and borrowing grants. Use disposable credentials.
 
