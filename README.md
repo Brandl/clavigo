@@ -4,7 +4,7 @@
 
 You rotated the shipping API key in the online store’s `.env`. Orders go through, but the warehouse can’t print labels. Its copy of the key is still in `inventory/.env.local`.
 
-Clavigo stores the key once in an encrypted vault. Both applications keep reading `SHIPPING_API_KEY` from their environment. When you need to give an agent access to an API, you can [limit which requests it can make and for how long](#when-one-request-isnt-enough).
+Clavigo stores the key once in an encrypted vault. Both applications keep reading `SHIPPING_API_KEY` from their environment. If an agent only needs an API response, you can [limit its requests without handing it the key](#when-one-request-isnt-enough).
 
 ## Replace a `.env` file
 
@@ -16,7 +16,19 @@ clavigo import store .env
 clavigo run -- npm run dev
 ```
 
-You choose the project name. `clavigo import store .env` puts each variable under `store/` in the vault and creates `clavigo.toml` in the current directory:
+**You choose the vault path.** `clavigo import PREFIX FILE` stores each assignment as `PREFIX/VARIABLE_NAME`. The prefix can describe a machine, a service, a project or whatever helps you find the secret later. It has no connection to the name of your checkout.
+
+For example, here’s where the same variable would go with three different prefixes:
+
+| Import command | Vault path |
+| --- | --- |
+| `clavigo import machineA/backup .env` | `machineA/backup/POSTGRES_Password` |
+| `clavigo import store .env` | `store/POSTGRES_Password` |
+| `clavigo import bakery/ci/nightly .env` | `bakery/ci/nightly/POSTGRES_Password` |
+
+Spelling and case are preserved. `clavigo secrets list machineA` lists the secrets under `machineA/`, including `machineA/backup`. You don’t have to create folders first.
+
+For the store, importing a database URL and shipping key creates this `clavigo.toml` in the current directory:
 
 ```toml
 [env]
@@ -24,9 +36,9 @@ DATABASE_URL = "store/DATABASE_URL"
 SHIPPING_API_KEY = "store/SHIPPING_API_KEY"
 ```
 
-Those are vault paths. At launch, enter your master password, check the program and mappings, then type `disclose`. The program and its children get the actual values. No broker or application changes are required for programs that read environment variables.
+Only the paths go in the file. At launch, enter your master password, check the program and mappings, then type `disclose`. The program and its children get the actual values. No broker is required.
 
-Import leaves `.env` untouched. **Test with the file moved out of the project** so you know the app isn’t still reading it. [Supported syntax, profiles and cleanup](docs/VAULT.md#replace-a-dotenv-file).
+Import leaves `.env` untouched and refuses to overwrite a manifest or secret. Move `.env` out of the project and unset any exported copies before testing. If you later move a secret, update its path in `clavigo.toml`. [Supported syntax, profiles and cleanup](docs/VAULT.md#replace-a-dotenv-file).
 
 ## Share a key between projects
 

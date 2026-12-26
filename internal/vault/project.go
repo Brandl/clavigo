@@ -29,7 +29,7 @@ func openProjectVault() (*vault, error) {
 // ImportProject never rotates an existing secret, even one marked deleted.
 func ImportProject(prefix string, values map[string][]byte) error {
 	if !validPath(prefix) {
-		return errors.New("PROJECTNAME must be a vault path without empty, . or .. segments")
+		return errors.New("PREFIX must be a vault path without empty, . or .. segments; for example, machineA/backup")
 	}
 	refs := make(map[string]string)
 	for name := range values {
@@ -65,7 +65,7 @@ func ImportProject(prefix string, values map[string][]byte) error {
 				return err
 			}
 			if exists {
-				return fmt.Errorf("secret %+q already exists; choose a different project name", path)
+				return fmt.Errorf("secret %+q already exists; choose a different prefix", path)
 			}
 			if err := v.putVersion(tx, path, fields{"value": values[name]}, nil, 0); err != nil {
 				return err

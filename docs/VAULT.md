@@ -24,7 +24,11 @@ clavigo secrets list store
 clavigo run -- npm run dev
 ```
 
-`clavigo import PROJECTNAME FILE` creates one secret per assignment, including nonsecret settings. The project name is required and sets the vault prefix regardless of the directory name. Spelling and case are preserved: `POSTGRES_Password` becomes `store/POSTGRES_Password` with a single field named `value`. For a nested prefix, use `clavigo import bakery/store .env.local`. Import never sources the file, deletes it or creates broker access.
+`clavigo import PREFIX FILE` creates one secret per assignment, including nonsecret settings. Each secret has a single field named `value`. Import never sources the file, deletes it or creates broker access.
+
+Choose a [vault path](#organize-secrets) for the prefix. For instance, `clavigo import machineA/backup .env` maps `POSTGRES_Password` to `machineA/backup/POSTGRES_Password` in any checkout. `machineA` is just a name: it does not register a machine or restrict access to one.
+
+`clavigo secrets list machineA/backup` includes the exact path if it holds a secret, plus all descendants. It excludes `machineA/backup2` and `machinea/backup`. Different imports can share a prefix if their full paths are distinct and each directory has its own new manifest.
 
 The new `clavigo.toml` contains paths, not values. Review its metadata before committing it. An existing manifest or secret path (even a deleted one) stops import. All secret writes commit together. The manifest and database are separate files: if interrupted after publication, check `clavigo secrets list` before using the manifest.
 

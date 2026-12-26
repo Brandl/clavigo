@@ -30,12 +30,15 @@ func projectFile(path string) ([]byte, error) {
 	return credential.Read(f)
 }
 
-const importUsage = "clavigo import PROJECTNAME FILE"
+const importUsage = "clavigo import PREFIX FILE"
 const importHelp = `usage: ` + importUsage + `
 
-Example: clavigo import store .env
-Stores POSTGRES_Password as store/POSTGRES_Password and writes references
-in a new clavigo.toml in the current directory. The source file stays unchanged.`
+PREFIX is a vault path. Each assignment becomes PREFIX/VARIABLE_NAME.
+Example: clavigo import machineA/backup .env
+         POSTGRES_Password becomes machineA/backup/POSTGRES_Password.
+
+Creates clavigo.toml in the current directory. Leaves the source file unchanged.
+Refuses to overwrite a manifest or an existing secret.`
 
 // Dotenv dialects disagree about expansion and escapes. Accept only literals;
 // never interpret a file as shell code or echo an invalid line into diagnostics.
@@ -136,7 +139,7 @@ func projectRefs(profile string) (string, map[string]string, error) {
 		if os.IsNotExist(err) {
 			parent := filepath.Dir(dir)
 			if parent == dir {
-				return "", nil, errors.New("no clavigo.toml found; run clavigo import PROJECTNAME .env in the project directory")
+				return "", nil, errors.New("no clavigo.toml found; run clavigo import PREFIX .env in the project directory")
 			}
 			dir = parent
 			continue
