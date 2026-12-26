@@ -76,7 +76,7 @@ Review one milestone at a time. After a change lands, check and strike the compl
 
 ### Separate execution from transport
 
-- [ ] Separate authenticated review and decision handling from HTTP parsing and rendering.
+- [x] ~~Separate authenticated review and decision handling from HTTP parsing and rendering.~~ (cd5ac9e)
 - [ ] Extract operation authorization and dispatch without duplicating grant selection, spending or audit.
 - [ ] Support local on-demand startup with explicit unlock and lock. Never persist an unlocked key for convenience.
 - [ ] Show broker, identity, session and isolation boundaries in `clavigo status` and `--json`. Test unavailable brokers, expired sessions and conflicting configuration.
