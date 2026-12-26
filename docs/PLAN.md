@@ -100,8 +100,8 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 
 - [x] ~~Require an explicit import prefix, preserve variable case, accept whitespace-separated inline comments and report the failing line without its value.~~ (0483f67)
   - [x] ~~Document `clavigo import PREFIX FILE` with nested paths and verify that listing a prefix respects case and whole path segments.~~ (a3a085e)
-- [ ] Make `secrets list`, `inspect` and `history` readable by default, with explicit JSON output for automation.
-- [ ] Distinguish vault access from broker availability in status and validate commands before suggesting an unlock.
+- [x] ~~Make `secrets list`, `inspect` and `history` readable by default, with explicit JSON output for automation.~~ (7f2b24f)
+- [x] ~~Distinguish vault access from broker availability in status, provide offline command help and reject unknown commands before suggesting an unlock.~~ (7f2b24f)
 - [ ] Preview a second file’s mappings for a named profile without replacing existing assignments, comments or unrelated settings.
 - [ ] Address inherited shell variables that could point a test process at production. Never display their values.
 - [ ] Assess repeated password prompts for metadata inspection without caching unrestricted authority or skipping disclosure review.
