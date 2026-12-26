@@ -96,6 +96,15 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 - [x] ~~Start the README with the existing application, then show when a broker can replace plaintext delivery.~~ (02c1463)
 - [ ] Observe a developer replace a disposable project’s `.env` without assistance. Check how they verify the app no longer reads the file and what they expect a profile to inherit.
 
+### Improve everyday project use
+
+- [x] ~~Require `clavigo import PROJECTNAME FILE`, preserve variable case, accept whitespace-separated inline comments and report the failing line without its value.~~ (0483f67)
+- [ ] Make `secrets list`, `inspect` and `history` readable by default, with explicit JSON output for automation.
+- [ ] Distinguish vault access from broker availability in status and validate commands before suggesting an unlock.
+- [ ] Preview a second file’s mappings for a named profile without replacing existing assignments, comments or unrelated settings.
+- [ ] Address inherited shell variables that could point a test process at production. Never display their values.
+- [ ] Assess repeated password prompts for metadata inspection without caching unrestricted authority or skipping disclosure review.
+
 ## 3d. Find and consolidate credentials across existing projects
 
 - [ ] Inventory `.env` files under directories the developer explicitly selects. Start read-only and offline.
