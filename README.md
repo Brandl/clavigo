@@ -1,22 +1,39 @@
 # Clavigo
 
-Clavigo lets you approve how an application or agent uses a credential. If it only needs the result of a request, **broker the request**. If it must authenticate for itself, **lend it the credential**.
+**Let an agent use your API key without giving it the key.**
+
+Your coding agent is debugging a `model_not_found` error. It wants to check which models your project can use. You’re happy for it to read the list. Your project key also lets it spend money.
+
+You could run the request yourself and paste the result into the conversation. Or you could export the key into the agent’s shell and hope it only makes the one call.
+
+Clavigo is a self-hosted secrets manager and access broker. You register the request once. The agent asks to run it by name, and you decide whether it can run now.
+
+![A project key allows both model listing and paid inference. Approval for a registered model listing allows only that GET.](docs/figures/scope-of-access.svg)
+
+[Try it locally](#try-it-without-an-account) · [Use a real API](#approve-a-model-listing) · [Review the security model](#what-you-still-have-to-trust)
+
+## What the agent asks for
+
+```console
+$ clavigo request openai-models --reason 'Check which models the project can use'
+Waiting for approval: http://127.0.0.1:8787/approve/…
+```
+
+Open the link on the broker host and sign in. The agent wrote the reason. **Clavigo supplies the destination and credential from the registered resource.** Compare them before you approve.
+
+![Clavigo’s review screen shows client agentic, resource openai-models, version 1 of providers/openai/dev, the exact GET destination, a deadline and the unverified reason.](docs/figures/approval.png)
+
+Choose **Deny** and no request reaches the provider. Choose **Approve once** and Clavigo adds the bearer token, makes the GET and writes the model list to the agent’s stdout. The agent cannot substitute a different URL, follow a redirect through the broker or reuse the approval.
 
 ## Brokering and borrowing
 
+Moving a key from `.env` into an encrypted vault protects it on disk. What happens after a process reads it? A program that receives a static key can keep a copy, even if you immediately revoke its vault access.
+
+**Broker the request** when the caller only needs the result. **Lend the credential** when the caller must authenticate for itself.
+
 ![Clavigo sends the key on a brokered GET. After disclosure, the application holds the key and can call the provider directly.](docs/figures/credential-paths.svg)
 
-Suppose an agent needs to check which OpenAI models your project can use. Your key also permits paid inference. Giving the agent the key grants more access than the task requires.
-
-**Brokering:** You register `openai-models` as `GET https://api.openai.com/v1/models`. The agent asks by name:
-
-```bash
-clavigo request openai-models --reason 'Check model availability'
-```
-
-You review the authenticated client, destination and deadline in a browser. The reason is the client’s own explanation. If you approve, Clavigo adds the bearer token and returns the model list. The client cannot change the URL, follow a redirect through the broker or ask it to return the key. Only register endpoints you trust: a successful response could itself contain credentials.
-
-**Borrowing:** A reporting script uses a vendor SDK that reads `NEWSDATA_API_KEY` and makes several requests. Instead of rewriting the script or putting the key in `.env`, register a separate disclosure resource and run:
+For example, a reporting script uses a vendor SDK that reads `NEWSDATA_API_KEY` and makes several requests. Instead of rewriting the script or putting the key in `.env`, register a separate disclosure resource and run:
 
 ```bash
 clavigo run --secret newsdata:NEWSDATA_API_KEY -- python report.py
@@ -26,11 +43,17 @@ After you choose **Disclose credential**, Clavigo replaces itself with Python. T
 
 **One approval means one handoff, not one use of the key.** The recipient can copy the plaintext and use it after the approval expires. Approve disclosure only if you trust that client with everything the credential permits. To invalidate a copy, revoke or rotate the key at the provider.
 
-| Task | Choose | What you authorize |
+## What can I use it for?
+
+| Task | What you authorize | Status |
 | --- | --- | --- |
-| Let a coding agent fetch the latest build report | Broker | One GET to the registered report URL |
-| Run an existing SDK that authenticates its own requests | Borrow into an environment variable | Release the key to the client launching the process |
-| Start a container that expects a credential file | Borrow into tmpfs | Release the bytes to the client writing the file |
+| Let an agent fetch a build report | One HTTPS GET to a fixed URL with a bearer token | Available |
+| Run a vendor SDK without a persistent `.env` file | Plaintext delivery to a client launching a process | Available |
+| Start a container without baking a key into the image | Plaintext delivery to a client writing a Linux tmpfs file | Available |
+| Let an agent run one paid inference | One POST with a reviewed body and streamed response | Planned |
+| Investigate an incident over SSH | A time-limited shell without handing over the private key | Planned |
+
+Each broker process serves **one named resource**. Clients connect over a Unix socket. The operator reviews requests on a loopback address. See the [roadmap](PLAN.md) for remote clients, unattended workloads and canary credentials.
 
 ## Organizing secrets
 
@@ -56,13 +79,43 @@ A single key uses the field `value`. Use `put PATH --json` for related values th
 
 See [Managing the vault](VAULT.md) for rotation, rollback, deletion and recovery.
 
-## What runs today
+## Try it yourself
 
-Each broker process serves **one named resource** from a shared SQLite vault, an environment variable or a file. Clients use a Unix socket. The operator opens a loopback URL on the broker host. The vault is managed through the local CLI, not the browser. Use disposable credentials while evaluating this prototype.
+Use disposable credentials while evaluating this prototype. The examples run the operator and client under the same account for convenience. That setup does not isolate a vault from an untrusted agent.
 
 ### Try it without an account
 
-With Go 1.26 on Linux, run `go mod download`, then `CGO_ENABLED=0 GOPROXY=off go test -v ./...`. The tests run the CLI, broker, HTTPS upstream and OIDC provider locally.
+From the repository root on Linux with Go 1.26, Bash and OpenSSL, run the [relay integration test](integration/integration_test.go). It starts a real client, broker and local HTTPS service. It automates the operator’s decisions and checks that denied and expired requests never reach the service.
+
+```bash
+go mod download
+CGO_ENABLED=0 GOPROXY=off go test -v -count=1 -run '^TestRelay$' ./integration
+```
+
+To make the decision yourself, try a **disclosure** with a disposable value. In a fresh shell, choose a local operator password of at least 12 characters when prompted:
+
+```bash
+CGO_ENABLED=0 go build -o clavigo .
+work=$(mktemp -d)
+export CLAVIGO_SOCKET="$work/broker.sock"
+export CLAVIGO_CLIENT_TOKEN="$(openssl rand -hex 32)"
+printf %s 'local-example' > "$work/input"
+./clavigo init "$work/operator.json"
+CLAVIGO_OPERATOR_FILE="$work/operator.json" \
+CLAVIGO_CLIENTS="{\"demo\":\"$CLAVIGO_CLIENT_TOKEN\"}" \
+./clavigo server example --disclose-file "$work/input" &
+broker=$!
+```
+
+After `Listening`, run this twice. Open each printed link on the broker host and sign in.
+
+```bash
+./clavigo run --secret example:APP_KEY -- sh -c 'test "$APP_KEY" = local-example && echo "Application received the value"'
+```
+
+First choose **Deny**. The application never starts. Next choose **Disclose credential**. The child shell confirms it received the expected value. Your calling shell never exported `APP_KEY`.
+
+Stop the broker with `kill "$broker"; wait "$broker"` and remove the temporary directory. For a container version, see [workload delivery](WORKLOADS.md).
 
 ### Approve a model listing
 
@@ -109,4 +162,19 @@ The default review address is `127.0.0.1:8787` (`CLAVIGO_LISTEN`). Requests expi
 
 For an opt-in live test, set `CLAVIGO_TEST_OPENAI_KEY` and run `go test -count=1 -run '^TestOpenAI$' ./integration -live-openai`. The test approves its own model listing. It does not run inference.
 
-[Code map and design](ARCHITECTURE.md) · [Trust boundaries](SECURITY.md) · [Roadmap](PLAN.md)
+## What you still have to trust
+
+- **The broker host.** If the agent can read the unlock key and database, inspect broker memory or replace the binary, it can bypass the approval screen. Keep the broker under separate administrative control.
+- **The registered destination.** A malicious endpoint can echo the bearer token in a successful response. Only bind credentials to services you trust to receive them.
+- **The client identity.** A token identifies its holder, not the program described in the reason. Anyone with the same token and socket access can ask as that client.
+- **The recipient of a disclosure.** A process can copy a key before exiting. Expiry stops a late handoff, not later use of a copy.
+
+See [Trust boundaries](SECURITY.md) before deciding where to run Clavigo.
+
+## How it fits together
+
+Clavigo builds as one Go binary with an embedded approval page. SQLite keeps credential versions and grant consumption on the broker host, so a local installation needs neither a database server nor an external identity provider. The CLI manages the vault; the browser reviews individual requests.
+
+To audit a request, start with [client authentication and dispatch](internal/broker/approval.go), follow [the transaction that spends the grant](internal/vault/binding.go), then inspect [the HTTPS request sent upstream](internal/relay/https.go). The [architecture guide](ARCHITECTURE.md) explains what happens if the broker crashes between those steps.
+
+Run the offline suite after downloading dependencies with `CGO_ENABLED=0 GOPROXY=off go test -count=1 ./...`.

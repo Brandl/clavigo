@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 342" role="img" aria-labelledby="title desc">
+<title id="title">The agent needs a model list. What else can it do?</title>
+<desc id="desc">A project key allows the agent to list models and run paid inference. A single Clavigo approval permits only the registered model listing. The key stays with the broker.</desc>
+<style>text{font-family:Inter,Arial,sans-serif;fill:#192931}path,circle,rect{stroke-linecap:round;stroke-linejoin:round}</style>
+<defs>
+<marker id="a216958" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#216958" stroke-width="1.4" fill="none"/></marker>
+<marker id="a30579a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#30579a" stroke-width="1.4" fill="none"/></marker>
+<marker id="aad491b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#ad491b" stroke-width="1.4" fill="none"/></marker>
+<marker id="a52636d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#52636d" stroke-width="1.4" fill="none"/></marker>
+</defs>
+<rect x="0" y="0" width="960" height="342" rx="0" fill="white" stroke="none" stroke-width="1.5"/>
+<text x="28" y="39" text-anchor="start" style="font-size:24px;fill:#192931;font-weight:600">The agent needs a model list. What else can it do?</text>
+<text x="28" y="82" text-anchor="start" style="font-size:18px;fill:#ad491b;font-weight:600">Give the agent a project key</text>
+<path d="M28 94h424" stroke="#ad491b" stroke-width="1" fill="none"/>
+<text x="508" y="82" text-anchor="start" style="font-size:18px;fill:#216958;font-weight:600">Approve one request</text>
+<path d="M508 94h424" stroke="#216958" stroke-width="1" fill="none"/>
+<path d="M480 65V311" stroke="#cbd7d9" stroke-width="1.6" fill="none"/>
+<g transform="translate(67 190)">
+<rect x="-18" y="-14" width="36" height="28" rx="4" fill="white" stroke="#192931" stroke-width="1.5"/>
+<path d="M-18 -7H18M-10 -1L-5 4 -10 9M0 9H8" stroke="#192931" stroke-width="2" fill="none"/>
+</g>
+<text x="67" y="229" text-anchor="middle" style="font-size:17px;fill:#192931;font-weight:600">Agent</text>
+<rect x="288" y="116" width="164" height="50" rx="8" fill="#edf6f1" stroke="none" stroke-width="1.5"/>
+<text x="370" y="147" text-anchor="middle" style="font-size:17px;fill:#216958;font-weight:600">List models</text>
+<rect x="288" y="220" width="164" height="50" rx="8" fill="#fff3e9" stroke="none" stroke-width="1.5"/>
+<text x="370" y="251" text-anchor="middle" style="font-size:17px;fill:#ad491b;font-weight:600">Run inference</text>
+<g transform="translate(547 190)">
+<rect x="-18" y="-14" width="36" height="28" rx="4" fill="white" stroke="#192931" stroke-width="1.5"/>
+<path d="M-18 -7H18M-10 -1L-5 4 -10 9M0 9H8" stroke="#192931" stroke-width="2" fill="none"/>
+</g>
+<text x="547" y="229" text-anchor="middle" style="font-size:17px;fill:#192931;font-weight:600">Agent</text>
+<rect x="768" y="116" width="164" height="50" rx="8" fill="#edf6f1" stroke="none" stroke-width="1.5"/>
+<text x="850" y="147" text-anchor="middle" style="font-size:17px;fill:#216958;font-weight:600">List models</text>
+<rect x="768" y="220" width="164" height="50" rx="8" fill="#f4f6f7" stroke="none" stroke-width="1.5"/>
+<text x="850" y="251" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:600">Run inference</text>
+<path d="M94 190H140C180 190 166 141 208 141H280" stroke="#ad491b" stroke-width="1.6" fill="none" marker-end="url(#aad491b)"/>
+<path d="M140 190C180 190 166 245 208 245H280" stroke="#ad491b" stroke-width="1.6" fill="none" marker-end="url(#aad491b)"/>
+<g transform="translate(118 166)">
+<circle cx="-9" cy="0" r="7" stroke="#ad491b" stroke-width="1.6" fill="white"/>
+<path d="M-2 0H17V6M10 0V5" stroke="#ad491b" stroke-width="2" fill="none"/>
+</g>
+<text x="230" y="197" text-anchor="middle" style="font-size:16px;fill:#ad491b;font-weight:400">Can repeat</text>
+<path d="M574 190H631" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
+<rect x="640" y="147" width="111" height="86" rx="8" fill="#eef3fc" stroke="#30579a" stroke-width="1.5"/>
+<g transform="translate(695 172)">
+<circle cx="0" cy="0" r="15" stroke="#30579a" stroke-width="1.6" fill="white"/>
+<path d="M-8 0L-2 6 9 -6" stroke="#30579a" stroke-width="2" fill="none"/>
+</g>
+<text x="695" y="213" text-anchor="middle" style="font-size:18px;fill:#30579a;font-weight:600">Clavigo</text>
+<path d="M695 145V139Q695 128 706 128H760" stroke="#216958" stroke-width="1.6" fill="none" marker-end="url(#a216958)"/>
+<g transform="translate(710 111)">
+<circle cx="-9" cy="0" r="7" stroke="#216958" stroke-width="1.6" fill="white"/>
+<path d="M-2 0H17V6M10 0V5" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<path d="M695 235V254H715" stroke="#52636d" stroke-width="1.6" fill="none" stroke-dasharray="5 5"/>
+<g transform="translate(735 254)">
+<circle cx="0" cy="0" r="15" stroke="#ad491b" stroke-width="1.6" fill="white"/>
+<path d="M-6 -6L6 6M-6 6L6 -6" stroke="#ad491b" stroke-width="2" fill="none"/>
+</g>
+<text x="240" y="307" text-anchor="middle" style="font-size:18px;fill:#ad491b;font-weight:600">The key permits both operations.</text>
+<text x="720" y="307" text-anchor="middle" style="font-size:18px;fill:#216958;font-weight:600">Only the registered GET can run.</text>
+</svg>
