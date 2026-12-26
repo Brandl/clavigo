@@ -99,6 +99,8 @@ See [Sessions and inherited access](SESSIONS.md) for executable examples and the
 
 ## Follow one API call
 
+The [HTTP adapter](../internal/broker/call.go) checks the raw target, bounds the input and translates the result to headers, status and a response stream. It passes the authenticated context and a structured operation to [the broker](../internal/broker/api.go), never a caller-selected upstream URL. The broker validates method, path and payload even for [in-process calls](../internal/broker/api_test.go). It reports a committed use separately from an upstream response: a network failure can leave the first true and the second absent.
+
 The bakery and inventory projects each have a separate credential for `ci.example.com`. Both bindings are served by the same broker. `clavigo curl` sends `GET /broker/ci.example.com/runs/42/jobs` over the private socket. A script using the optional loopback listener sends the same method and route:
 
 ```http

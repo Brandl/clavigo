@@ -1,14 +1,12 @@
 package broker
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 
 	"github.com/Brandl/clavigo/internal/credential"
 	"github.com/Brandl/clavigo/internal/relay"
@@ -71,62 +69,70 @@ func (b *broker) allowed(bindings []*vault.Binding, actor scope.Context) []*vaul
 	return result
 }
 
-func (b *broker) call(w http.ResponseWriter, r *http.Request, actor scope.Context) {
-	// Inspect the raw target before ServeMux or a URL rewrite can clean it.
-	if r.RequestURI != r.URL.Path {
-		w.WriteHeader(http.StatusBadRequest)
-		return
+var (
+	errUnknownRoute = errors.New("unknown API route")
+	errInvalidCall  = errors.New("invalid API operation")
+	errDenied       = errors.New("operation not authorized")
+)
+
+type operation struct {
+	target, method, path string
+	body                 []byte
+}
+
+func (op operation) valid() bool {
+	if !scope.ValidCall(op.method, op.path) || len(op.body) > scope.MaxBody {
+		return false
 	}
-	target := strings.TrimPrefix(r.URL.Path, "/broker/")
-	name, tail, ok := strings.Cut(target, "/")
-	candidates := b.routes.hosts[name]
-	if binding := b.routes.names[name]; binding != nil {
+	if op.method == "GET" || op.method == "DELETE" {
+		return len(op.body) == 0
+	}
+	return json.Valid(op.body)
+}
+
+type outcome struct {
+	response    relay.Response
+	committed   bool
+	requestable string
+}
+
+// execute accepts a broker-authenticated context, never caller-supplied identity
+// claims. A committed use survives dispatch failure. Close any returned body.
+func (b *broker) execute(ctx context.Context, actor scope.Context, op operation) (outcome, error) {
+	if !b.api() {
+		return outcome{}, errUnknownRoute
+	}
+	candidates := b.routes.hosts[op.target]
+	if binding := b.routes.names[op.target]; binding != nil {
 		candidates = []*vault.Binding{binding}
 	} else if len(candidates) == 0 {
-		w.WriteHeader(http.StatusNotFound)
-		return
+		return outcome{}, errUnknownRoute
 	}
-	path := "/" + tail
-	if !ok || !scope.ValidCall(r.Method, path) || r.Header.Get("Content-Encoding") != "" {
-		w.WriteHeader(http.StatusBadRequest)
-		return
+	if !op.valid() {
+		return outcome{}, errInvalidCall
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, scope.MaxBody))
-	if err != nil {
-		w.WriteHeader(http.StatusRequestEntityTooLarge)
-		return
-	}
-	switch r.Method {
-	case "GET", "DELETE":
-		if len(body) != 0 {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-	default:
-		if !json.Valid(body) {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
+	token := b.identities[actor.Client]
+	if token == "" {
+		return outcome{}, errDenied
 	}
 	candidates = b.allowed(candidates, actor)
-	binding, value, err := vault.Use(candidates, actor, b.identities[actor.Client], r.Method, path)
-	switch err {
-	case sql.ErrNoRows:
-		if len(candidates) == 1 && (candidates[0].FixedRule() == "" || candidates[0].FixedRule() == r.Method+" "+path) {
-			w.Header().Set("Clavigo-Resource", candidates[0].Name())
-		}
-		w.WriteHeader(http.StatusForbidden)
-		return
-	case vault.ErrAmbiguous:
-		http.Error(w, err.Error(), http.StatusConflict)
-		return
-	case nil:
-	default:
-		w.WriteHeader(http.StatusInternalServerError)
-		return
+	if err := ctx.Err(); err != nil {
+		return outcome{}, err
 	}
-	w.Header().Set("Clavigo-Use", "committed")
+	binding, value, err := vault.Use(candidates, actor, token, op.method, op.path)
+	if err == sql.ErrNoRows {
+		var result outcome
+		if len(candidates) == 1 && (candidates[0].FixedRule() == "" || candidates[0].FixedRule() == op.method+" "+op.path) {
+			result.requestable = candidates[0].Name()
+		}
+		return result, errDenied
+	}
+	if err != nil {
+		return outcome{}, err
+	}
+	defer clear(value)
 	endpoint := *b.routes.origins[binding]
-	endpoint.Path = path
-	relay.API(&endpoint, w, r, string(value), body, binding.FixedRule() != "")
+	endpoint.Path = op.path
+	response, err := relay.API(ctx, &endpoint, op.method, string(value), op.body, binding.FixedRule() != "")
+	return outcome{response: response, committed: true}, err
 }

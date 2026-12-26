@@ -390,8 +390,8 @@ func TestLostResponse(t *testing.T) {
 	if out, err := child.CombinedOutput(); err == nil || !bytes.Contains(out, []byte("403")) {
 		t.Fatal("fixed grant inherited by child")
 	}
-	results := make(chan int, 2)
-	go func() { results <- send(d.socket, "GET", route, clientToken, "").StatusCode }()
+	results := make(chan *http.Response, 2)
+	go func() { results <- send(d.socket, "GET", route, clientToken, "") }()
 	// The application listener races the Unix socket for the same fixed use.
 	req, err := http.NewRequestWithContext(t.Context(), "GET", d.proxy+strings.TrimPrefix(endpoint, "https://"), nil)
 	if err != nil {
@@ -403,10 +403,14 @@ func TestLostResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	results <- resp.StatusCode
+	results <- resp
 	codes := map[int]int{}
 	for range 2 {
-		codes[<-results]++
+		result := <-results
+		codes[result.StatusCode]++
+		if (result.Header.Get("Clavigo-Use") == "committed") != (result.StatusCode == 502) || result.Header.Get("Clavigo-Upstream") != "" {
+			t.Fatal("lost response or denial reported the wrong dispatch outcome")
+		}
 	}
 	if calls.Load() != 1 || codes[502] != 1 || codes[403] != 1 {
 		t.Fatalf("calls %d, redemptions %v", calls.Load(), codes)

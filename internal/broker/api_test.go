@@ -1,0 +1,95 @@
+package broker
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Brandl/clavigo/internal/relay"
+	"github.com/Brandl/clavigo/internal/scope"
+	"github.com/Brandl/clavigo/internal/vault"
+)
+
+// Exercise the operation boundary without constructing an inbound HTTP request.
+func TestExecute(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLAVIGO_VAULT", filepath.Join(dir, "vault.db"))
+	t.Setenv("CLAVIGO_KEY_FILE", filepath.Join(dir, "key"))
+	t.Setenv("CLAVIGO_CLIENTS", `{"worker":"test-client","blocked":"test-blocked"}`)
+	t.Setenv("CLAVIGO_CONTEXTS", `{"blocked":{"deny":["builds"]}}`)
+	t.Setenv("CLAVIGO_APPROVAL_TTL", "")
+	// The fixture only speaks plaintext. TLS must fail without a plaintext retry.
+	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("credential sent over plaintext")
+		}
+	}))
+	defer upstream.Close()
+	admin := func(args ...string) {
+		t.Helper()
+		if err := vault.Manage(args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin("vault", "init")
+	func() {
+		input, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer input.Close()
+		if _, err = writer.WriteString("disposable-upstream"); err != nil {
+			t.Fatal(err)
+		}
+		writer.Close()
+		old := os.Stdin
+		os.Stdin = input
+		defer func() { os.Stdin = old }()
+		admin("secrets", "put", "bakery/ci")
+	}()
+	admin("resources", "api", "builds", "bakery/ci", "value", strings.Replace(upstream.URL, "http:", "https:", 1))
+	admin("grants", "add", "builds", "global", "30m", "1", "GET /runs", "POST /runs")
+	b, err := newBroker([]string{"builds"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.binding.Close()
+	worker, ok := b.authenticate("test-client")
+	if !ok {
+		t.Fatal("worker authentication")
+	}
+	blocked, ok := b.authenticate("test-blocked")
+	if !ok {
+		t.Fatal("blocked client authentication")
+	}
+	get := operation{target: "builds", method: "GET", path: "/runs"}
+	check := func(ctx context.Context, c scope.Context, op operation, want error, hint string) {
+		t.Helper()
+		result, err := b.execute(ctx, c, op)
+		if err != want || result.committed != (want == relay.ErrDispatch) || result.response.Status != 0 || result.response.Body != nil || result.requestable != hint {
+			t.Fatalf("unexpected result: err=%v committed=%t hint=%q", err, result.committed, result.requestable)
+		}
+	}
+	ctx := t.Context()
+	check(ctx, scope.Context{}, get, errDenied, "")
+	check(ctx, blocked, get, errDenied, "")
+	check(ctx, worker, operation{target: "other", method: "GET", path: "/runs"}, errUnknownRoute, "")
+	for _, op := range []operation{
+		{"builds", "GET", "/runs", []byte(`{}`)},
+		{"builds", "GET", "/../runs", nil},
+		{"builds", "POST", "/runs", []byte(`{`)},
+		{"builds", "POST", "/runs", bytes.Repeat([]byte("1"), scope.MaxBody+1)},
+	} {
+		check(ctx, worker, op, errInvalidCall, "")
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	check(canceled, worker, get, context.Canceled, "")
+	check(ctx, worker, get, relay.ErrDispatch, "")
+	check(ctx, worker, get, errDenied, "builds")
+}
