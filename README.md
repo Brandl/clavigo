@@ -4,6 +4,8 @@ Clavigo lets you approve how an application or agent uses a credential. If it on
 
 ## Brokering and borrowing
 
+![Clavigo sends the key on a brokered GET. After disclosure, the application holds the key and can call the provider directly.](docs/figures/credential-paths.svg)
+
 Suppose an agent needs to check which OpenAI models your project can use. Your key also permits paid inference. Giving the agent the key grants more access than the task requires.
 
 **Brokering:** You register `openai-models` as `GET https://api.openai.com/v1/models`. The agent asks by name:
@@ -89,7 +91,13 @@ Once the broker reports `Listening`, run:
 ./clavigo request openai-models --reason 'Check which models the project can use'
 ```
 
-Open the printed link, sign in and choose **Approve once** or **Deny**. The link alone authorizes nothing. The CLI writes the model list to stdout and prompts or errors to stderr. A failed upstream call still spends the approval.
+Open the printed link and sign in. Before choosing **Approve once** or **Deny**, check three things:
+
+- **Who asked?** Expect `agentic`, the name assigned to the client token. The reason is supplied by the client. It cannot prove which program is running.
+- **What will leave the broker?** Expect a GET to `https://api.openai.com/v1/models`. If the button says **Disclose credential**, stop. That action would give the client the key itself.
+- **Which credential?** Expect `providers/openai/dev`, field `value`, version 1 for a new vault. If you meant to use another account, deny the request and check the binding.
+
+The link alone authorizes nothing. The CLI writes the model list to stdout and prompts or errors to stderr. A failed upstream call still [spends the approval](ARCHITECTURE.md#what-an-approval-means).
 
 Run `kill "$broker"` to stop. If the broker restarted after approval but before dispatch, the same client can run `./clavigo resume APPROVAL_ID` using the last segment of the link. Spent approvals cannot be replayed. To reset the local password, stop the broker, initialize a new operator file and restart with that file.
 

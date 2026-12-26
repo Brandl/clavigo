@@ -33,6 +33,10 @@ cmp "$work/input" "$work/value"
 
 ## Start a process
 
+![A wrapper leaves the socket and identity mounted. A separate helper can share just the credential file with the application.](docs/figures/workload-mounts.svg)
+
+Decide whether the application should be able to **request another credential**. In the wrapper example below, a compromised application could read the mounted token and submit a new request as `demo`. It would still need approval. If the application should never be able to ask, use a separate helper and [hand off a file](#hand-off-a-file) instead.
+
 `clavigo run --secret newsdata:NEWSDATA_API_KEY -- python report.py` waits for approval, then replaces itself with Python. The application gets the value in its environment, not its arguments. It receives signals directly and owns the exit status. Its children can inherit the value.
 
 Use this as a Docker or Podman entrypoint. Mount the broker socket directory and a separate client token file read-only. Point `CLAVIGO_SOCKET` and `CLAVIGO_CLIENT_TOKEN_FILE` at the mounted paths. The wrapper drops `CLAVIGO_*` variables, but the application can still read anything left mounted. Use a separate init container if the application must not inherit that access.

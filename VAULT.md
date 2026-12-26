@@ -20,6 +20,18 @@ clavigo secrets history providers/openai/dev
 
 Each `put` replaces **all fields** and appends a version. A write that breaks an existing binding fails. `clavigo secrets rollback providers/openai/dev 1` copies version 1 into a new version. Neither command changes the key at the provider. Rotate there first, update Clavigo, verify a fresh request and revoke the old key.
 
+### What changes when you rotate?
+
+Suppose `models` and `sdk` both use version 3 of the same secret. A client has approval for `models` and a second client already collected the key through `sdk`.
+
+| Operator action | Unused approval for `models` | Copy already held by the SDK |
+| --- | --- | --- |
+| Move the secret to another path | Still valid: the secret ID is unchanged | Unchanged |
+| Write version 4 | Invalidated, even if only another field changed | Still usable if the provider accepts it |
+| Roll back to version 3 | Still invalid: rollback creates version 5 | Still subject to the provider’s rules |
+
+A rollback cannot reactivate a provider key that has been revoked. Check the upstream account before restoring an older value.
+
 ## Bind one field
 
 ```sh
@@ -35,6 +47,10 @@ Start `clavigo server models --vault` with the [operator and client settings](RE
 `clavigo resources unbind sdk` removes that binding and its outstanding grants. Unbind all dependents before `clavigo secrets delete PATH`. Deletion is reversible with `clavigo secrets restore PATH`; it does not erase historical ciphertext or recreate bindings.
 
 ## Recover without reviving access
+
+![A backup and its separate key restore versions and bindings to a new database. Grants are absent and serving stays disabled until review and activation.](docs/figures/vault-recovery.svg)
+
+Suppose you backed up on Monday and removed an `sdk` disclosure on Tuesday. Restoring Monday’s snapshot on Wednesday brings back the binding. No old grant works, but after activation a client could ask for a new disclosure. Remove `sdk` from the restored vault **before** activating it. `--reviewed` records your decision; Clavigo cannot infer Tuesday’s change from Monday’s backup.
 
 1. Run `clavigo vault backup /private/backup.clavigo` to create a new authenticated, encrypted snapshot. The broker can stay online. This implementation holds the snapshot in memory and caps it at 128 MiB.
 2. On the recovery host, point `CLAVIGO_KEY_FILE` at the separately recovered key and `CLAVIGO_VAULT` at a **new** database path. Run `clavigo vault restore /private/backup.clavigo`.

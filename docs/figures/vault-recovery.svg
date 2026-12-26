@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 395" role="img" aria-labelledby="title desc">
+<title id="title">What comes back when you restore a vault?</title>
+<desc id="desc">A separate key unlocks a backup. Versions and bindings return, but grants do not. An administrator reviews the bindings before activating the restored vault.</desc>
+<style>text{font-family:Inter,Arial,sans-serif;fill:#192931}path,circle,rect{stroke-linecap:round;stroke-linejoin:round}</style>
+<defs>
+<marker id="a216958" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#216958" stroke-width="1.4" fill="none"/></marker>
+<marker id="a30579a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#30579a" stroke-width="1.4" fill="none"/></marker>
+<marker id="aad491b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#ad491b" stroke-width="1.4" fill="none"/></marker>
+<marker id="a52636d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#52636d" stroke-width="1.4" fill="none"/></marker>
+</defs>
+<rect x="0" y="0" width="960" height="395" rx="0" fill="white" stroke="none" stroke-width="1.5"/>
+<text x="28" y="39" text-anchor="start" style="font-size:24px;fill:#192931;font-weight:600">What comes back when you restore a vault?</text>
+<text x="28" y="82" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Recovery inputs</text>
+<path d="M28 94h250" stroke="#192931" stroke-width="1" fill="none"/>
+<text x="302" y="82" text-anchor="start" style="font-size:18px;fill:#30579a;font-weight:600">New database</text>
+<path d="M302 94h369" stroke="#30579a" stroke-width="1" fill="none"/>
+<text x="695" y="82" text-anchor="start" style="font-size:18px;fill:#216958;font-weight:600">Operator review</text>
+<path d="M695 94h237" stroke="#216958" stroke-width="1" fill="none"/>
+<g transform="translate(51 156)">
+<path d="M-15 -10A15 6 0 1 0 15 -10A15 6 0 1 0 -15 -10V10A15 6 0 0 0 15 10V-10M-15 0A15 6 0 0 0 15 0" stroke="#30579a" stroke-width="2" fill="none"/>
+</g>
+<text x="83" y="153" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Encrypted backup</text>
+<text x="83" y="177" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Versions and bindings</text>
+<g transform="translate(51 269)">
+<circle cx="-9" cy="0" r="7" stroke="#30579a" stroke-width="1.6" fill="white"/>
+<path d="M-2 0H17V6M10 0V5" stroke="#30579a" stroke-width="2" fill="none"/>
+</g>
+<text x="83" y="266" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Separate key</text>
+<text x="83" y="290" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Original 32 bytes</text>
+<path d="M267 156H278Q290 156 290 168V257Q290 269 278 269H267" stroke="#30579a" stroke-width="1.6" fill="none"/>
+<path d="M290 212H329" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
+<rect x="338" y="114" width="315" height="201" rx="8" fill="#eef3fc" stroke="none" stroke-width="1.5"/>
+<g transform="translate(370 145)">
+<rect x="-13" y="-3" width="26" height="19" rx="4" fill="white" stroke="#30579a" stroke-width="1.5"/>
+<path d="M-8 -3V-9A8 8 0 0 1 8 -9V-3M0 4V9" stroke="#30579a" stroke-width="2" fill="none"/>
+</g>
+<text x="400" y="151" text-anchor="start" style="font-size:19px;fill:#30579a;font-weight:600">Serving disabled</text>
+<path d="M358 177H633" stroke="#bdcde6" stroke-width="1.6" fill="none"/>
+<g transform="translate(371 204)">
+<circle cx="0" cy="0" r="15" stroke="#216958" stroke-width="1.6" fill="white"/>
+<path d="M-8 0L-2 6 9 -6" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="402" y="210" text-anchor="start" style="font-size:18px;fill:#216958;font-weight:400">Secret history</text>
+<g transform="translate(371 246)">
+<circle cx="0" cy="0" r="15" stroke="#216958" stroke-width="1.6" fill="white"/>
+<path d="M-8 0L-2 6 9 -6" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="402" y="252" text-anchor="start" style="font-size:18px;fill:#216958;font-weight:400">Resource bindings</text>
+<g transform="translate(371 288)">
+<circle cx="0" cy="0" r="15" stroke="#ad491b" stroke-width="1.6" fill="white"/>
+<path d="M-6 -6L6 6M-6 6L6 -6" stroke="#ad491b" stroke-width="2" fill="none"/>
+</g>
+<text x="402" y="294" text-anchor="start" style="font-size:18px;fill:#ad491b;font-weight:400">Previous grants</text>
+<path d="M660 212H797" stroke="#216958" stroke-width="1.6" fill="none" marker-end="url(#a216958)"/>
+<text x="824" y="144" text-anchor="middle" style="font-size:17px;fill:#192931;font-weight:600">Check destinations</text>
+<text x="824" y="167" text-anchor="middle" style="font-size:17px;fill:#192931;font-weight:600">and disclosures</text>
+<g transform="translate(824 212)">
+<circle cx="0" cy="0" r="15" stroke="#216958" stroke-width="1.6" fill="white"/>
+<path d="M-8 0L-2 6 9 -6" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<path d="M824 239V269" stroke="#216958" stroke-width="1.6" fill="none" marker-end="url(#a216958)"/>
+<text x="824" y="299" text-anchor="middle" style="font-size:18px;fill:#216958;font-weight:600">Activate vault</text>
+<rect x="28" y="335" width="904" height="44" rx="8" fill="#edf6f1" stroke="none" stroke-width="1.5"/>
+<text x="480" y="363" text-anchor="middle" style="font-size:18px;fill:#216958;font-weight:600">Activation allows new requests. Each one still needs a fresh approval.</text>
+</svg>

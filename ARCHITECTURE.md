@@ -15,6 +15,17 @@ One broker process pins a resource revision. A vault binding selects a stable se
 
 Machine tokens authenticate clients over a Unix socket. Local password and OIDC sign-in both produce a one-request review form on a separate loopback listener. Only the authenticated form can record a decision; only the requesting machine can collect the result.
 
+![A pending request lives in memory. An approved grant survives a restart. SQLite commits the spend before Clavigo contacts the provider or releases plaintext.](docs/figures/grant-lifecycle.svg)
+
+### If the connection drops
+
+Consider two failures that look identical to a client waiting for a model list:
+
+- **The broker stops after approval, before committing the spend.** The original client can use `clavigo resume APPROVAL_ID` against the same vault-backed relay, provided the grant has not expired and the binding, credential version and client token still match.
+- **The broker commits, then stops before the response arrives.** The client cannot redeem again. The provider might have processed the call, or the broker might have stopped before sending a single byte. A `spend` audit event cannot distinguish those outcomes.
+
+This ordering limits a grant to **at most one dispatch**. It does not guarantee delivery. `resume` redeems an unused relay grant; it does not fetch a cached response or resume a disclosure.
+
 ## Shared decisions
 
 A resource names a destination, an upstream identity and the operations a connector can enforce. The operator configures it. The client asks for access by name.
