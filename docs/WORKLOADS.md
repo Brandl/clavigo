@@ -8,9 +8,10 @@ Suppose a bakery’s shipping SDK needs a key to print labels and cannot use a c
 
 ## Try a disposable disclosure
 
-Build `clavigo` as in the [quickstart](README.md#try-it-locally). In a fresh shell, set up a disposable vault on Linux tmpfs with an explicit unattended key. The application needs only the `client` directory, never the vault or key.
+Build `clavigo` as in the [quickstart](README.md#try-it-locally). In a fresh shell, set up a disposable vault on Linux tmpfs with an explicit unattended key. The wrapper needs only the `client` directory, never the vault or key. Use Bash, OpenSSL and a private test account. The demo keeps the disposable key and database together on tmpfs; protect them separately in a managed installation.
 
 ```bash
+umask 077
 work=$(mktemp -d /dev/shm/clavigo.XXXXXXXX)
 mkdir -m 700 "$work/client"
 export CLAVIGO_SOCKET="$work/client/broker.sock"
@@ -23,13 +24,14 @@ export CLAVIGO_VAULT="$work/vault.db" CLAVIGO_KEY_FILE="$work/vault.key"
 printf %s 'disposable example' | ./clavigo secrets put bakery/demo
 ./clavigo resources bind example bakery/demo value --disclose
 CLAVIGO_OPERATOR_FILE="$work/operator.json" \
-CLAVIGO_CLIENTS="{\"demo\":\"$(cat "$CLAVIGO_CLIENT_TOKEN_FILE")\"}" \
+CLAVIGO_CLIENTS="{\"demo\":\"$(<"$CLAVIGO_CLIENT_TOKEN_FILE")\"}" \
 ./clavigo server example &
 broker=$!
 unset CLAVIGO_VAULT CLAVIGO_KEY_FILE
+printf 'Operator terminal: CLAVIGO_OPERATOR_FILE=%q ./clavigo review\n' "$work/operator.json"
 ```
 
-After `Listening`, try each delivery. Run `clavigo review` in the operator terminal on the broker host. Verify the recipient and type `disclose`. Neither command prints the secret.
+After `Listening`, run the commands below one at a time. Each delivery waits for a new decision. In a separate trusted terminal at the repository root, run the printed operator command **for each request**. It selects this demo’s operator file rather than the standalone one. Verify client `demo`, resource `example` and field `value` before typing `disclose`. The checks below do not print the credential.
 
 ```bash
 ./clavigo run --secret example:APP_KEY -- sh -c 'test -n "$APP_KEY"'
@@ -47,7 +49,7 @@ Decide whether the application should be able to **request another credential**.
 
 Use this as a Docker or Podman entrypoint. Mount the broker socket directory and a separate client token file read-only. Point `CLAVIGO_SOCKET` and `CLAVIGO_CLIENT_TOKEN_FILE` at the mounted paths. The wrapper drops `CLAVIGO_*` variables, but the application can still read anything left mounted. Use a separate init container if the application must not inherit that access.
 
-For rootless Podman, explicitly map the workload to the socket owner. The image's default user may be different. Only mount the `client` subdirectory, never its parent.
+For rootless Podman, keep the example broker running and repeat the operator review when the container waits. Explicitly map the workload to the socket owner. The image's default user may be different. Only mount the `client` subdirectory, never its parent.
 
 ```bash
 podman run --rm --network=none --read-only --cap-drop=ALL \
@@ -63,10 +65,10 @@ Stop the example with `kill "$broker"; wait "$broker"` and remove the temporary 
 
 `clavigo materialize shipping /run/app-secrets/shipping` publishes one complete, owner-only file on Linux tmpfs. Use a private directory on a kernel supporting `O_TMPFILE` and `linkat(AT_EMPTY_PATH)` for the caller. The target must not exist. The consumer owns cleanup. Tmpfs can swap; it is not a guarantee against disk writes.
 
-For a Kubernetes init container, share a memory-backed `emptyDir` with the application, mount it read-only in the application and use the same non-root UID in both containers. Give only the init container the workload identity. A container restart can reuse the volume; a new Pod needs a new handoff. This pattern needs a reachable broker. Do not mount a host socket into arbitrary Pods.
+**Planned Kubernetes pattern, not a supported deployment today.** An init container could share a memory-backed `emptyDir` with the application, mount it read-only in the application and use the same non-root UID in both containers. Give only the init container the workload identity. A container restart can reuse the volume; a new Pod needs a new handoff. This pattern needs a reachable broker. Do not mount a host socket into arbitrary Pods.
 
 ## Deployment boundary
 
 Disclosure uses a local Unix socket, one client token per workload and manual approval. Neither `clavigo curl` nor the application listener can collect disclosures. `run --secret` and `materialize` each deliver one credential per invocation. Keep the vault, unlock key and operator login outside the workload. A client can lie about its executable or output path, so approve disclosure to the **identity**, not the claimed process.
 
-For unattended jobs, authorize a workload identity once and issue short-lived grants at startup. Add a sidecar only for renewal or relay. Kubernetes should supply an audience-bound ServiceAccount token, not another stored API key. Remote transport, standing policies and Kubernetes authentication are separate milestones.
+Unattended disclosure is not implemented. The design for unattended jobs is to authorize a workload identity and issue short-lived grants at startup. Add a sidecar only for renewal or relay. Kubernetes should supply an audience-bound ServiceAccount token, not another stored API key. Remote transport, standing policies and Kubernetes authentication are separate milestones.

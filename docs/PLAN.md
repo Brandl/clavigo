@@ -2,16 +2,16 @@
 
 [Documentation](README.md) · [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md)
 
-Review one milestone at a time. After a change lands, check and strike the completed item in the next commit. Put the short commit hash in parentheses after the item.
+Review one milestone at a time. Checked entries describe work at the referenced commit, not necessarily today’s interface. Use the [current walkthrough](README.md#try-it-locally) for commands. Record each completed item in the next commit with the resolving short hash.
 
 ## 0. Define what the operator approves
 
-- [x] ~~Separate a grant from the session it authorizes.~~ (b92678f)
+- [x] ~~Distinguish permission to perform an operation from the session in which it runs.~~ (b92678f)
 - [x] ~~Document who can read credentials and what revocation cannot undo.~~ (b92678f)
 
 ## 1. List OpenAI models without giving the CLI an API key
 
-- [x] ~~Build `clavigo server` and `clavigo request` from one Go module with `CGO_ENABLED=0`.~~ (a25f1ee)
+- [x] ~~Build the initial broker and request client from one Go module with `CGO_ENABLED=0`.~~ (a25f1ee)
 - [x] ~~Register `openai-models` as a fixed `GET https://api.openai.com/v1/models` with a broker-held bearer token.~~ (a25f1ee)
   - [x] ~~Authenticate the client separately. Construct a fresh upstream request. Reject redirects.~~ (a25f1ee)
   - [x] ~~Send the response body to stdout and diagnostics to stderr. Return a failing exit status on upstream errors.~~ (a25f1ee)
@@ -39,9 +39,8 @@ Review one milestone at a time. After a change lands, check and strike the compl
 - [x] ~~Store encrypted credential versions and authorization state in SQLite. Keep unlock material outside the database.~~ (9f89415)
   - [x] ~~Rotate a credential and verify the next approved request uses the new value.~~ (9f89415)
   - [x] ~~Restart between approval and redemption. Confirm single-use accounting survives a second restart.~~ (9f89415)
-- [ ] Restore an older backup on a clean host. Require policy review and fresh grants before serving requests.
+- [ ] Restore an older encrypted backup on a separately provisioned clean host. Verify the review gate, remove a stale binding and demonstrate that no old session or grant works after activation.
 - [x] ~~Check database files, backups, logs and audit exports for a known disposable secret before using production credentials.~~ (9f89415)
-
 - [x] ~~Protect standalone vault keys with Argon2id and authenticated encryption. Check incorrect passwords, tampering and restoration without changing the unattended key mode.~~ (1f3734c)
 
 ## 3a. Resolve access from the caller’s context
@@ -64,7 +63,7 @@ Review one milestone at a time. After a change lands, check and strike the compl
 ### Make local use straightforward for developers and agents
 
 - [x] ~~Point every Clavigo CLI error to an embedded agent guide. Keep diagnostics off stdout and preserve child exit status.~~ (1f3734c)
-- [ ] Get from a fresh install to an approved local API call in under two minutes. Provide standalone defaults without weakening the boundary between administrator and client.
+- [ ] Observe a first-time developer reach an approved local HTTPS response in under two minutes from a fresh install. Include password entry, operator review and the actual call. Automated terminal input is not a human timing result.
 - [x] ~~Explain missing permissions and suggest a minimal access request when safe. Let clients resolve permitted resource names without vault access. Never prompt automatically on application retries.~~ (1f3734c)
 - [x] ~~Show the scope actually granted, including removed rules, shared uses and expiry. Offer readable terminal output and stable JSON for automation.~~ (1f3734c)
 - [x] ~~Distinguish broker rejection from upstream failure. Report consumption when known and warn against unsafe retries when dispatch is uncertain.~~ (1f3734c)
@@ -72,7 +71,7 @@ Review one milestone at a time. After a change lands, check and strike the compl
 - [x] ~~Use one HTTP approval, grant and dispatch path for fixed GETs and scoped APIs. Enforce the fixed rule, single use, recipient, expiry and credential version independently of the client.~~ (1f3734c)
 - [x] ~~Document the confidentiality and cryptography review, regression checks and outstanding release gates.~~ (1f3734c)
   - [ ] Obtain independent security review and assess dependencies before trusting production secrets.
-- [ ] Exercise the whole flow with a human and an unattended agent in fresh containers, including narrowing, denial and budget exhaustion.
+- [ ] Exercise the whole flow with a human operator and an unattended requester in separate fresh containers. Include narrowing, denial, budget exhaustion and recovery after a lock. Never give the requester the operator file or vault directory.
 
 ### Separate execution from transport
 
@@ -89,13 +88,13 @@ Review one milestone at a time. After a change lands, check and strike the compl
 
 ## 3c. Run a local agent
 
-- [ ] Add a local agent that supplies short-lived session credentials to applications instead of exposing parent client tokens.
+- [ ] Extend the existing session launcher with a local agent that configures applications without exposing parent tokens. Keep resource decisions in the broker.
   - [ ] Run agent and broker together for standalone use without duplicating authorization logic.
   - [ ] Supply endpoint and session settings through application profiles. Verify a client can run without grant IDs or upstream keys.
 
 ## 3d. Extend scoped API access
 
-- [ ] Add resource-specific scope ceilings above administrator grants and operator approvals.
+- [ ] Generalize the existing fixed GET restriction to administrator-defined method and path ceilings for scoped APIs. Apply them to administrator grants and operator approvals.
   - [ ] Automatically approve proposals within explicit policy and require review for exceptions within the ceiling.
 - [ ] Add rate limits and constrained query parameters without weakening path matching.
 - [ ] Review related requests together while recording independent grants for each resource.
@@ -116,7 +115,7 @@ Review one milestone at a time. After a change lands, check and strike the compl
   - [ ] Disable a machine and verify its active sessions close and outstanding grants fail.
 - [x] ~~Authenticate local terminal reviews over a separate mTLS socket. Keep the master password off the wire and reserve browser review for OIDC.~~ (1f3734c)
   - [ ] Plan operator certificate renewal, revocation and expiry diagnostics.
-- [ ] Require fresh human authentication for elevated profiles. Evaluate WebAuthn and local PAM without silently downgrading stronger policies.
+- [ ] Require evidence of fresh human authentication for elevated profiles, independently of the current review proof deadline. Evaluate WebAuthn and local PAM without silently downgrading stronger policies.
 - [ ] Enforce concurrency limits across clients. Show remaining access on the dashboard.
 - [ ] Trace a request from decision to termination by audit ID without recording credentials or traffic contents.
 

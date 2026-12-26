@@ -12,7 +12,7 @@ Clavigo gives you one place to organize and version secrets, and a common way to
 
 [Try it locally](docs/README.md#try-it-locally) · [Agent guide](docs/AGENT-GUIDE.md) · [Documentation](docs/README.md) · [Security boundaries](docs/SECURITY.md) · [Roadmap](docs/PLAN.md)
 
-Run `clavigo help agents` for the offline guide. It works before setup, without a running broker.
+**Prototype: use disposable credentials.** Standalone mode trusts your OS account. To restrict an untrusted agent, keep the broker, vault and operator terminal outside its control. `clavigo help agents` works offline, even before setup.
 
 ## What the agent asks for
 
@@ -25,7 +25,7 @@ Waiting for approval: clavigo review
 Request ID: …
 ```
 
-Run `clavigo review` in a trusted terminal on the broker host. If several requests are waiting, select the one you expect. Enter your password there, never in the agent’s terminal. The agent wrote the reason. **Clavigo supplies the destination and credential from the registered resource.** Compare them before you approve.
+In a trusted terminal on the broker host, run `clavigo review` and enter your operator password. If several requests are waiting, choose the expected client and operation. **The agent supplies the reason. Clavigo supplies the destination and credential version.** Check both before deciding.
 
 ```text
 Allow one GET "https://api.openai.com/v1/models" for this recipient only.
@@ -34,7 +34,7 @@ Type approve or deny:
 
 With OpenID Connect, the operator reviews the same request in a browser:
 
-![The review screen shows client build-helper, resource openai-models, the selected credential version, the exact GET destination, a deadline and the unverified reason.](docs/figures/approval.png)
+![The review screen shows client build-helper, resource openai-models, the selected credential version, the exact GET destination, separate decision and request deadlines, and the unverified reason.](docs/figures/approval.png)
 
 Denying gives the agent no grant. Approving permits one exact GET. Approval itself makes no provider call. The agent uses the grant with:
 
@@ -58,7 +58,7 @@ clavigo access request builds --duration 30m --uses 50 \
 
 ![The operator removes the rerun permission and reduces the duration and call count. Clavigo checks each call against the approved scope.](docs/figures/scoped-access.svg)
 
-A client can request standing access with `--duration permanent --uses unlimited`. It still authenticates on every call. Inside a session, access ends with the session even if the request says `permanent`.
+For this example the operator keeps rules `1,2`, shortens the duration to `15m` and allows `10` calls total. The two reads share that budget. A client can request standing access with `--duration permanent --uses unlimited`. It still authenticates on every call. Inside a session, access ends with the session even if the request says `permanent`.
 
 [Set up scoped API access](docs/ACCESS.md) · [Understand what a rule permits](docs/ACCESS.md#know-what-a-rule-permits)
 
@@ -98,7 +98,7 @@ clavigo shell --project bakery
 
 ![The bakery and stock projects inherit machine access, but not each other’s project permissions. An isolated session can ask for its own temporary access.](docs/figures/session-contexts.svg)
 
-An interactive shell shows your identity, project and session expiry. Check `clavigo access list` for the current scope and remaining calls, or use `clavigo access list --json` from an agent. Type `exit` to leave the session.
+The broker must already allow the client to enter `bakery`. Inside the shell, `clavigo status` shows your identity, project and session expiry. Check `clavigo access list` for the current scope and remaining calls, or use `clavigo access list --json` from an agent. Type `exit` to leave the session.
 
 **Clavigo finds the grant for each operation.** A session can select a project from a local directory map or start with no inherited permissions. The broker decides which projects a client may enter. Machine labels are operator assignments to tokens, not proof of physical location.
 
@@ -112,13 +112,13 @@ Moving a key from `.env` into an encrypted vault protects it on disk. What happe
 
 ![Clavigo sends the key on a brokered GET. After disclosure, the application holds the key and can call the provider directly.](docs/figures/credential-paths.svg)
 
-For example, the bakery’s shipping SDK reads `SHIPPING_API_KEY` and cannot change its service URL. Register a separate disclosure resource for the shipping key:
+For example, the bakery’s shipping SDK reads `SHIPPING_API_KEY` and cannot change its service URL. After an administrator registers and serves a separate disclosure resource, the client can ask for one handoff:
 
 ```bash
 clavigo run --secret shipping:SHIPPING_API_KEY -- python print_labels.py
 ```
 
-After you choose **Disclose credential**, Clavigo replaces itself with Python. The variable is available to the script and its children, not exported to your shell. **One approval means one handoff, not one use of the key.** To invalidate a copy, revoke or rotate the key at the provider.
+After the operator verifies the recipient and types `disclose` in `clavigo review`, Clavigo replaces itself with Python. The variable is available to the script and its children, not exported to your shell. **One approval means one handoff, not one use of the key.** To invalidate a copy, revoke or rotate the key at the provider.
 
 [Deliver credentials to processes and containers](docs/WORKLOADS.md)
 
@@ -132,7 +132,7 @@ CGO_ENABLED=0 GOPROXY=off go build -o clavigo .
 CGO_ENABLED=0 GOPROXY=off go test -v -count=1 -run '^TestApplicationProxy$' ./integration
 ```
 
-The test runs `clavigo curl` and an HTTP client against two local HTTPS services. To try the approval flow yourself, start in a fresh shell on a trusted account:
+The test makes real calls to two local HTTPS fixtures. To try the approval flow without a provider account, use a fresh shell on a trusted account. The following example uses a fictional service and stops at a deliberate denial:
 
 ```bash
 export PATH="$PWD:$PATH"
@@ -142,9 +142,11 @@ clavigo status
 clavigo curl https://ci.example.com/runs
 ```
 
-This creates a secret and an API named `builds`. `--unlock` starts a local broker for 30 minutes using the same password entry. Next time, run `clavigo unlock` and select a resource. **Unlocking does not grant access.** The first call is denied locally and shows how to request access. Follow the [account-free walkthrough](docs/README.md#review-a-scope-without-calling-an-upstream) to narrow a proposal. Run `clavigo lock` when finished. Closing the terminal does not stop the broker, and locking does not revoke grants. The vault stays in `~/.clavigo`. [Recovery](docs/VAULT.md#recover-without-reviving-access) needs the password and the protected key file.
+**Expect `403 Forbidden`.** Registration creates a secret and an API named `builds`. `--unlock` starts a local broker for up to 30 minutes. Neither step grants access. Continue at [the access request](docs/README.md#request-and-narrow-access) to approve two reads and reject a rerun. Don’t repeat registration.
 
-**This is a prototype. Use disposable credentials.** Standalone `unlock` and explicitly configured `server` serve only registered resources: any combination of fixed GETs and scoped APIs, or one separate disclosure resource. The proxy uses a Unix socket or opt-in loopback HTTP. Remote agents, automatic application profiles, SSH and Kubernetes brokering are [planned](docs/PLAN.md), not available today.
+Run `clavigo lock` when finished. Closing the terminal does not stop the broker. Next time, `clavigo unlock` lets you pick resources. Unexpired grants survive a lock. [Recovery](docs/VAULT.md#recover-without-reviving-access) requires your master password and `~/.clavigo/vault.key`.
+
+Today clients connect locally over a Unix socket or opt-in loopback HTTP. Remote agents, application profiles, SSH and Kubernetes brokering are [planned](docs/PLAN.md).
 
 ## What you still have to trust
 

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 493" role="img" aria-labelledby="title desc">
-<title id="title">Three ways into the broker, one place to spend a grant</title>
+<title id="title">Who can request, approve and use access?</title>
 <desc id="desc">The operator reviews requests in a terminal or through OIDC. The CLI requests grants and makes API calls over a private socket. Applications call the broker through the socket or a loopback proxy. The broker commits the use in SQLite before sending the upstream key. A host administrator manages the vault directly.</desc>
 <style>text{font-family:Inter,Arial,sans-serif;fill:#192931}path,circle,rect{stroke-linecap:round;stroke-linejoin:round}</style>
 <defs>
@@ -9,7 +9,7 @@
 <marker id="a52636d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#52636d" stroke-width="1.4" fill="none"/></marker>
 </defs>
 <rect x="0" y="0" width="960" height="493" rx="0" fill="white" stroke="none" stroke-width="1.5"/>
-<text x="28" y="39" text-anchor="start" style="font-size:24px;fill:#192931;font-weight:600">Three ways into the broker, one place to spend a grant</text>
+<text x="28" y="39" text-anchor="start" style="font-size:24px;fill:#192931;font-weight:600">Who can request, approve and use access?</text>
 <text x="24" y="82" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Local callers</text>
 <path d="M24 94h277" stroke="#192931" stroke-width="1" fill="none"/>
 <text x="326" y="82" text-anchor="start" style="font-size:18px;fill:#30579a;font-weight:600">Broker process</text>
@@ -22,7 +22,7 @@
 <path d="M-8 0L-2 6 9 -6" stroke="#30579a" stroke-width="2" fill="none"/>
 </g>
 <text x="84" y="142" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Operator</text>
-<text x="84" y="164" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">mTLS or OIDC</text>
+<text x="84" y="164" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Terminal or OIDC</text>
 <path d="M258 147H351" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
 <text x="369" y="153" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:600">Review and decide</text>
 <g transform="translate(50 223)">
@@ -32,7 +32,7 @@
 <text x="84" y="218" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Clavigo CLI</text>
 <text x="84" y="240" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Unix socket</text>
 <path d="M258 223H351" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
-<text x="369" y="229" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:600">Ask or call via curl</text>
+<text x="369" y="229" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:600">Request access or call</text>
 <g transform="translate(50 299)">
 <rect x="-18" y="-14" width="36" height="28" rx="4" fill="white" stroke="#216958" stroke-width="1.5"/>
 <path d="M-18 -7H18M-10 -1L-5 4 -10 9M0 9H8" stroke="#216958" stroke-width="2" fill="none"/>
@@ -74,7 +74,7 @@
 <circle cx="-9" cy="0" r="7" stroke="#ad491b" stroke-width="1.6" fill="white"/>
 <path d="M-2 0H17V6M10 0V5" stroke="#ad491b" stroke-width="2" fill="none"/>
 </g>
-<text x="740" y="423" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:600">Unlock key</text>
+<text x="740" y="423" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:600">Vault key</text>
 <text x="740" y="446" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Separate private file</text>
 <path d="M923 391V360Q923 350 913 350H671Q658 350 658 337V322H640" stroke="#ad491b" stroke-width="1.6" fill="none" marker-end="url(#aad491b)" stroke-dasharray="5 5"/>
 </svg>

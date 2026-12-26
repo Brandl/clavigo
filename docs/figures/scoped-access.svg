@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 375" role="img" aria-labelledby="title desc">
 <title id="title">One approval can cover a whole investigation</title>
-<desc id="desc">The agent proposes three permissions for thirty minutes. The operator removes the write and cuts the budget to ten calls. A terminal and an application each spend one use of the same grant. A rerun is blocked locally.</desc>
+<desc id="desc">The agent proposes three permissions for thirty minutes and fifty calls. The operator keeps two reads for fifteen minutes and ten calls. A terminal and an application each spend one use of the same grant. A rerun is blocked locally.</desc>
 <style>text{font-family:Inter,Arial,sans-serif;fill:#192931}path,circle,rect{stroke-linecap:round;stroke-linejoin:round}</style>
 <defs>
 <marker id="a216958" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#216958" stroke-width="1.4" fill="none"/></marker>
@@ -25,7 +25,7 @@
 <text x="42" y="275" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:400">POST /runs/*/rerun</text>
 <text x="340" y="191" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:400">GET /runs</text>
 <text x="340" y="233" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:400">GET /runs/*/jobs</text>
-<text x="340" y="275" text-anchor="start" style="font-size:17px;fill:#52636d;font-weight:400">Removed</text>
+<text x="340" y="275" text-anchor="start" style="font-size:17px;fill:#52636d;font-weight:400">Rerun removed</text>
 <path d="M295 216H317" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
 <path d="M585 216H607" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
 <g transform="translate(636 186)">

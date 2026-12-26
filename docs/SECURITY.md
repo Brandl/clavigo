@@ -4,22 +4,26 @@
 
 [Documentation](README.md) · [Architecture](ARCHITECTURE.md) · [Vault recovery](VAULT.md#recover-without-reviving-access)
 
-Treat the client as compromised. It can exercise every grant it holds and copy every response it receives. A machine identity identifies the machine, not a particular agent or human on it.
+Assume a compromised client can exercise all its effective permissions and copy every response. **A machine label is not proof of the machine.** Today it is an assignment to a bearer token. A copy of the token carries the assignment.
 
 ![A client holding a project key can list models and run paid inference if the key permits both. A client with a grant for the model list can only run the registered GET.](figures/scope-of-access.svg)
 
 | Trusted party | What it can do |
 | --- | --- |
 | Broker administrator | Read process memory, replace the binary or alter local audit records. Run the broker outside the requesting agent’s administrative control. |
-| Identity provider (OIDC only) | Assert who signed in. Clavigo decides who can approve each resource. |
+| Identity provider (OIDC only) | Assert who signed in. The broker accepts the configured subject for its served resources, not a separate operator per resource. |
 | Resource administrator | Choose where credentials go. Binding a credential to a new destination requires authority over that credential, not just permission to use it. |
 | Upstream service | Receive the credential and potentially echo it. Never register request inspectors or arbitrary relay endpoints. |
+
+## Protect the operator account
 
 `clavigo init` protects the vault key with a master password and derives an independent Ed25519 operator identity with Argon2id. Copying the files permits offline password guessing, so use a strong unique passphrase. The password does not protect a running broker from its administrator. An attacker controlling the account can replace the operator file, alter bindings or capture the password at the next unlock. Do not mount `~/.clavigo` into an agent or copy it to a backup service. Use explicit paths, independent administration and separate OS access for untrusted clients. A project shell changes broker permissions, not filesystem access.
 
 Enter the master password only into a trusted local Clavigo terminal, never a browser. `clavigo review [ID]` derives the operator key locally for one invocation. A separate Unix socket requires mutually authenticated TLS 1.3. Protect `operator.json`: it contains the broker’s private review key, the operator certificate and salt. Replacing it does not recover the vault. The browser listener exists only in OIDC mode. Failed OIDC authentication never falls back to local review.
 
-An approval link may appear in shell history or a notification preview. Opening it must have no side effects. Approval requires an authenticated, authorized action protected against cross-site requests.
+An OIDC approval link can appear in history or a notification preview. Opening the link alone neither grants access nor contacts the provider. The operator must sign in and submit an explicit decision. The broker checks the host, origin and review proof. The OIDC callback uses loopback HTTP; never forward this listener to another machine.
+
+## Limit what a client can do
 
 [`clavigo curl`](ACCESS.md#call-an-api-from-the-terminal) sends a structured request over the private socket. It does not execute curl, read `.curlrc` or contact the supplied URL directly. The host can be a registered alias; verify the actual destination at approval. Use `--json @-` for sensitive payloads so they do not appear in command arguments or shell history. The broker and upstream still see the body.
 
@@ -33,11 +37,18 @@ A disclosure approval gives the client the credential’s full authority, includ
 
 The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM using Go’s random-nonce API. Authenticated data binds the ciphertext to the secret ID and version. Paths, descriptions, field names, resource bindings and audit metadata remain readable. Protect database integrity: encryption does not defend against an administrator who can rewrite bindings or roll back the database.
 
-Keep the key separate from the database and its encrypted backups. Before storing a real credential, demonstrate recovery on a clean host and verify that logs, errors and audit exports contain no secret values.
+In standalone mode the wrapped key and database share a private directory. Keep an independent copy of the wrapped key separate from encrypted snapshots. For an unattended installation, store the raw key separately from both database and backups. Before storing a real credential, demonstrate recovery on a clean host and verify that logs, errors and audit exports contain no secret values.
 
 ## What standalone locking protects
 
-`clavigo resources api NAME HTTPS_ORIGIN --unlock` uses one password entry for registration and startup in one invocation. It does not cache authentication for later commands or grant access. The same standalone lifecycle applies as for `clavigo unlock`, which starts a detached process with a 30-minute lifetime. It keeps the unlocked vault in memory, not in the [lifecycle file](../lifecycle.go). `clavigo lock` waits for that process to relinquish the standalone directory. It does not lock other brokers, revoke grants, cancel completed upstream actions or recall plaintext. Interrupted requests may already have spent a use. A process with control of the same OS account can interfere with the broker. For untrusted workloads, use a separately administered account and expose only the client interface.
+`clavigo resources api NAME HTTPS_ORIGIN --unlock` uses one password entry for registration and startup in one invocation. It does not cache authentication for later commands or grant access. The same standalone lifecycle applies as for `clavigo unlock`, which starts a detached process with a 30-minute lifetime. The broker holds key material in memory. The [lease file](../lifecycle.go) contains names and a deadline, not credentials. `clavigo lock` waits for that process to relinquish the standalone directory. It does not lock other brokers, revoke grants, end sessions or recall plaintext. It also does not prevent an administrator who knows the password from reopening the vault. Interrupted requests may already have spent a use. A process with control of the same OS account can interfere with the broker. For untrusted workloads, use a separately administered account and expose only the client interface.
+
+| If you need to… | Do this |
+| --- | --- |
+| Stop the standalone broker temporarily | `clavigo lock`, then check `clavigo status` |
+| End a child’s context | `clavigo sessions end ID` on the vault host |
+| Withdraw one HTTP grant | `clavigo grants revoke ID`, then check for other matching grants |
+| Invalidate a copied credential | Revoke or rotate it at the upstream provider |
 
 ## Server security: authenticate separately, authorize every operation
 
@@ -53,7 +64,7 @@ The useful lesson from `sudo` is that recent authentication can save a prompt, b
 
 For example, revoke a build helper’s only project grant while it is running. Its session stays valid, but the next matching call must fail before contacting the provider. The [session integration test](../integration/session_test.go) checks this with a live broker and upstream. Revocation does not undo a dispatch already committed. Other independently applicable grants still count.
 
-### Implemented proof of concept: an open review can go stale
+### Review deadlines
 
 The [decision handler](../internal/broker/decision.go) limits how long an authenticated terminal or browser review can sit open. The broker chooses the window, not the client. The clock starts when the broker issues the review proof.
 
@@ -62,7 +73,7 @@ The [decision handler](../internal/broker/decision.go) limits how long an authen
 | Fixed GET or scoped API access | 2 minutes | Review the same pending request again. |
 | Plaintext disclosure | 1 minute | Review again and explicitly choose disclosure. |
 
-Only the local mutually authenticated operator interface can list pending requests. Listing does not issue proofs; selecting a request opens a review, not an approval. The earlier request deadline always wins. A new review replaces the previous proof. A stale proof cannot approve **or deny** a request. Run `clavigo review ID` again or reopen the original OIDC link. This does not extend the request, session or grant. A decision cannot be replayed. The [deadline test](../internal/broker/freshness_test.go) advances a test clock to the exact cutoff and checks rejection, renewed review and replay.
+Only the local mutually authenticated operator interface can list pending requests. Listing does not issue proofs. With just one request, `review` opens it directly, but still requires an explicit decision. The original request deadline (five minutes by default) always caps the decision window. A new review replaces the previous proof. A stale proof cannot approve **or deny** a request. Run `clavigo review ID` again or reopen the original OIDC link. This does not extend the request, session or grant. A decision cannot be replayed. The [deadline test](../internal/broker/freshness_test.go) advances a test clock to the exact cutoff and checks rejection, renewed review and replay.
 
 **Review age is not human authentication age.** The local CLI asks for a password on each invocation. A valid client certificate alone does not prove a person typed it recently. An OIDC provider may reuse an existing login. This prototype neither caches human authentication across requests nor proves fresh human presence.
 

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 358" role="img" aria-labelledby="title desc">
+<title id="title">Locking stops the broker, not the grant clock</title>
+<desc id="desc">The broker starts at 09:00. An operator grants read access from 09:05 to 09:25. The user locks at 09:10 and unlocks the same resource at 09:20. The grant still has five minutes left, assuming it has unused calls. The new broker stops at 09:50.</desc>
+<style>
+text{font:16px system-ui,sans-serif;fill:#52636d}.heading{font-weight:600;fill:#192931}.blue{fill:#30579a;font-weight:600}.green{fill:#216958;font-weight:600}.rust{fill:#ad491b;font-weight:600}path,circle{stroke-linecap:round;stroke-linejoin:round}
+</style>
+<rect width="960" height="358" fill="#fff"/>
+<text x="26" y="39" class="heading" style="font-size:24px">Locking stops the broker, not the grant clock</text>
+<text x="26" y="70">The operator unlocks builds again. The client’s 20-minute read grant still has uses left.</text>
+<g stroke="#c5d3d9" stroke-dasharray="3 4"><path d="M190 117V265 M263 117V265 M336 117V265 M482 117V265 M555 117V265 M920 117V265"/></g>
+<g text-anchor="middle"><text x="190" y="106">09:00</text><text x="263" y="106">09:05</text><text x="336" y="106">09:10</text><text x="482" y="106">09:20</text><text x="555" y="106">09:25</text><text x="920" y="106">09:50</text></g>
+<text x="26" y="149" class="heading">Local broker</text>
+<g fill="#eef3fb" stroke="#30579a"><rect x="190" y="126" width="146" height="34" rx="6"/><rect x="482" y="126" width="438" height="34" rx="6"/></g>
+<g text-anchor="middle"><text x="263" y="149" class="blue">Unlocked</text><text x="409" y="149" class="rust">Locked</text><text x="701" y="149" class="blue">Unlocked again · new 30-minute lifetime</text></g>
+<text x="26" y="201" class="heading">Read grant</text>
+<rect x="263" y="178" width="292" height="34" rx="6" fill="#ebf5f0" stroke="#216958"/>
+<text x="409" y="201" text-anchor="middle" class="green">GET /runs · 20 minutes</text>
+<text x="573" y="201">Grant expired; broker still running</text>
+<text x="26" y="250" class="heading">Can I call it?</text>
+<path d="M190 244H920" stroke="#c5d3d9" fill="none"/>
+<path d="M263 244H336 M482 244H555" stroke="#216958" stroke-width="4"/>
+<g stroke-width="1.7" fill="white"><g stroke="#216958"><circle cx="299" cy="244" r="13"/><circle cx="518" cy="244" r="13"/><path d="M292 244l5 5 9-10 M511 244l5 5 9-10" fill="none"/></g><g stroke="#ad491b"><circle cx="409" cy="244" r="13"/><circle cx="701" cy="244" r="13"/><path d="M404 239l10 10m0-10-10 10 M696 239l10 10m0-10-10 10"/></g></g>
+<path d="M518 260v19h19" fill="none" stroke="#216958"/><text x="545" y="285" class="green">Five minutes left after unlock</text>
+<rect x="24" y="304" width="912" height="40" rx="7" fill="#f3f6f7"/>
+<text x="480" y="330" text-anchor="middle" class="heading">To end permission before its deadline, revoke the grant. Locking alone is temporary.</text>
+</svg>

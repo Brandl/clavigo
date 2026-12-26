@@ -18,18 +18,28 @@ Enter a new bearer token at the hidden prompt. This stores it at `builds` and cr
 
 These examples use standalone mode. Run `clavigo lock` before changing the served resource list. For [explicit deployments](README.md#broker-settings) omit `--unlock` when registering. Use `clavigo server NAME [NAME ...]` instead of `unlock`.
 
-The origin includes the scheme, host and optional port, **no trailing slash or path**. The selected field must contain a bearer token. Registering an origin creates no grants. Use `resources bind` instead if the client must never propose a different operation from one fixed GET.
+An origin is `https://host[:port]` with **no trailing slash, path, query or fragment**. The field must contain a valid bearer token. Registration grants nothing. A client can now [propose rules](#let-the-agent-propose-a-scope) for that origin.
+
+For one read, run `clavigo access request builds --allow 'GET /runs/42/jobs'`. In a separate trusted terminal, run `clavigo review`. For a single exact GET with one use and a duration of at most five minutes, `grant` accepts the displayed limits and pins the credential version. `edit` opens the full review. This shortcut does not prevent the client from asking for a different operation later.
 
 ### Restrict a resource to one exact GET
 
-Use `clavigo resources bind status builds value https://ci.example.com/status` to fix the destination. Serve it alone or together with scoped APIs, for example `clavigo unlock status builds`. Keep disclosure on a separate broker. Restricting one binding does not restrict another binding to the same account.
+If the client must **only** be able to request service health, use a fixed binding instead of serving the general API. This example reuses the secret stored at `builds` above. Stop the standalone broker first and serve only the new binding. Restrictions on one binding never constrain another binding to the same account.
 
 ```bash
-clavigo access request status --allow 'GET /status'
-clavigo curl https://status/status
+clavigo lock
+clavigo resources bind health builds value https://ci.example.com/status
+clavigo unlock health
 ```
 
-Here `status` in the URL selects the exact binding by alias. Each approval authorizes one request, only for the requesting client or session, no later than the review deadline. Wildcards, extra operations, shared grants, following rotation and child inheritance are not available. The same HTTP interfaces and accounting apply as for a scoped API.
+Request the exact operation. In the operator terminal use `clavigo review` and type `approve` for the fixed GET. The requester can then make the call:
+
+```bash
+clavigo access request health --allow 'GET /status'
+clavigo curl https://health/status
+```
+
+`health` selects the binding by alias. Each approval is pinned to one version and the requesting client or session. The use expires at the earliest of the original request deadline, the approved duration or session expiry. The shorter deadline for **deciding** does not limit an already approved grant. No wildcards, extra rules, standing access, shared grants, following rotation or child inheritance are allowed. To resume the scoped examples, run `clavigo lock` then `clavigo unlock builds`.
 
 ## Call an API from the terminal
 
@@ -39,7 +49,7 @@ With the broker running and [access granted](#let-the-agent-propose-a-scope), us
 clavigo curl https://ci.example.com/runs/42/jobs
 ```
 
-`clavigo curl` sends the request to `/broker/ci.example.com/runs/42/jobs` over `CLAVIGO_SOCKET`. It uses the current client or session token. It never dials the URL itself, runs external curl or needs a TCP listener. The broker selects the registered account and injects its credential. A missing grant returns `403` without prompting. If the host matches multiple eligible accounts (`409`), use the registered alias in the host position: `clavigo curl https://builds/runs/42/jobs`. An alias is a broker route, not a DNS name.
+`clavigo curl` sends the request to `/broker/ci.example.com/runs/42/jobs` over `CLAVIGO_SOCKET`. It uses the current client or session token. It never dials the URL itself, runs external curl or needs a TCP listener. The broker selects the registered account and injects its credential. A missing grant returns `403` without prompting. If the host matches multiple eligible accounts (`409`), use the registered alias in the host position: `clavigo curl https://builds/runs/42/jobs`. An alias is a broker route, not a DNS name. Use it only with `clavigo curl` or as a route under `/broker/`, never as an ordinary direct URL.
 
 For writes, `-d` (`--data`) and `--json` both send JSON and default to POST. `-X` (`--request`) selects another method. For example, with separate permission to rerun a build:
 
@@ -60,17 +70,17 @@ Use `--json @-` to read stdin instead of putting data in process arguments. No f
 
 ![One application calls two registered services through the broker. Each service receives only its own credential.](figures/application-proxy.svg)
 
-Suppose a script needs to read CI runs and publish reports. Register the second service, then start **one** broker instead of the single-resource command above. The startup list selects which API resources are served. Unlisted vault resources are not routes.
+Suppose a script needs to read CI runs and publish reports. With `builds` already registered, stop the single-resource broker, register the second service and serve both together. Use disposable test services in place of the example domains. Only named resources are served.
 
 ```bash
-clavigo secrets put projects/website/reports
-clavigo resources api publishing projects/website/reports https://reports.example.com
+clavigo lock
+clavigo resources api publishing https://reports.example.com
 CLAVIGO_PROXY_LISTEN=127.0.0.1:8788 clavigo unlock builds publishing
 ```
 
 Skip this listener if you only use `clavigo curl`. The proxy is off by default on TCP. The optional listener accepts only `127.0.0.1:PORT` and serves only `/broker/` routes. Operator review uses a separate socket or, with OIDC, a separate browser listener. Use the exact proxy IP and port in the URL. This is local HTTP, **not a remote TLS endpoint**.
 
-In a client shell, request the permissions if they have not already been granted. Use a disposable test service in place of each example domain.
+Request each permission you lack in the parent shell. Each command waits for its own decision in the operator terminal. For the POST, keep the single rule, five minutes, one call and pinned version, then type `grant`. Only do this if any JSON report body is acceptable.
 
 ```bash
 clavigo access request builds --allow 'GET /runs' --reason 'Collect build results'
@@ -89,11 +99,19 @@ with requests.Session() as client:
     client.trust_env = False  # Keep local traffic out of system proxies.
     client.headers["Authorization"] = "Bearer " + os.environ["CLAVIGO_CLIENT_TOKEN"]
     broker = "http://127.0.0.1:8788/broker"
-    runs = client.get(f"{broker}/builds/runs", timeout=35)
-    runs.raise_for_status()
-    count = len(runs.json())
-    report = client.post(f"{broker}/publishing/reports", json={"count": count}, timeout=35)
-    report.raise_for_status()
+    def call(method, route, **kwargs):
+        response = client.request(method, f"{broker}/{route}", timeout=35,
+                                  allow_redirects=False, **kwargs)
+        if not 200 <= response.status_code < 300:
+            spent = response.headers.get("Clavigo-Use", "not confirmed")
+            raise RuntimeError(f"HTTP {response.status_code}; use: {spent}")
+        return response
+
+    runs = call("GET", "builds/runs").json()
+    if not isinstance(runs, list):
+        raise ValueError("Expected a JSON array of builds")
+    count = len(runs)
+    call("POST", "publishing/reports", json={"count": count})
     print(f"Reported {count} builds")
 ```
 
@@ -103,7 +121,7 @@ Run the report before the approvals expire:
 clavigo session run -- python report.py
 ```
 
-Each default approval covers one call. For recurring reports, choose a [longer lifetime and budget](#choose-the-lifetime-and-budget). Clients with Unix socket support can use `CLAVIGO_SOCKET` instead of enabling TCP. Both transports enforce the same grants.
+The session inherits eligible scoped grants, not fixed GET approvals. Run `clavigo lock` when finished. Each default approval covers one call. For recurring reports, choose a [longer lifetime and budget](#choose-the-lifetime-and-budget). Clients with Unix socket support can use `CLAVIGO_SOCKET` instead of enabling TCP. Both transports enforce the same grants.
 
 ### How the broker selects a credential
 
@@ -140,7 +158,7 @@ The broker finds one grant that covers the entire call. It tries session grants 
 
 `clavigo access request NAME --allow 'METHOD /path' [--duration 5m] [--uses 1] [--reason TEXT]`
 
-Repeat `--allow` for additional operations. The defaults are five minutes and one use. A session deadline always caps the lifetime of a grant it requests.
+Repeat `--allow` for additional operations. The defaults are five minutes and one use. The proposal is limited to 16 KiB, including a single-line reason of at most 512 bytes. Keep secrets out of the reason. A session deadline always caps the lifetime of a grant it requests.
 
 | Duration | Uses | Effect |
 | --- | --- | --- |
@@ -156,13 +174,13 @@ clavigo access request builds --duration permanent --uses unlimited \
   --reason 'Build dashboard' --allow 'GET /runs'
 ```
 
-The grant clock starts at approval, separately from the review deadline. Durations use Go units such as `30s`, `15m` or `24h` (one second to 87,600 hours). A numeric budget covers all rules combined. Failed upstream requests count; rejected calls do not. Budgets limit dispatches, not provider charges, tokens or calls per minute.
+The scoped grant clock starts at approval, separately from the pending request and open review deadlines. Durations use Go units such as `30s`, `15m` or `24h` (one second to 87,600 hours). A numeric budget covers all rules combined. Failed upstream requests count; rejected calls do not. Budgets limit dispatches, not provider charges, tokens or calls per minute.
 
 ## Know what a rule permits
 
 - Quote each rule to protect wildcards from shell expansion. Propose 1–32 rules. Methods and paths are case-sensitive.
 - `GET /runs/42` is exact. `GET /runs/*/jobs` matches one segment, including a nonnumeric name. `GET /runs/**` matches descendants at any depth but not `/runs` itself. `GET /**` covers every non-root path. Request `/` separately.
-- Paths accept ASCII letters, digits, `_`, `-`, `~` and interior dots. Empty segments, trailing slashes except `/`, percent escapes, query strings and traversal are rejected. No regular expressions or arbitrary request headers.
+- Paths are at most 384 bytes. Segments accept ASCII letters, digits, `_`, `-`, `~` and dots except at the start or end of a segment. Empty segments, trailing slashes except `/`, percent escapes, query strings and traversal are rejected. No regular expressions or arbitrary request headers.
 - `GET` and `DELETE` take no body. `POST`, `PUT` and `PATCH` require one JSON value, up to 1 MiB. With `clavigo curl`, supply it inline or use `--json @-` for stdin. **A write rule allows any valid JSON body** at the matching path. Even a single use does not bind a particular body. Do not approve it if the payload needs separate review.
 - The broker sets the bearer header and sends JSON as `application/json`. It does not follow redirects, forward upstream cookies or return upstream error bodies. Calls have a 30-second upstream timeout.
 

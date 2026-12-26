@@ -4,13 +4,15 @@ Run `clavigo help agents` to read this guide offline. You need a configured clie
 
 ## Check access before asking
 
-Run `clavigo status --json` to check your execution context. If the broker is locked or unreachable, stop and ask the operator. Do not initialize a new vault, clear explicit settings, start a broker, or run `unlock` or `lock` on the operator's behalf. An unlocked broker is not a grant.
+Run `clavigo status --json` first. In `connected` mode, check `identity` and any `project` or `session`. In `standalone` mode, `unlocked` describes the local broker, not permission to use a credential. If the mode is unexpected, the broker is locked or the connection fails, stop and ask the operator. Never initialize a vault, clear settings, change identity or start or stop a broker to get around a failure.
+
+For HTTP access, inspect the grants available to the current identity:
 
 ```bash
 clavigo access list --json
 ```
 
-Check the identity, project, resource, scope and remaining uses. One grant must cover the entire operation. `remaining: -1` means unlimited. `expires` is Unix nanoseconds; zero means no grant deadline. The list shows eligible grants, not every registered service.
+Check `context` and `grants`. Each grant has a `resource`, newline-separated rules in `scope`, and a shared `remaining` count (`-1` means unlimited). Grant `expires` is Unix nanoseconds; zero means no grant deadline. The standalone broker’s `lease.until` is an RFC 3339 timestamp, not grant expiry. One grant must cover the whole operation. An empty list does not mean the service is unregistered.
 
 If the project is wrong, ask the launcher to start the intended session. Changing directory does not switch an active session. Do not start a nested session or try another identity.
 
@@ -35,15 +37,17 @@ clavigo access request builds --json --allow 'GET /runs/42/jobs' --uses 1 --dura
   --reason 'Identify the failed checkout step in build 42'
 ```
 
-Pass the review ID or OIDC link privately to the operator. Wait for the decision. Never run `clavigo review` for yourself or handle an operator password. Read the JSON receipt on stdout. `grants` contains the approved rules and limits, `removed` lists omitted rules when narrowed. `clavigo access list --json` shows current access, which may have changed since approval. Stop on denial. A broker 403 may suggest a command for one unambiguous resource. Otherwise ask the operator for the name; `resources list` requires vault administration.
+Keep the command running. Review instructions and the request ID or OIDC link appear on stderr. Pass them privately to the operator. Never run `clavigo review` yourself or handle an operator password. Stop on denial.
+
+Read the receipt on stdout only on success. Use the actual rules and limits in `grants`; `removed` lists omitted rules. Approval does not make the API call. If the receipt is lost, check `clavigo access list --json` before requesting again. The grant may already exist.
 
 ## Recover without guessing
 
 - Missing socket, client token or 401: ask the launcher to restore the client configuration or renew the session. Do not initialize a new vault.
 - 400: check method, path and JSON. GET and DELETE take no body. POST, PUT and PATCH require JSON, at most 1 MiB. Queries and encoded paths are unsupported.
-- Broker 403: check access, project, expiry and budget. Do not loop on approval requests or bypass a denial.
+- Broker 403: check project, expiry and budget. The suggested request, when present, is not permission. If the resource name is unclear, ask the operator. Do not use administrative `resources list` or loop on approvals.
 - `upstream:` or `dispatch failed:`: a use was consumed. Do not treat this as a missing grant, even for 403 or 404. Check the outcome before retrying.
 - Broker 404 or 409: confirm the registered host, account and path. For ambiguous hosts, use the confirmed alias, e.g. `https://builds/runs/42/jobs`. Do not guess an account.
-- Timeout, lost response or unexpected failure: stop before retrying. A status alone may not distinguish local rejection from an upstream failure. A use may already be spent and a write may have succeeded. Check the provider's state or ask the operator to investigate.
+- Timeout, lost response, incomplete stdout or unexpected failure: stop before retrying. A status alone may not distinguish local rejection from an upstream failure. A use may already be spent and a write may have succeeded. Check the provider's state or ask the operator to investigate.
 
 A fixed GET uses the same `access request` and `curl` commands. Request the exact path and one use only. Approval does not send the HTTP request. `run --secret` and `materialize` release plaintext; never switch to them to work around an API denial.

@@ -11,6 +11,9 @@
 - Share decisions across protocols. Keep enforcement where the protocol is understood. Add an abstraction when a second use shows what belongs in it.
 - Treat agents as first-class CLI users. Keep `clavigo help agents` and `docs/AGENT-GUIDE.md` in sync through embedding. Point Clavigo errors to that guide on stderr. Preserve machine-readable output, exit status and the distinction between denial and uncertain dispatch.
 - Test the promise at the boundary. Run the client, broker and a real local upstream. Check what each party observed, especially after denial or revocation. Mocking the decision proves little.
+- Run documentation examples from a fresh shell. Distinguish standalone defaults from explicit settings, name the terminal for each step and check what a second terminal actually inherits. Never put secrets in copyable arguments.
+- Render changed diagrams at README width. Check labels, arrows, accessible titles and descriptions against the example. Regenerate screenshots from the current UI with fictional data.
+
 ## Authority and safe defaults
 
 - Never change broker, vault or identity because a connection failed, a session expired or a directory changed. Reject missing or conflicting authority. Never bypass certificate verification.
@@ -20,4 +23,5 @@
 
 ## Milestones
 
+- Keep `docs/PLAN.md` hierarchical. Mark completed work in a subsequent commit as `- [x] ~~Completed task.~~ (abc1234)` using the actual resolving commit. Automated runs do not establish human usability.
 - Keep each change small enough to review in one sitting. Separate unrelated cleanup. Report what you ran, what remains unproven and which decision comes next. Pause between milestones for review.

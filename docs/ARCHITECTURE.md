@@ -12,15 +12,22 @@ This guide follows that request through the working broker. [The planned agent a
 
 ## What runs today
 
-Clavigo ships as one Go binary. An installation can run a broker, several client processes and a local administrator CLI without a database service or external identity provider. [`clavigo init`](../standalone.go) sets up a single trusted OS account with a local operator, a client named `local` and a private vault. Explicit socket, credential, vault or operator settings disable this fallback. Local review runs in a terminal. The OIDC review page is embedded. Standalone `clavigo unlock [NAME ...]` and explicitly configured `clavigo server NAME [NAME ...]` look up every name in the vault. A process serves any combination of fixed and scoped HTTP bindings, **or** one disclosure resource. All three use the same encrypted storage and durable accounting.
+One Go binary runs as the administrator CLI, client, operator terminal or broker. SQLite runs inside the process that opens the vault. No database service or external identity provider is required.
+
+| Setup | Who starts the broker? | How it stops |
+| --- | --- | --- |
+| Standalone | `clavigo unlock` starts a detached process for selected resources. New API registration can include `--unlock`. | `clavigo lock` or the 30-minute deadline |
+| Explicit | An administrator or service manager runs `clavigo server NAME [NAME ...]` in the foreground. | Interrupt, termination signal or service manager |
+
+[`clavigo init`](../standalone.go) creates the standalone vault, operator and client `local` for one trusted OS account. Explicit socket, credential, vault or operator settings disable these defaults even when incomplete. Both setups serve only named vault bindings: any combination of fixed and scoped HTTP resources, **or** one disclosure resource alone.
 
 ![The operator, client CLI and application use distinct broker interfaces. The host administrator manages SQLite directly. The broker commits the use before sending a bearer to the registered service.](figures/broker-boundaries.svg)
 
 | Interface | Who uses it | What it can do |
 | --- | --- | --- |
-| Private Unix socket, `CLAVIGO_SOCKET` | Authenticated clients | Request and collect approvals. In API mode, start and end sessions, inspect effective access and make calls. |
+| Private Unix socket, `CLAVIGO_SOCKET` | Authenticated clients | Check identity with `GET /status`. In API mode, request access, manage the current session, inspect grants and make calls. In disclosure mode, request and collect a handoff. |
 | Optional loopback HTTP, `CLAVIGO_PROXY_LISTEN` | Applications with a client or session token | Call `/broker/…` only. No session creation, approval forms or vault administration. |
-| Private review socket beside `CLAVIGO_OPERATOR_FILE` | Local operator | `clavigo review [ID]` authenticates both peers with TLS 1.3. No password crosses the socket. |
+| Private review socket beside `CLAVIGO_OPERATOR_FILE` | Local operator | List pending requests, inspect one and decide. `clavigo review [ID]` authenticates both peers with TLS 1.3. No password crosses this socket. |
 | Loopback review UI, `CLAVIGO_LISTEN` | OIDC operator only | Authenticate through the identity provider and decide one request. The review link is not a bearer credential. |
 | Host CLI with database and key files | The vault administrator | Manage secrets and bindings, issue shared grants, revoke access and recover the vault. These operations do not require operator approval. |
 
@@ -32,7 +39,12 @@ The administrator is deliberately outside the client authorization model. A user
 
 ## Execution model: design decisions
 
-Standalone means **no external service required**, not unrestricted direct vault access for applications. `unlock` and the explicit `--unlock` option on new API registration start the [background broker](../lifecycle.go). Registration and binding commit together before startup. A startup failure leaves the registered API intact; check status and retry `unlock`, not registration. The CLI passes the password through a private inherited pipe, waits for listener readiness and returns. The child holds an exclusive kernel lock on the private directory. A short-lived file records resource names and a deadline, not the key. `lock` removes this file and waits for the broker to release its directory lock. The broker checks every 250 ms and stops after 30 minutes even if busy. A stale file alone cannot make `status` report an unlocked broker. Keeping the key in a broker lets multiple commands use grants without repeatedly exposing the master password. Same-account operation remains a convenience for trusted users, not isolation from an agent.
+Standalone means **no external service required**, not unrestricted direct vault access for applications. The [local lifecycle](../lifecycle.go) separates startup, authorization and shutdown:
+
+1. **Register.** [New API setup](../internal/vault/setup.go) commits the secret and its binding in one transaction. If a subsequent `--unlock` fails, the registration remains. Check `status` and retry `unlock`, not registration.
+2. **Unlock.** The CLI passes the password through a private inherited pipe, waits for listener readiness and returns. The broker holds an exclusive kernel lock on the private directory. `unlocked.json` records resource names and a deadline, not key material. The CLI does not start a broker on a failed API call.
+3. **Inspect.** Standalone `status` checks the directory lock and reads the lease. A stale file alone is insufficient. Connected `status` authenticates to the configured socket. Neither result proves the caller has access to a particular operation.
+4. **Lock.** The CLI removes the lease and waits for the directory lock to be released. The broker checks the lease every 250 ms and stops after 30 minutes even if busy. [Grant deadlines keep running](README.md#check-what-is-running). A lock neither revokes a grant nor recalls a committed operation.
 
 For protected local use, the broker should run under a separate OS identity. For remote use, the target is an explicitly enrolled HTTPS broker. Neither deployment is automatic today. An unavailable broker must never trigger direct vault access, a change of identity or routing to a different broker.
 
@@ -62,15 +74,17 @@ The secret path is for organization. The resource name is for callers. A grant I
 | Scoped API | Matching operations against a registered origin, possibly until revoked | Each successful response, subject to a fresh access check |
 | Disclosure | One handoff of the selected field | Plaintext the recipient can retain and reuse |
 
-These are separate bindings, not options a caller can switch between. Both HTTP types use `access request`, `clavigo curl` and the same grant table. A fixed GET adds an administrator ceiling: one exact operation, one use, original recipient only, pinned version and no later than the review deadline. A shared administrator grant cannot override it. A reporting SDK that cannot use a custom endpoint may need [disclosure](WORKLOADS.md). Choosing an environment variable or a file changes delivery, not the recipient's authority. Clavigo cannot recall a copy.
+These are separate bindings, not options a caller can switch between. Both HTTP types use `access request`, `clavigo curl` and the same grant table. A fixed GET adds an administrator ceiling: one exact operation, one use, original recipient only, pinned version and expiry no later than the original request deadline. A shared administrator grant cannot override it. A reporting SDK that cannot use a custom endpoint may need [disclosure](WORKLOADS.md). Choosing an environment variable or a file changes delivery, not the recipient's authority. Clavigo cannot recall a copy.
 
 ### How a proposal becomes a grant
 
-An administrator can issue a shared API grant directly. Otherwise a client asks for access over the Unix socket. The broker records the authenticated context, resource revision, current credential version, proposal and review deadline. Pending reviews live in memory.
+An administrator can issue a shared **scoped** API grant directly. Otherwise a client asks for access over the Unix socket. The broker records the authenticated context, resource revision, current credential version, proposal and request deadline. Pending requests live in memory.
 
-For an HTTP request, `POST /access/NAME` returns a review location. The client prints a terminal command or OIDC link and waits on `POST /decision/ID`. Authenticated review returns a [short-lived proof](SECURITY.md#implemented-proof-of-concept-an-open-review-can-go-stale) for one pending request. A new review invalidates the previous proof. Both interfaces use the same decision handler. For scoped APIs the operator can remove rules and reduce limits. Fixed GETs offer only approval or denial. The broker takes the selected rules from the original proposal, not new permission text submitted by the operator.
+For HTTP access, `POST /access/NAME` returns a review location. The client prints a terminal command and request ID or an OIDC link on stderr, then waits on `POST /decision/ID`. The local terminal uses `GET /review` on the **operator socket**, not the client socket. Listing returns summaries without issuing proofs. The selection refers to a stable ID, never a row number in a changing queue.
 
-At approval, Clavigo checks that the binding and reviewed secret version still match. If the key changed while the operator was reading the page, the client must ask again. An approved API scope starts its own clock at approval. A five-minute **review deadline** can therefore lead to a thirty-minute **grant**, but a grant requested inside a session cannot outlive that session.
+Opening a request after authentication issues a [short-lived proof](SECURITY.md#review-deadlines) for that ID, replacing any previous proof. Terminal and OIDC decisions go through [the same checks](../internal/broker/decision.go). The operator can remove scoped rules and reduce limits, not supply new rules. Fixed GETs offer only approval or denial. Disclosure uses `POST /disclosures/NAME`, a distinct `disclose` decision and `POST /collect/ID`, not an HTTP grant.
+
+At approval, Clavigo checks the binding and reviewed secret version again. If the credential changed during review, the client must ask again. A scoped grant starts its own clock at approval. For example, a **five-minute pending request** can have a **two-minute decision window** and result in a **thirty-minute grant**. A session grant cannot outlive its session. A fixed GET or disclosure must also be used before the original request expires.
 
 An unmatched API call returns a refusal rather than generating a review prompt. This keeps a retrying application from repeatedly asking the operator for access. General automatic approval policies and configurable resource ceilings are [planned](PLAN.md), not implicit in a resource registration.
 
@@ -141,7 +155,7 @@ The vault uses SQLite with immediate write transactions. If two brokers sharing 
 
 SQLite puts credential versions and consumption records in the same failure domain. The trade-off is that writers serialize, even for unrelated resources. Clavigo keeps network I/O out of that critical section. Sharing a local database between broker processes is not a distributed grant store or a high-availability design.
 
-For scoped HTTP calls the broker sets `Clavigo-Use: committed` after the vault transaction succeeds. The relay adds `Clavigo-Upstream: response` only after receiving an upstream response. These are broker-generated headers, not headers copied from either peer. They let the CLI distinguish a local refusal, a dispatch failure and a provider error. If the connection drops before headers arrive the caller cannot infer accounting.
+For fixed and scoped HTTP calls the [adapter](../internal/broker/call.go) sets `Clavigo-Use: committed` when the vault transaction succeeded. It adds `Clavigo-Upstream: response` only when the relay received an upstream response. These are broker-generated headers, not headers copied from either peer. They let the CLI distinguish a local refusal, a dispatch failure and a provider error. If the connection drops before headers arrive the caller cannot infer accounting.
 
 The diagram shows an HTTP grant with one use. Both fixed and scoped HTTP calls decrement a finite budget. A disclosure instead deletes a separate single-use handoff record. An unlimited grant still produces a `use` event. A request rejected before authorization costs nothing; a provider failure after commit costs a use.
 
@@ -162,7 +176,7 @@ The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM. Authent
 
 | Change | Effect on authority |
 | --- | --- |
-| Ordinary restart | Pending forms disappear. Vault grants, consumed budgets and unexpired sessions persist, subject to current configuration. |
+| Ordinary restart or standalone lock and unlock | Pending requests disappear. Vault grants, consumed budgets and unexpired sessions persist, subject to current configuration. |
 | Move a secret | Its ID and bindings remain unchanged. |
 | Rotate or roll back | Both append a version. Pinned grants stop matching. Only API grants explicitly approved to follow replacements continue. |
 | Unbind and recreate a name | The new revision cannot use the old grants. Restart the broker to serve the new binding. |
@@ -208,9 +222,9 @@ Start with [CLI dispatch](../main.go). The following are the shortest audit path
 
 | Question | Implementation | Boundary test |
 | --- | --- | --- |
-| What does local setup create? | [Standalone defaults](../standalone.go) | [Standalone flow](../integration/standalone_test.go) |
+| What does local setup create? | [Defaults](../standalone.go), [API registration](../internal/vault/setup.go), [broker lifetime](../lifecycle.go) | [Standalone flow](../integration/standalone_test.go), [expiry and socket recovery](../lifecycle_test.go) |
 | Which listener accepts which operation? | [Server](../internal/broker/server.go), [client routes](../internal/broker/approval.go) | [Application proxy](../integration/proxy_test.go) |
-| Who can approve a proposal? | [Review and decision](../internal/broker/decision.go), [HTTP adapter](../internal/broker/operator.go), [Local identities](../internal/broker/local.go), [Terminal](../internal/broker/terminal.go), [OIDC](../internal/broker/oidc.go) | [Operator login](../integration/oidc_test.go) |
+| Who can approve a proposal? | [Review and decision](../internal/broker/decision.go), [HTTP adapter](../internal/broker/operator.go), [Local identities](../internal/broker/local.go), [Terminal](../internal/broker/terminal.go), [OIDC](../internal/broker/oidc.go) | [Terminal](../internal/broker/terminal_test.go), [mutual TLS](../internal/broker/local_test.go), [OIDC](../integration/oidc_test.go) |
 | Can a child switch projects or keep revoked access? | [Launcher](../internal/client/session.go), [broker context](../internal/broker/session.go), [session records](../internal/vault/sessions.go) | [Session access](../integration/session_test.go) |
 | Which grant and credential are selected? | [Subject matching](../internal/scope/context.go), [HTTP rules](../internal/scope/http.go), [routing](../internal/broker/api.go), [accounting](../internal/vault/access.go) | [Scoped API](../integration/access_test.go) |
 | What leaves the broker? | [Disclosure spend](../internal/vault/binding.go), [HTTPS relay](../internal/relay/https.go), [workload handoff](../internal/client/workload.go) | [Lost response](../integration/integration_test.go), [Linux delivery](../integration/workload_linux_test.go) |

@@ -15,8 +15,7 @@ These examples apply to **scoped API resources**. Fixed GETs use the same HTTP i
 In a fresh shell, build the binary and follow [Broker settings](README.md#broker-settings) for a disposable explicit configuration instead of standalone setup. Use the fresh vault so earlier approvals don’t affect the comparison. Register a fictional API and assign the `build-helper` client to both projects. Set membership on the broker, never in the checkout.
 
 ```bash
-printf %s 'disposable-example' | clavigo secrets put website/ci
-clavigo resources api builds website/ci https://ci.example.com
+printf %s 'disposable-example' | clavigo resources api builds https://ci.example.com
 export CLAVIGO_CONTEXTS='{
   "build-helper": {
     "machine": "dev-box",
@@ -35,6 +34,7 @@ clavigo grants add builds machine:dev-box permanent unlimited 'GET /status'
 clavigo grants add builds project:bakery permanent unlimited 'GET /bakery/runs'
 clavigo server builds &
 broker=$!
+printf 'Operator terminal: CLAVIGO_OPERATOR_FILE=%q ./clavigo review\n' "$CLAVIGO_OPERATOR_FILE"
 ```
 
 `grants add RESOURCE SUBJECT DURATION USES RULE...` is a host administration command. Each rule is a quoted method and path. These grants pin the current secret version. `permanent` removes the time limit; it does not override rotation, unbinding or revocation.
@@ -52,7 +52,9 @@ Multiple grants provide alternatives. Adding a narrower grant does not restrict 
 
 ## Client: use the context
 
-After `Listening`, start a shell for the inventory project. The launcher needs only the socket and the `build-helper` token. It gives the shell `CLAVIGO_SOCKET` and a temporary `CLAVIGO_CLIENT_TOKEN`. It does not configure the application’s base URL.
+After `Listening`, keep the printed operator command for the diagnostic step. A second terminal does **not** inherit the operator file setting. Do not copy the client token or vault settings into it.
+
+For this disposable exercise, continue in the parent shell. The launcher needs only the socket and the `build-helper` token. It gives the child `CLAVIGO_SOCKET` and a temporary `CLAVIGO_CLIENT_TOKEN`, not an application base URL. Start with the inventory project:
 
 ```bash
 clavigo shell --project stock --duration 30m
@@ -61,12 +63,13 @@ clavigo shell --project stock --duration 30m
 Inside the shell, check what the inventory project can do, then try to read the other project’s builds:
 
 ```bash
+clavigo status
 clavigo access list
 clavigo curl https://ci.example.com/bakery/runs
 exit
 ```
 
-Expect only `GET /status` and a local `403 Forbidden`. `clavigo curl` automatically uses the shell’s session token. Back in the parent shell, compare the online store:
+Expect `Mode: connected`, project `stock`, only `GET /status` and a local `403 Forbidden` for the other project’s runs. `clavigo curl` automatically uses the shell’s session token. Back in the parent shell, compare the online store:
 
 ```bash
 clavigo shell --project bakery --duration 30m
@@ -106,12 +109,10 @@ Inside it, `clavigo access list` initially shows no grants. Even `/status` is un
 
 ```bash
 clavigo access request builds --allow 'GET /diagnostics/42' \
-  --duration 10m --uses 1 --reason 'Check the failed confirmation email step'
-clavigo access list
-exit
+  --duration 5m --uses 1 --reason 'Check the failed confirmation email step'
 ```
 
-In a separate operator terminal, run `clavigo review` and grant the requested read. The list should now show just the report, with one use remaining. Exiting discards that unused permission. Back in the parent shell, run `clavigo access list`: only the machine grant applies.
+In a second trusted terminal at the repository root, run the operator command printed at startup. Verify `Isolated session`, the endpoint and `GET /diagnostics/42`, then type `grant`. In the isolated shell, run `clavigo access list`. Expect only the report with one use remaining. Type `exit` to discard that unused permission. Back in the parent shell, `clavigo access list` shows only the machine grant.
 
 The operator sees the session as the recipient. Approvals requested inside **any** session stay with that session and never outlive it. Outside a session, a scoped approval belongs to the original client name and token and can be inherited by its non-isolated sessions. Only a vault administrator can grant access to a whole project or machine.
 
@@ -119,7 +120,7 @@ The operator sees the session as the recipient. Approvals requested inside **any
 
 - `clavigo sessions list` and `clavigo sessions end ID` inspect and end sessions on the vault host. Ending one removes its own grants without consuming or revoking shared permissions.
 - `clavigo grants list` and `clavigo grants revoke ID` manage grants. The next call rechecks access, including in an already running process. A different matching grant may still authorize it.
-- Sessions default to one hour, with a minimum of one second and a maximum of 24 hours. Normal launcher exit requests cleanup. A crashed launcher can leave a session usable until expiry or administrative termination. A normal broker restart preserves sessions; backup recovery does not.
+- Sessions default to one hour, with a minimum of one second and a maximum of 24 hours. Normal launcher exit requests cleanup. A crashed launcher can leave a session usable until expiry or administrative termination. A restart preserves sessions subject to the original parent configuration; backup recovery does not. In standalone mode the broker’s 30-minute lifetime is independent of the session. A one-hour session cannot make calls while the broker is locked.
 - Expiry and revocation block new calls. They do not kill processes, cancel calls already dispatched or recall data.
 
 **A session is not an OS sandbox.** The launcher replaces `CLAVIGO_*` settings with a socket and a short-lived session token. Other environment variables, files, mounts and same-user process access can still expose credentials. A child token cannot create another session, but a process that obtains the parent token can. Run untrusted agents under separate OS controls.

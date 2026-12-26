@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 367" role="img" aria-labelledby="title desc">
-<title id="title">When does an approval become a spent grant?</title>
+<title id="title">When is a one-use grant spent?</title>
 <desc id="desc">Pending requests disappear on restart. A vault grant survives until expiry or invalidation. Committing the spend precedes dispatch, even if the response is lost.</desc>
 <style>text{font-family:Inter,Arial,sans-serif;fill:#192931}path,circle,rect{stroke-linecap:round;stroke-linejoin:round}</style>
 <defs>
@@ -9,7 +9,7 @@
 <marker id="a52636d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#52636d" stroke-width="1.4" fill="none"/></marker>
 </defs>
 <rect x="0" y="0" width="960" height="367" rx="0" fill="white" stroke="none" stroke-width="1.5"/>
-<text x="28" y="39" text-anchor="start" style="font-size:24px;fill:#192931;font-weight:600">When does an approval become a spent grant?</text>
+<text x="28" y="39" text-anchor="start" style="font-size:24px;fill:#192931;font-weight:600">When is a one-use grant spent?</text>
 <text x="28" y="82" text-anchor="start" style="font-size:18px;fill:#52636d;font-weight:600">In memory</text>
 <path d="M28 94h196" stroke="#52636d" stroke-width="1" fill="none"/>
 <text x="248" y="82" text-anchor="start" style="font-size:18px;fill:#30579a;font-weight:600">SQLite vault</text>
@@ -29,27 +29,27 @@
 <path d="M-8 0L-2 6 9 -6" stroke="#30579a" stroke-width="2" fill="none"/>
 </g>
 <text x="356" y="191" text-anchor="middle" style="font-size:19px;fill:#192931;font-weight:600">Approved</text>
-<text x="356" y="219" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">Bound to client,</text>
+<text x="356" y="219" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">Pins recipient,</text>
 <text x="356" y="241" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">revision and version</text>
 <g transform="translate(588 146)">
 <rect x="-13" y="-3" width="26" height="19" rx="4" fill="white" stroke="#30579a" stroke-width="1.5"/>
 <path d="M-8 -3V-9A8 8 0 0 1 8 -9V-3M0 4V9" stroke="#30579a" stroke-width="2" fill="none"/>
 </g>
 <text x="588" y="191" text-anchor="middle" style="font-size:19px;fill:#192931;font-weight:600">Spent</text>
-<text x="588" y="219" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">No uses left,</text>
-<text x="588" y="241" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">use recorded</text>
+<text x="588" y="219" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">Budget exhausted</text>
+<text x="588" y="241" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">Use recorded</text>
 <g transform="translate(833 146)">
 <path d="M-15 -13H15Q18 -13 18 -10V-3H-18V-10Q-18 -13 -15 -13ZM-18 3H18V10Q18 13 15 13H-15Q-18 13 -18 10ZM-12 -8H-9M-12 8H-9" stroke="#216958" stroke-width="2" fill="none"/>
 </g>
-<text x="833" y="191" text-anchor="middle" style="font-size:19px;fill:#192931;font-weight:600">Dispatched</text>
+<text x="833" y="191" text-anchor="middle" style="font-size:19px;fill:#192931;font-weight:600">Dispatch attempt</text>
 <text x="833" y="219" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">Send the request</text>
 <text x="833" y="241" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">over HTTPS</text>
 <path d="M145 146H329" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
 <text x="237" y="134" text-anchor="middle" style="font-size:16px;fill:#30579a;font-weight:400">Approve</text>
 <path d="M383 146H561" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
-<text x="472" y="134" text-anchor="middle" style="font-size:16px;fill:#30579a;font-weight:400">Call</text>
+<text x="472" y="134" text-anchor="middle" style="font-size:16px;fill:#30579a;font-weight:400">Call and commit</text>
 <path d="M615 146H806" stroke="#216958" stroke-width="1.6" fill="none" marker-end="url(#a216958)"/>
-<text x="710" y="134" text-anchor="middle" style="font-size:16px;fill:#216958;font-weight:400">Commit first</text>
+<text x="710" y="134" text-anchor="middle" style="font-size:16px;fill:#216958;font-weight:400">After commit</text>
 <path d="M118 270V301" stroke="#52636d" stroke-width="1.6" fill="none" marker-end="url(#a52636d)" stroke-dasharray="5 5"/>
 <text x="118" y="331" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:600">Lost on restart</text>
 <path d="M356 270V301" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)" stroke-dasharray="5 5"/>
