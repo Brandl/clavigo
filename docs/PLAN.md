@@ -15,11 +15,12 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 
 ## Signed updates and database migrations
 
-- [ ] Implement `clavigo update` with signed releases and a read-only `--check` that reports required migrations.
-  - [ ] Cover the first tagged schema (3) through schema 4 and require a tested migration path for each subsequent schema change.
-  - [ ] Require exclusive access on the vault host. Verify a protected recovery copy before migration and validate the resulting vault before activation.
+- [x] ~~Implement `clavigo update` with signed release verification and a read-only `--check` that reports required migrations.~~ (d21e835)
+  - [x] ~~Upgrade the first tagged schema (3) to 4, including verification against a vault initialized by the original binary.~~ (d21e835)
+  - [x] ~~Obtain SQLite exclusive access, verify an encrypted recovery snapshot and check the new schema before commit.~~ (d21e835)
+  - [ ] Provision the publisher’s offline key, configure its public key for release builds and verify a signed GitHub draft before publication.
   - [ ] Test interrupted updates, recovery of the matching binary and database, and refusal of unknown schemas. Verify credential versions, audit history and access limits without resurrecting revoked authority.
-  - [ ] Keep remote client updates independent of server upgrades. Test recovery from older supported snapshots without restoring grants.
+  - [x] ~~Keep remote client updates independent of server upgrades. Verify a schema 3 recovery snapshot using the matching binary and upgrade the restored database.~~ (d21e835)
 
 ## 0. Define what the operator approves
 
@@ -128,7 +129,7 @@ Review one milestone at a time. Checked entries describe work at the referenced 
   - [x] ~~Document `clavigo import PREFIX FILE` with nested paths and verify that listing a prefix respects case and whole path segments.~~ (a3a085e)
 - [x] ~~Make `secrets list`, `inspect` and `history` readable by default, with explicit JSON output for automation.~~ (7f2b24f)
 - [x] ~~Distinguish vault access from broker availability in status, provide offline command help and reject unknown commands before suggesting an unlock.~~ (7f2b24f)
-- [ ] Preview a second file’s mappings for a named profile without replacing existing assignments, comments or unrelated settings.
+- [x] ~~Preview and append a second file’s mappings for a new named profile without replacing existing assignments or comments.~~ (d61c1aa)
 - [x] ~~Keep production shell variables out of named profiles and prevent other manifest mappings from leaking into default launches.~~ (8644357)
 - [ ] Assess repeated password prompts for metadata inspection without caching unrestricted authority or skipping disclosure review.
 
@@ -145,15 +146,16 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 
 ## 3d. Find and consolidate credentials across existing projects
 
-- [ ] Inventory `.env` files under directories the developer explicitly selects. Start read-only and offline.
-  - [ ] Show file locations, variable names and unsupported assignments without displaying values. Do not follow symlinks outside the selected directories.
-  - [ ] Distinguish repeated values under different names from conflicting values under the same name. Do not persist value fingerprints or include them in reports.
-- [ ] Preview consolidation before writing. Let the developer choose which projects share a vault path and which keep independent credentials.
-  - [ ] Preserve each application’s variable names and profile boundaries. Never merge by name or value alone, overwrite a secret or delete a source file.
-  - [ ] Recheck inputs before committing. Explain how to recover from an interrupted import without duplicating secrets.
-- [ ] Show which project manifests and profiles reference a path before a move or rotation. Distinguish file references, broker bindings and observed use.
-  - [ ] Report the directories checked and any unreadable or stale references. Never imply that unscanned projects or other machines are covered.
-- [ ] Verify with a store and inventory app that share a shipping key but use different databases. Rotate shipping once and confirm both apps restart with the new key and their original databases.
+- [x] ~~Group credential, access, recovery and broker commands under `secrets`, `access`, `vault` and `server`. Share HTTP request and grant options.~~ (f685eab)
+- [x] ~~Inventory explicitly selected directories offline. Report skipped files and unsupported assignments without following symlinks or displaying values.~~ (d61c1aa)
+  - [x] ~~Distinguish repeated values from conflicting names without persisting fingerprints. Compare with current standalone values only on explicit request.~~ (d61c1aa)
+- [x] ~~Preview consolidation with explicit shared paths, preserving each application’s variable names and independent credentials. Never overwrite secrets or remove source files.~~ (d61c1aa)
+  - [x] ~~Recheck inputs and document recovery when the database and manifests cannot commit together.~~ (d61c1aa)
+- [x] ~~Find manifest and profile references in a selected tree. Report skipped files and check missing local paths.~~ (d61c1aa)
+  - [x] ~~Distinguish file references, broker bindings, stored permissions affected by rotation and recorded project disclosures.~~ (f685eab)
+- [x] ~~Verify two applications sharing a shipping key with distinct databases. Rotate once and restart both without the dotenv files.~~ (d61c1aa)
+- [x] ~~Report paths without references in the selected tree, expiring certificates, global API permissions and permanent unlimited grants without changing authority.~~ (8f42543)
+- [ ] Extend inventory to other explicitly supported configuration formats and evaluate cross-machine dependency reports without assuming directory claims are verified identities.
 
 ## 3e. Run a local agent
 
