@@ -166,6 +166,7 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 ## 5. Manage access across machines
 
 - [ ] Enroll a headless client by device code. Deliver approval links through an optional notification webhook.
+- [x] ~~Support manually enrolled TLS client certificates at a private gateway. Require the configured certificate during session calls and refuse to send a bearer when the gateway does not request it.~~ (35f27da)
 - [ ] Replace bootstrap bearer tokens with cryptographic machine enrollment and verified workload identities.
   - [ ] Disable a machine and verify its active sessions close and outstanding grants fail.
 - [x] ~~Authenticate local terminal reviews over a separate mTLS socket. Keep the master password off the wire and reserve browser review for OIDC.~~ (1f3734c)
