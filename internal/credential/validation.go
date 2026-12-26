@@ -21,6 +21,11 @@ func ValidToken(s string) bool { return bearerToken.MatchString(s) }
 
 const Disclosure = "--disclose"
 
+func ValidOrigin(origin string) bool {
+	u, err := HTTPS(origin)
+	return err == nil && origin == "https://"+u.Host && !strings.HasSuffix(origin, ":")
+}
+
 func HTTPS(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {

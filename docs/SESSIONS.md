@@ -79,7 +79,7 @@ Run `clavigo access list` inside this shell. Both `GET /status` and `GET /bakery
 
 For everyday work, launch the application directly instead of opening a shell. For example, with the [reporting script and its services configured](ACCESS.md#connect-an-ordinary-http-client), run `clavigo session run --project bakery -- python report.py`. The script needs its own matching permissions; the two grants above are just for comparing projects.
 
-`clavigo access list` reports the current identity, context and matching grants for the API broker on `CLAVIGO_SOCKET`. Interactive sessions print identity, project and expiry to stderr. `clavigo shell` uses the absolute path in `SHELL`, defaulting to `/bin/sh`. For automation, `clavigo access list --json` reports `remaining: -1` for unlimited uses and Unix nanoseconds for expiry; `0` means no grant deadline. Switching directories inside a running session does not switch projects. Exit the shell to end the session.
+`clavigo access list` reports the current identity, context and matching grants for the API broker on `CLAVIGO_SOCKET` or [the HTTPS gateway](ARCHITECTURE.md#remote-api-clients) selected by `CLAVIGO_BROKER`. The child keeps that endpoint, not the parent token. Interactive sessions print identity, project and expiry to stderr. `clavigo shell` uses the absolute path in `SHELL`, defaulting to `/bin/sh`. For automation, `clavigo access list --json` reports `remaining: -1` for unlimited uses and Unix nanoseconds for expiry; `0` means no grant deadline. Switching directories inside a running session does not switch projects. Exit the shell to end the session.
 
 ### Discover a project from a folder
 

@@ -17,10 +17,29 @@ import (
 	"github.com/Brandl/clavigo/internal/scope"
 )
 
-func unixTransport(socket string) *http.Transport {
-	return &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return new(net.Dialer).DialContext(ctx, "unix", socket)
-	}}
+// Endpoint is selected once, before reading credentials or starting a session.
+type Endpoint struct {
+	Socket string `json:"socket,omitempty"`
+	Broker string `json:"broker,omitempty"`
+}
+
+// One round trip, without environment proxies, redirects or connection reuse.
+// A GET can spend the last use of a grant even if its response is lost.
+func (e Endpoint) send(ctx context.Context, token, method, route string, body io.Reader) (*http.Response, error) {
+	origin := e.Broker
+	transport := &http.Transport{DisableKeepAlives: true, TLSHandshakeTimeout: 10 * time.Second}
+	if origin == "" {
+		origin = "http://clavigo"
+		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, "unix", e.Socket)
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, method, origin+route, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	return transport.RoundTrip(req)
 }
 
 func printResponse(body io.Reader) error {
@@ -46,7 +65,7 @@ func clientToken() (string, error) {
 	return token, nil
 }
 
-func Access(socket, name string, args []string) error {
+func (e Endpoint) Access(name string, args []string) error {
 	flags := flag.NewFlagSet("access request", flag.ContinueOnError)
 	duration := flags.String("duration", "5m", "grant lifetime or permanent")
 	uses := flags.String("uses", "1", "total calls or unlimited")
@@ -70,10 +89,10 @@ func Access(socket, name string, args []string) error {
 	if _, err := scope.Parse(text); err != nil {
 		return err
 	}
-	return exchange(socket, "/access/"+name, "/decision/", text, nil, func(body io.Reader) error { return showAccess(body, *asJSON, true) })
+	return e.exchange("/access/"+name, "/decision/", text, nil, func(body io.Reader) error { return showAccess(body, *asJSON, true) })
 }
 
-func exchange(socket, create, redeem, reason string, args []string, consume func(io.Reader) error) error {
+func (e Endpoint) exchange(create, redeem, reason string, args []string, consume func(io.Reader) error) error {
 	token, err := clientToken()
 	if err != nil {
 		return err
@@ -81,16 +100,10 @@ func exchange(socket, create, redeem, reason string, args []string, consume func
 	if len(reason) > 512 && !strings.HasPrefix(create, "/access/") {
 		return errors.New("reason exceeds 512 bytes")
 	}
-	transport := unixTransport(socket)
 	ctx, cancel := context.WithTimeout(context.Background(), 16*time.Minute)
 	defer cancel()
 	post := func(path, body string) (*http.Response, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://clavigo"+path, strings.NewReader(body))
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		return transport.RoundTrip(req)
+		return e.send(ctx, token, http.MethodPost, path, strings.NewReader(body))
 	}
 	created, err := post(create, reason)
 	if err != nil {

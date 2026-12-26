@@ -84,7 +84,7 @@ The grant ends after ten calls or fifteen minutes, whichever comes first. The pr
 ## Standalone or server?
 
 - **Standalone** is for your own workstation. Import secrets and run trusted apps without a background process. For brokered calls, `clavigo unlock` starts a local broker for up to 30 minutes. `clavigo lock` stops it sooner.
-- **Server** is for a broker you manage separately. `clavigo server NAME [NAME ...]` runs in the foreground until stopped. Clients use a local Unix socket and their own tokens. You decide which OS accounts or containers can reach the vault files.
+- **Server** is for a broker you manage separately. `clavigo server NAME [NAME ...]` runs in the foreground until stopped. API clients use their own tokens over a Unix socket or a [private HTTPS gateway](docs/ARCHITECTURE.md#remote-api-clients) (source builds after the first alpha).
 
 [Set up either mode and verify access](docs/ARCHITECTURE.md#standalone-or-server)
 

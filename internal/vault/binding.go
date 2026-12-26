@@ -41,7 +41,7 @@ func (v *vault) bindTx(tx *sql.Tx, name, path, field, target string, api bool) e
 		return errors.New("invalid name, path or field")
 	}
 	if api {
-		if !validOrigin(target) {
+		if !credential.ValidOrigin(target) {
 			return errors.New("API origin must be https://host[:port] without a path")
 		}
 		target = "api+" + target

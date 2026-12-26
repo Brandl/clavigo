@@ -15,7 +15,7 @@ import (
 
 func borrow(socket, name, reason string, args []string) ([]byte, error) {
 	var value []byte
-	err := exchange(socket, "/disclosures/"+name, "/collect/", reason, args, func(body io.Reader) error {
+	err := (Endpoint{Socket: socket}).exchange("/disclosures/"+name, "/collect/", reason, args, func(body io.Reader) error {
 		var err error
 		value, err = credential.Read(body)
 		return err

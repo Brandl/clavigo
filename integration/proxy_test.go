@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,53 @@ import (
 	"testing"
 	"time"
 )
+
+func gatewayEnv(t *testing.T, edge *httptest.Server) []string {
+	t.Helper()
+	ca := filepath.Join(t.TempDir(), "edge.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: edge.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return []string{"CLAVIGO_BROKER=" + edge.URL, "SSL_CERT_FILE=" + ca}
+}
+
+func TestRemoteBoundary(t *testing.T) {
+	binary := build(t)
+	var calls atomic.Int32
+	edge := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path != "/broker/builds/runs" || r.Header.Get("Authorization") != "Bearer "+clientToken {
+			t.Error("unexpected gateway request")
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+	}))
+	defer edge.Close()
+	fail := func(env []string, want string, args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), binary, args...)
+		cmd.Env = append(env, "CLAVIGO_CLIENT_TOKEN="+clientToken)
+		out, err := cmd.Output()
+		exit, failed := err.(*exec.ExitError)
+		if !failed || len(out) != 0 || !strings.Contains(string(exit.Stderr), want) || !strings.Contains(string(exit.Stderr), "clavigo help agents") {
+			t.Fatalf("expected %q for %v, got %v", want, args, err)
+		}
+	}
+	for _, origin := range []string{"", "http://broker.example.com", "https://user@broker.example.com", edge.URL + "/path", edge.URL + "?", edge.URL + "#fragment"} {
+		fail([]string{"CLAVIGO_BROKER=" + origin}, "HTTPS origin", "status")
+	}
+	env := gatewayEnv(t, edge)
+	fail(append(env, "CLAVIGO_SOCKET="), "choose either", "status")
+	for _, args := range [][]string{{"review"}, {"unlock"}, {"vault", "init"}, {"run", "--secret", "builds:TOKEN", "--", "true"}, {"materialize", "builds", "/tmp/key"}} {
+		fail(env, "API clients only", args...)
+	}
+	fail(env[:1:1], "certificate", "status")
+	fail(env, "outcome unknown", "curl", "https://builds/runs")
+	edge.Close()
+	fail(env, "broker connection failed", "curl", "https://builds/runs")
+	if calls.Load() != 1 {
+		t.Fatalf("gateway received %d calls; want only the initial GET", calls.Load())
+	}
+}
 
 func TestApplicationProxy(t *testing.T) {
 	binary := build(t)
@@ -90,10 +138,18 @@ func TestApplicationProxy(t *testing.T) {
 	if d.proxy == "" {
 		t.Fatal("missing proxy address")
 	}
+	// Terminate TLS separately from the broker, just as a private gateway would.
+	proxy := &httputil.ReverseProxy{Transport: unixTransport(d.socket), Rewrite: func(r *httputil.ProxyRequest) {
+		r.Out.URL.Scheme, r.Out.URL.Host = "http", "clavigo"
+	}}
+	edge := httptest.NewTLSServer(proxy)
+	defer edge.Close()
+	remote := gatewayEnv(t, edge)
+	clientEnv := []string{"CLAVIGO_SOCKET=" + d.socket}
 	curl := func(token, stdin, want string, args ...string) {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), binary, append([]string{"curl"}, args...)...)
-		cmd.Env = []string{"CLAVIGO_CLIENT_TOKEN=" + token, "CLAVIGO_SOCKET=" + d.socket}
+		cmd.Env = append(clientEnv, "CLAVIGO_CLIENT_TOKEN="+token)
 		cmd.Stdin = strings.NewReader(stdin)
 		out, err := cmd.Output()
 		if exit, ok := err.(*exec.ExitError); ok && len(out) == 0 && (strings.HasPrefix(want, "broker:") || strings.HasPrefix(want, "upstream:")) && strings.HasPrefix(string(exit.Stderr), want) && strings.HasSuffix(string(exit.Stderr), "\nAgent guide: clavigo help agents\n") && !strings.Contains(string(exit.Stderr), "private upstream error") {
@@ -161,7 +217,7 @@ func TestApplicationProxy(t *testing.T) {
 	send("builds/v1/builds", "GET", clientToken, "", 200, "builds")
 	// The second resource must show its own destination and use its own key.
 	cmd := exec.CommandContext(t.Context(), binary, "access", "request", "reports", "--uses", "3", "--allow", "POST /v1/reports")
-	cmd.Env = []string{"CLAVIGO_CLIENT_TOKEN=" + clientToken, "CLAVIGO_SOCKET=" + d.socket}
+	cmd.Env = append(remote, "CLAVIGO_CLIENT_TOKEN="+clientToken)
 	_, _, err = d.approvedCommand(t, cmd, func(link string) {
 		body := d.review(t, link, "1\n5m\n3\nn\ngrant")
 		if !strings.Contains(body, report.URL) || strings.Contains(body, buildAPI.URL) {
@@ -179,6 +235,7 @@ func TestApplicationProxy(t *testing.T) {
 	if !regexp.MustCompile(`"resource":"reports"[^\n]*"remaining":1}`).MatchString(admin("", "grants", "list")) {
 		t.Fatal("expected one remaining use")
 	}
+	clientEnv = remote
 	curl(clientToken, payload, `{"saved":true}`, "-X", "POST", "--json", "@-", url)
 	curl(clientToken, "", "broker: 403 Forbidden; check clavigo access list\nTo request this operation: clavigo access request reports --allow 'POST /v1/reports'", url, "--json", payload)
 	send(route, "POST", clientToken, payload, 403, "")
@@ -227,6 +284,14 @@ func TestApplicationProxy(t *testing.T) {
 	send("builds/redirect", "GET", clientToken, "", 307, "")
 	curl(clientToken, "", "builds", buildAPI.URL+"/v1/builds")
 	curl(clientToken, "", "upstream: 404 Not Found; use consumed", buildAPI.URL+"/missing")
+	// The child must use the same gateway and a session, not the parent token.
+	child := exec.CommandContext(t.Context(), binary, "session", "run", "--", binary, "status", "--json")
+	child.Env = append(remote, "CLAVIGO_CLIENT_TOKEN="+clientToken)
+	out, err := child.Output()
+	var state struct{ Broker, Socket, Identity, Session string }
+	if err != nil || json.Unmarshal(out, &state) != nil || state.Broker != edge.URL || state.Socket != "" || state.Identity != "worker" || state.Session == "" {
+		t.Fatalf("remote session status: %v, %s", err, out)
+	}
 	if builds.Load() != 6 || reports.Load() != 3 {
 		t.Fatal("unexpected upstream count")
 	}

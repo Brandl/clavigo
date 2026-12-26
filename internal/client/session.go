@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -24,15 +23,10 @@ import (
 
 const AgentHint = "Agent guide: clavigo help agents"
 
-func control(socket, token, method, path string, body []byte) ([]byte, error) {
+func (e Endpoint) control(token, method, path string, body []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, "http://clavigo"+path, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := unixTransport(socket).RoundTrip(req)
+	resp, err := e.send(ctx, token, method, path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -43,12 +37,12 @@ func control(socket, token, method, path string, body []byte) ([]byte, error) {
 	return io.ReadAll(resp.Body)
 }
 
-func Status(socket string, asJSON bool) error {
+func (e Endpoint) Status(asJSON bool) error {
 	token, err := clientToken()
 	if err != nil {
 		return err
 	}
-	data, err := control(socket, token, "GET", "/status", nil)
+	data, err := e.control(token, "GET", "/status", nil)
 	if err != nil {
 		return err
 	}
@@ -58,21 +52,25 @@ func Status(socket string, asJSON bool) error {
 	}
 	if asJSON {
 		return json.NewEncoder(os.Stdout).Encode(struct {
-			Mode   string `json:"mode"`
-			Socket string `json:"socket"`
+			Mode string `json:"mode"`
+			Endpoint
 			scope.Context
-		}{"connected", socket, c})
+		}{"connected", e, c})
 	}
-	fmt.Printf("Mode: connected\nSocket: %s\n%s\n", socket, contextLine(c))
+	address := "Socket: " + e.Socket
+	if e.Broker != "" {
+		address = "Broker: " + e.Broker
+	}
+	fmt.Printf("Mode: connected\n%s\n%s\n", address, contextLine(c))
 	return nil
 }
 
-func List(socket string, asJSON bool) error {
+func (e Endpoint) List(asJSON bool) error {
 	token, err := clientToken()
 	if err != nil {
 		return err
 	}
-	data, err := control(socket, token, "GET", "/access", nil)
+	data, err := e.control(token, "GET", "/access", nil)
 	if err != nil {
 		return err
 	}
@@ -115,7 +113,7 @@ func discover() (string, error) {
 	}
 }
 
-func Session(socket string, args []string, shell bool) error {
+func (e Endpoint) Session(args []string, shell bool) error {
 	flags := flag.NewFlagSet("session run", flag.ContinueOnError)
 	project := flags.String("project", "", "authorized project")
 	isolated := flags.Bool("isolated", false, "suppress all inherited grants")
@@ -157,18 +155,22 @@ func Session(socket string, args []string, shell bool) error {
 		Isolated bool
 		Duration string
 	}{*project, *isolated, duration.String()})
-	session, err := control(socket, token, "POST", "/sessions", body)
+	session, err := e.control(token, "POST", "/sessions", body)
 	if err != nil {
 		return err
 	}
 	if !credential.ValidToken(string(session)) {
 		return errors.New("invalid session response")
 	}
+	end := func() error {
+		_, err := e.control(string(session), "DELETE", "/sessions/current", nil)
+		return err
+	}
 	if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd())) {
-		data, err := control(socket, string(session), "GET", "/access", nil)
+		data, err := e.control(string(session), "GET", "/access", nil)
 		var state scope.Access
 		if err != nil || json.Unmarshal(data, &state) != nil {
-			_, _ = control(socket, string(session), "DELETE", "/sessions/current", nil)
+			_ = end()
 			return errors.New("could not confirm session context")
 		}
 		fmt.Fprintln(os.Stderr, contextLine(state.Context))
@@ -180,7 +182,11 @@ func Session(socket string, args []string, shell bool) error {
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
-	cmd.Env = append(cmd.Env, "CLAVIGO_SOCKET="+socket, "CLAVIGO_CLIENT_TOKEN="+string(session))
+	destination := "CLAVIGO_SOCKET=" + e.Socket
+	if e.Broker != "" {
+		destination = "CLAVIGO_BROKER=" + e.Broker
+	}
+	cmd.Env = append(cmd.Env, destination, "CLAVIGO_CLIENT_TOKEN="+string(session))
 	// Keep the launcher alive long enough to revoke the session on interrupt.
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
@@ -193,13 +199,12 @@ func Session(socket string, args []string, shell bool) error {
 		case runErr = <-done:
 		case sig := <-signals:
 			_ = cmd.Process.Signal(sig)
-			_, _ = control(socket, string(session), "DELETE", "/sessions/current", nil)
+			_ = end()
 			signal.Stop(signals)
 			return <-done
 		}
 	}
-	_, endErr := control(socket, string(session), "DELETE", "/sessions/current", nil)
-	if endErr != nil {
+	if endErr := end(); endErr != nil {
 		fmt.Fprintln(os.Stderr, "Could not confirm session cleanup:", endErr)
 		fmt.Fprintln(os.Stderr, AgentHint)
 	}

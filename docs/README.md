@@ -13,6 +13,7 @@
 | Back up the vault or recover it on another host | [Backup and recovery](VAULT.md#recover-without-reviving-access) |
 | Choose a standalone or managed broker | [Setup, client access and shutdown](ARCHITECTURE.md#standalone-or-server) |
 | Start, inspect or lock the local broker | [Standalone setup](#standalone-setup) · [Check what is running](#check-what-is-running) |
+| Connect a CLI to a broker on another machine | [Private HTTPS gateway](ARCHITECTURE.md#remote-api-clients) |
 | Review a pending request | [Terminal and OIDC review](#operator-authentication) |
 | Use Clavigo as an agent or recover from a failed call | [Agent guide](AGENT-GUIDE.md) · `clavigo help agents` |
 | See an approval without a provider account | [Try it locally](#try-it-locally) |

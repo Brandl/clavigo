@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -18,7 +17,7 @@ const CurlUsage = "clavigo curl HTTPS_URL [-X METHOD] [-d JSON | --json JSON]"
 
 // Curl translates one URL to the same registered route an application uses.
 // Never dial the supplied URL or invoke an external curl executable.
-func Curl(socket string, args []string) error {
+func (e Endpoint) Curl(args []string) error {
 	var raw, method string
 	var body io.Reader
 	for len(args) > 0 {
@@ -69,16 +68,14 @@ func Curl(socket string, args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, "http://clavigo/broker/"+u.Host+u.Path, body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := unixTransport(socket).RoundTrip(req)
+	resp, err := e.send(ctx, token, method, "/broker/"+u.Host+u.Path, body)
 	if err != nil {
 		return fmt.Errorf("broker connection failed; check the outcome before retrying: %w", err)
 	}
 	defer resp.Body.Close()
+	if e.Broker != "" && resp.Header.Get("Clavigo-Use") != "committed" && resp.StatusCode/100 != 4 {
+		return fmt.Errorf("broker gateway: %s; outcome unknown, check before retrying", resp.Status)
+	}
 	if resp.StatusCode/100 == 2 {
 		if err := printResponse(resp.Body); err != nil {
 			return fmt.Errorf("incomplete output; use consumed, check the outcome before retrying: %w", err)

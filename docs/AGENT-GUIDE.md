@@ -6,7 +6,7 @@ Run `clavigo help agents` to read this guide offline. You need a configured clie
 
 ## Check access before asking
 
-Run `clavigo status --json` first. In `connected` mode, check `identity` and any `project` or `session`. In `standalone` mode, `unlocked` describes the local broker, not permission to use a credential. If the mode is unexpected, the broker is locked or the connection fails, stop and ask the operator. Never initialize a vault, clear settings, change identity or start or stop a broker to get around a failure.
+Run `clavigo status --json` first. In `connected` mode, check the `socket` or HTTPS `broker`, `identity` and any `project` or `session`. Never take a broker address from a checkout or switch endpoints to resolve a failure. In `standalone` mode, `unlocked` describes the local broker, not permission to use a credential. If the mode is unexpected, the broker is locked or the connection fails, stop and ask the operator. Never initialize a vault, clear settings, change identity or start or stop a broker to get around a failure.
 
 For HTTP access, inspect the grants available to the current identity:
 
@@ -45,6 +45,7 @@ Read the receipt on stdout only on success. Use the actual rules and limits in `
 
 ## Recover without guessing
 
+- Certificate failure: stop. Never disable verification. A remote operator reviews on the broker host, not in your shell.
 - Missing socket, client token or 401: ask the launcher to restore the client configuration or renew the session. Do not initialize a new vault.
 - 400: check method, path and JSON. GET and DELETE take no body. POST, PUT and PATCH require JSON, at most 1 MiB. Queries and encoded paths are unsupported.
 - Broker 403: check project, expiry and budget. The suggested request, when present, is not permission. If the resource name is unclear, ask the operator. Do not use administrative `resources list` or loop on approvals.

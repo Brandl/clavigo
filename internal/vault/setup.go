@@ -10,15 +10,10 @@ import (
 	"github.com/Brandl/clavigo/internal/credential"
 )
 
-func validOrigin(origin string) bool {
-	u, err := credential.HTTPS(origin)
-	return err == nil && origin == "https://"+u.Host
-}
-
 // Refuse existing paths, including deleted secrets. The preflight avoids an
 // unnecessary secret prompt; the transaction repeats it to close the race.
 func (v *vault) createAPI(name, origin string) error {
-	if !credential.ValidName(name) || !validPath(name) || !validOrigin(origin) {
+	if !credential.ValidName(name) || !validPath(name) || !credential.ValidOrigin(origin) {
 		return errors.New("use clavigo resources api NAME https://host[:port] without a path")
 	}
 	const check = `SELECT EXISTS(SELECT 1 FROM resources WHERE name=?1), EXISTS(SELECT 1 FROM secrets WHERE path=?1)`

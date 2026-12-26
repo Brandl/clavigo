@@ -37,7 +37,9 @@ const usage = `usage: clavigo --version
        clavigo access request NAME [--json] --allow 'METHOD /path' [--duration 5m] [--uses 1] [--reason TEXT]
        clavigo run --secret NAME:VARIABLE [--report-command] -- COMMAND [ARG...]
        clavigo materialize NAME PATH
-` + vault.Usage
+` + vault.Usage + `
+API clients: set either CLAVIGO_SOCKET or CLAVIGO_BROKER=https://broker.example.com
+and a client token file (CLAVIGO_CLIENT_TOKEN_FILE)`
 
 var errUnknownCommand = errors.New("unknown command; see clavigo --help")
 
@@ -116,6 +118,20 @@ func run(argv []string) error {
 		return commandHelp("secrets " + first)
 	}
 
+	remote, configured := os.LookupEnv("CLAVIGO_BROKER")
+	if configured {
+		if _, ok := os.LookupEnv("CLAVIGO_SOCKET"); ok {
+			return errors.New("choose either CLAVIGO_BROKER or CLAVIGO_SOCKET")
+		}
+		if !credential.ValidOrigin(remote) {
+			return errors.New("CLAVIGO_BROKER must be an HTTPS origin without a path, user info, query or fragment")
+		}
+		switch cmd {
+		case "status", "access", "curl", "session", "shell":
+		default:
+			return errors.New("CLAVIGO_BROKER supports API clients only; administration, review and plaintext delivery must stay local")
+		}
+	}
 	_, passwordFD := os.LookupEnv("CLAVIGO_PASSWORD_FD")
 	switch {
 	case cmd == "init" && n == 0:
@@ -158,7 +174,7 @@ func run(argv []string) error {
 
 	// Bind arguments before checking for a live broker. A typo must not
 	// prompt the caller to unlock anything.
-	var invoke func(string) error
+	var invoke func(client.Endpoint) error
 	switch cmd {
 	case "access":
 		switch {
@@ -166,16 +182,16 @@ func run(argv []string) error {
 			if !credential.ValidName(args[1]) {
 				return errors.New("expected a registered resource name, not a URL; clavigo curl reports the name on an eligible denied call")
 			}
-			invoke = func(socket string) error { return client.Access(socket, args[1], args[2:]) }
+			invoke = func(e client.Endpoint) error { return e.Access(args[1], args[2:]) }
 		case first == "list" && (n == 1 || n == 2 && args[1] == "--json"):
-			invoke = func(socket string) error { return client.List(socket, n == 2) }
+			invoke = func(e client.Endpoint) error { return e.List(n == 2) }
 		}
 	case "session":
 		if first == "run" && n >= 3 {
-			invoke = func(socket string) error { return client.Session(socket, args[1:], false) }
+			invoke = func(e client.Endpoint) error { return e.Session(args[1:], false) }
 		}
 	case "shell":
-		invoke = func(socket string) error { return client.Session(socket, args, true) }
+		invoke = func(e client.Endpoint) error { return e.Session(args, true) }
 	case "run":
 		sep := 2
 		report := n > 2 && args[2] == "--report-command"
@@ -183,19 +199,19 @@ func run(argv []string) error {
 			sep++
 		}
 		if n > sep+1 && args[sep] == "--" {
-			invoke = func(socket string) error { return client.Run(socket, args[1], args[sep+1:], report) }
+			invoke = func(e client.Endpoint) error { return client.Run(e.Socket, args[1], args[sep+1:], report) }
 		}
 	case "materialize":
 		if n == 2 && credential.ValidName(first) {
-			invoke = func(socket string) error { return client.Materialize(socket, first, args[1]) }
+			invoke = func(e client.Endpoint) error { return client.Materialize(e.Socket, first, args[1]) }
 		}
 	case "review":
 		if n == 0 || n == 1 && first != "" {
-			invoke = func(string) error { return broker.Review(os.Getenv("CLAVIGO_OPERATOR_FILE"), first) }
+			invoke = func(client.Endpoint) error { return broker.Review(os.Getenv("CLAVIGO_OPERATOR_FILE"), first) }
 		}
 	case "curl":
 		if n > 0 {
-			invoke = func(socket string) error { return client.Curl(socket, args) }
+			invoke = func(e client.Endpoint) error { return e.Curl(args) }
 		}
 	case "server", "_serve", "lock", "unlock", "status":
 		// Lifecycle commands do not require a live broker.
@@ -210,8 +226,9 @@ func run(argv []string) error {
 		return err
 	}
 	socket := os.Getenv("CLAVIGO_SOCKET")
-	if socket == "" && cmd != "review" {
-		return errors.New("set CLAVIGO_SOCKET inside a private directory")
+	endpoint := client.Endpoint{Socket: socket, Broker: remote}
+	if socket == "" && !configured && cmd != "review" {
+		return errors.New("set CLAVIGO_SOCKET inside a private directory or configure CLAVIGO_BROKER for HTTPS API access")
 	}
 	dir := filepath.Dir(socket)
 	switch {
@@ -227,7 +244,7 @@ func run(argv []string) error {
 		if local {
 			return localStatus(dir, n == 1)
 		}
-		return client.Status(socket, n == 1)
+		return endpoint.Status(n == 1)
 	}
 	if invoke == nil {
 		return fmt.Errorf("invalid arguments; see clavigo %s --help", cmd)
@@ -241,5 +258,5 @@ func run(argv []string) error {
 			return errors.New("standalone broker locked; run clavigo unlock NAME [NAME ...]")
 		}
 	}
-	return invoke(socket)
+	return invoke(endpoint)
 }

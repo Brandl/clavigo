@@ -6,7 +6,7 @@ A bakery uses the same CI provider for its online store and inventory system. A 
 
 The agent runs `clavigo curl https://ci.example.com/runs/42/jobs`. The URL identifies a service, but **it doesn't tell Clavigo which account to use or whether the caller is allowed to use one at all**.
 
-This guide follows that request through the working broker. [The planned agent architecture](#where-the-local-agent-fits) explains how the same decision could move off the workstation. There is no separate agent daemon or remote broker transport today.
+This guide follows that request through the working broker. The CLI can use a local socket or [one private HTTPS gateway](#remote-api-clients). [Routing across multiple brokers](#where-the-local-agent-fits) is still a design proposal.
 
 [Standalone or server](#standalone-or-server) · [Runtime](#what-runs-today) · [Approvals](#what-an-approval-means) · [Sessions](#how-a-session-gets-its-permissions) · [Request trace](#follow-one-api-call) · [Failure semantics](#why-the-broker-spends-before-dispatch) · [Recovery](#what-survives-a-restart-or-restore) · [Future deployments](#where-the-local-agent-fits)
 
@@ -61,6 +61,27 @@ export CLAVIGO_OPERATOR_FILE="$work/operator.json"
 
 After [verifying access](#verify-access), press Ctrl-C in the broker terminal. To restart, rerun `clavigo server builds` there. For a managed installation, use persistent private paths and have the service manager start and stop that foreground command, not `unlock` or `lock`. Keep the vault, key, client map and operator files outside the client’s reach. [Separate the client’s mounts](WORKLOADS.md#start-a-process) before testing an untrusted workload.
 
+### Remote API clients
+
+**Requires a build newer than `v0.1.0-alpha.1`.** To keep the provider key on the server, run an API broker there and put a private HTTPS gateway in front of its **client Unix socket**. The CLI authenticates the gateway with the system certificate trust store. The broker authenticates the client with its bearer token, not with a machine certificate or a forwarded identity header.
+
+**On the broker host:** give the gateway a dedicated socket directory, separate from the vault, client tokens and operator files. Forward to an API broker only. Never mount the review socket or forward a disclosure broker, OIDC listener or loopback application proxy. The gateway can read bearer tokens, API bodies and responses. Treat it as trusted infrastructure and keep request details out of logs.
+
+Restrict the listener to the private network. Preserve methods, raw paths, `Authorization`, `Location` and `Clavigo-*` response headers. Disable caching, redirects, retries and upstream connection reuse. Allow up to 16 minutes for a pending decision. Retrying even a GET can spend another use. Test that the endpoint is unreachable from outside the private network.
+
+**On the client:** start in a clean shell without `CLAVIGO_SOCKET`. Get the gateway origin and a private token file from the administrator, not from a checkout. Substitute both values below:
+
+```bash
+export CLAVIGO_BROKER=https://broker.example.com
+export CLAVIGO_CLIENT_TOKEN_FILE="$HOME/.config/clavigo/build-helper"
+clavigo status --json
+clavigo access list --json
+```
+
+Check `broker` and `identity` before [requesting access](#verify-access). The operator still reviews on the broker host. `clavigo curl` takes the **provider URL**, not the gateway URL. `session run` and `shell` pass the selected gateway and a temporary token to the child. No proxy environment variables, redirects or fallback broker are used.
+
+This connection supports API operations only. It cannot import a project, administer the vault, approve requests or deliver plaintext via `run --secret` or `materialize`. To disconnect, end the client session and close the shell. That does not revoke the client token or standing grants.
+
 ### Verify access
 
 In the client terminal (your ordinary shell for standalone), request one read:
@@ -91,7 +112,7 @@ Both setups serve only named vault bindings: any combination of fixed and scoped
 | Loopback review UI, `CLAVIGO_LISTEN` | OIDC operator only | Authenticate through the identity provider and decide one request. The review link is not a bearer credential. |
 | Host CLI with database and key files | The vault administrator | Manage secrets and bindings, issue shared grants, revoke access and recover the vault. These operations do not require operator approval. |
 
-[`clavigo curl`](../internal/client/curl.go) translates an HTTPS URL into a `/broker/` request on the Unix socket. It does not need the optional application listener. The application listener and Unix socket use the **same authorization and dispatch code**. Adding a local HTTP endpoint lets existing clients use the broker without creating another way to grant access. The listener is off by default. Local HTTP does not authenticate the server; prefer the private socket on shared hosts.
+[`clavigo curl`](../internal/client/curl.go) translates a provider URL into a `/broker/` request on the client socket, directly or through the HTTPS gateway. It does not need the optional application listener. The application listener and Unix socket use the **same authorization and dispatch code**. Adding a local HTTP endpoint lets existing clients use the broker without creating another way to grant access. The listener is off by default. Local HTTP does not authenticate the server; prefer the private socket on shared hosts.
 
 The Unix socket also carries **control operations** such as issuing a child session and submitting a proposal. Keeping these off the application listener reduces the exposed interface. It does not turn a parent token into a restricted token: a holder with socket access can still exercise its full authority. Give an application a child session when it should not be able to start one itself.
 
@@ -103,10 +124,10 @@ Standalone means **no external service required**, not unrestricted direct vault
 
 1. **Register.** [New API setup](../internal/vault/setup.go) commits the secret and its binding in one transaction. If a subsequent `--unlock` fails, the registration remains. Check `status` and retry `unlock`, not registration.
 2. **Unlock.** The CLI passes the password through a private inherited pipe, waits for listener readiness and returns. The broker holds an exclusive kernel lock on the private directory. `unlocked.json` records resource names and a deadline, not key material. The CLI does not start a broker on a failed API call.
-3. **Inspect.** Standalone `status` checks the directory lock and reads the lease. A stale file alone is insufficient. Connected `status` authenticates to the configured socket. Neither result proves the caller has access to a particular operation.
+3. **Inspect.** Standalone `status` checks the directory lock and reads the lease. A stale file alone is insufficient. Connected `status` authenticates through the selected socket or gateway. Neither result proves the caller has access to a particular operation.
 4. **Lock.** The CLI removes the lease and waits for the directory lock to be released. The broker checks the lease every 250 ms and stops after 30 minutes even if busy. [Grant deadlines keep running](README.md#check-what-is-running). A lock neither revokes a grant nor recalls a committed operation.
 
-For protected local use, the broker should run under a separate OS identity. For remote use, the target is an explicitly enrolled HTTPS broker. Neither deployment is automatic today. An unavailable broker must never trigger direct vault access, a change of identity or routing to a different broker.
+For protected local use, the broker should run under a separate OS identity. Remote machine enrollment and mutual TLS for API clients are not implemented. An unavailable broker must never trigger direct vault access, a change of identity or routing to a different broker.
 
 All deployments should share one decision and execution path. Transport adapters authenticate peers, parse inputs and render results. The broker owns review proofs, grant selection and authorization; the vault commits spending before dispatch. Keep the current review and application interfaces separate until a replacement preserves those boundaries. See [server security](SECURITY.md#server-security-authenticate-separately-authorize-every-operation).
 
@@ -138,7 +159,7 @@ These are separate bindings, not options a caller can switch between. Both HTTP 
 
 ### How a proposal becomes a grant
 
-An administrator can issue a shared **scoped** API grant directly. Otherwise a client asks for access over the Unix socket. The broker records the authenticated context, resource revision, current credential version, proposal and request deadline. Pending requests live in memory.
+An administrator can issue a shared **scoped** API grant directly. Otherwise a client asks for access through the client interface. The broker records the authenticated context, resource revision, current credential version, proposal and request deadline. Pending requests live in memory.
 
 For HTTP access, `POST /access/NAME` returns a review location. The client prints a terminal command and request ID or an OIDC link on stderr, then waits on `POST /decision/ID`. The local terminal uses `GET /review` on the **operator socket**, not the client socket. Listing returns summaries without issuing proofs. The selection refers to a stable ID, never a row number in a changing queue.
 
@@ -154,7 +175,7 @@ The broker maps an authenticated client token to a name. The operator may assign
 
 `clavigo shell` and `clavigo session run` use the same launcher. Both can select an explicit project or discover one from the nearest mapped ancestor of the resolved working directory. `CLAVIGO_PROJECTS` is a launcher preference. The broker checks membership independently. Moving to another folder after launch cannot change the active project, and the repository cannot grant itself access.
 
-The launcher passes the child a fresh session token and socket instead of the parent’s `CLAVIGO_*` settings. The vault stores a digest of the random token, the session context and a fingerprint of the issuing client configuration. On each call the broker checks the session against its current configuration. A session token cannot start another session.
+The launcher passes the child a fresh session token and the same socket or gateway instead of the parent’s `CLAVIGO_*` settings. The vault stores a digest of the random token, the session context and a fingerprint of the issuing client configuration. On each call the broker checks the session against its current configuration. A session token cannot start another session.
 
 ### Inheritance is a lookup, not a copy
 

@@ -49,7 +49,7 @@ With the broker running and [access granted](#let-the-agent-propose-a-scope), us
 clavigo curl https://ci.example.com/runs/42/jobs
 ```
 
-`clavigo curl` sends the request to `/broker/ci.example.com/runs/42/jobs` over `CLAVIGO_SOCKET`. It uses the current client or session token. It never dials the URL itself, runs external curl or needs a TCP listener. The broker selects the registered account and injects its credential. A missing grant returns `403` without prompting. If the host matches multiple eligible accounts (`409`), use the registered alias in the host position: `clavigo curl https://builds/runs/42/jobs`. An alias is a broker route, not a DNS name. Use it only with `clavigo curl` or as a route under `/broker/`, never as an ordinary direct URL.
+`clavigo curl` sends the request to `/broker/ci.example.com/runs/42/jobs` over `CLAVIGO_SOCKET` or through a [private HTTPS gateway](ARCHITECTURE.md#remote-api-clients). It uses the current client or session token. It never dials the provider directly or runs external curl. The broker selects the registered account and injects its credential. A missing grant returns `403` without prompting. If the host matches multiple eligible accounts (`409`), use the registered alias in the host position: `clavigo curl https://builds/runs/42/jobs`. An alias is a broker route, not a DNS name. Use it only with `clavigo curl` or as a route under `/broker/`, never as an ordinary direct URL.
 
 For writes, `-d` (`--data`) and `--json` both send JSON and default to POST. `-X` (`--request`) selects another method. For example, with separate permission to rerun a build:
 
@@ -138,7 +138,7 @@ To test without external accounts, run `CGO_ENABLED=0 GOPROXY=off go test -count
 
 ## Let the agent propose a scope
 
-Standalone clients need no environment setup. For an explicitly configured client, set `CLAVIGO_SOCKET` and either `CLAVIGO_CLIENT_TOKEN` or `CLAVIGO_CLIENT_TOKEN_FILE`. Do not give the client vault access.
+Standalone clients need no environment setup. For an explicitly configured API client, choose `CLAVIGO_SOCKET` or `CLAVIGO_BROKER` and set either `CLAVIGO_CLIENT_TOKEN` or `CLAVIGO_CLIENT_TOKEN_FILE`. Do not give the client vault access.
 
 In the [review walkthrough](README.md#request-and-narrow-access), the operator removes a write and reduces both limits. An operator cannot add rules or increase limits. Approval applies to the requesting session or, outside a session, the authenticated client.
 
