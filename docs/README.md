@@ -10,7 +10,8 @@
 | Replace a `.env` file and launch an existing application | [Import, project mappings and profiles](VAULT.md#replace-a-dotenv-file) |
 | Share one credential across existing projects | [Consolidate existing projects](VAULT.md#consolidate-existing-projects) |
 | List secrets or check older versions | [Inspect vault metadata](VAULT.md#check-what-is-in-the-vault) |
-| Rotate a key | [Store and rotate](VAULT.md#store-and-rotate) |
+| Manage Ed25519 key versions | [Host-only key management](VAULT.md#managed-ed25519-keys) |
+| Rotate an application credential | [Store and rotate](VAULT.md#store-and-rotate) |
 | Back up the vault or recover it on another host | [Backup and recovery](VAULT.md#recover-without-reviving-access) |
 | Choose a standalone or managed broker | [Setup, client access and shutdown](ARCHITECTURE.md#standalone-or-server) |
 | Start, inspect or lock the local broker | [Standalone setup](#standalone-setup) · [Check what is running](#check-what-is-running) |

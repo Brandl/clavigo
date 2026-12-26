@@ -71,6 +71,10 @@ func commandHelp(command string) error {
 		fmt.Println("\nUse an HTTPS broker and absolute paths to owner-only files. MACHINE_PEM contains the enrolled certificate and private key. For direct vault access, pin the broker's public leaf with SERVER_CERT. Saves references only. Never replaces an existing setup.")
 	case "secrets":
 		fmt.Println("\nScan is offline. Check compares with a personal vault. List, inspect and history show metadata only.")
+	case "crypto", "crypto public-key":
+		fmt.Println("\nPrint a public key in PEM format on the vault host. Check the version state with secrets history. No signing endpoint is enabled.")
+	case "secrets generate", "secrets rotate", "secrets retire", "secrets revoke":
+		fmt.Println("\nHost administration only. Rotation generates a new key and retires the previous version. Retirement and revocation cannot be undone. Private keys cannot be borrowed.")
 	case "secrets scan":
 		fmt.Println("\nRead dotenv files and manifest references offline. Report duplicate values, conflicting names and skipped files without showing values.")
 	case "secrets check":
@@ -133,7 +137,7 @@ func run(argv []string) error {
 		return err
 	case n == 1 && first == "--help":
 		return commandHelp(cmd)
-	case (cmd == "secrets" || cmd == "server" || cmd == "access" || cmd == "vault") && n >= 2 && n <= 3 && args[n-1] == "--help":
+	case (cmd == "secrets" || cmd == "server" || cmd == "access" || cmd == "vault" || cmd == "crypto") && n >= 2 && n <= 3 && args[n-1] == "--help":
 		return commandHelp(strings.Join(argv[:n], " "))
 	}
 	cmd, args, err := operation(cmd, args)

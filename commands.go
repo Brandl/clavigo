@@ -23,6 +23,7 @@ Everyday use
 
 Management
   secrets    Discover, organize and rotate credentials
+  crypto     Export managed public keys
   access     Request, review and manage permissions
   vault      Back up, recover and audit the vault
   server     Configure and operate a broker
@@ -56,6 +57,10 @@ func operation(cmd string, args []string) (string, []string, error) {
 			return "materialize", args[1:], nil
 		}
 		return cmd, args, nil
+	case "crypto":
+		if first == "public-key" {
+			return cmd, args, nil
+		}
 	case "vault":
 		if first != "init" {
 			return cmd, args, nil

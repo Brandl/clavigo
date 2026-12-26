@@ -64,7 +64,7 @@ func versionLabel(id string, n int) []byte { return fmt.Appendf(nil, "clavigo/v1
 
 func (v *vault) readVersion(tx *sql.Tx, id string, n int) (fields, error) {
 	var sealed []byte
-	if err := tx.QueryRow(`SELECT ciphertext FROM versions WHERE secret=? AND version=?`, id, n).Scan(&sealed); err != nil {
+	if err := tx.QueryRow(`SELECT ciphertext FROM versions WHERE secret=?1 AND version=?2 AND NOT EXISTS(SELECT 1 FROM managed_keys WHERE secret=?1)`, id, n).Scan(&sealed); err != nil {
 		return nil, err
 	}
 	plain, err := v.box.Open(nil, nil, sealed, versionLabel(id, n))
@@ -83,8 +83,11 @@ func (v *vault) put(path string, values fields, description *string, rollback in
 func (v *vault) putVersion(tx *sql.Tx, path string, values fields, description *string, rollback int, actor string) error {
 	var id string
 	var n int
-	var deleted bool
-	err := tx.QueryRow(`SELECT id,version,deleted FROM secrets WHERE path=?`, path).Scan(&id, &n, &deleted)
+	var deleted, managed bool
+	err := tx.QueryRow(`SELECT id,version,deleted,EXISTS(SELECT 1 FROM managed_keys WHERE secret=s.id) FROM secrets s WHERE path=?`, path).Scan(&id, &n, &deleted, &managed)
+	if managed {
+		return errors.New("managed keys cannot be replaced or rolled back; use clavigo secrets rotate")
+	}
 	switch {
 	case err == sql.ErrNoRows && rollback == 0:
 		id = rand.Text()
@@ -153,7 +156,7 @@ func invalidateProjects(tx *sql.Tx, id string, rotation bool) error {
 func change(tx *sql.Tx, action, path, to, actor string) error {
 	var id string
 	var deleted bool
-	if err := tx.QueryRow(`SELECT id,deleted FROM secrets WHERE path=?`, path).Scan(&id, &deleted); err != nil {
+	if err := tx.QueryRow(`SELECT id,deleted FROM secrets s WHERE path=? AND NOT EXISTS(SELECT 1 FROM managed_keys WHERE secret=s.id)`, path).Scan(&id, &deleted); err != nil {
 		return err
 	}
 	if deleted != (action == "restore") {

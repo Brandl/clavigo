@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Changelog](CHANGELOG.md) · [Security review](CONFIDENTIALITY.md)
 
-Use a disposable vault and test credentials. This build uses schema 4. Keep the previous binary and key until you have tested recovery.
+**Distribution is on hold.** v0.3 remains source-only. Build from reviewed source and use disposable credentials. No release key should be provisioned during v0.4 development. This build uses schema 5.
 
 ## Update policy
 
@@ -10,7 +10,7 @@ Use a disposable vault and test credentials. This build uses schema 4. Keep the 
 
 `clavigo update` asks before installation. `--yes` skips confirmation only. The updater verifies an Ed25519 signature over the version, supported schemas and archive hashes, then checks the target archive and Go build information. Only a user-owned `~/.local/bin/clavigo` is replaced. Other installations must use their original installation method. The old executable is retained alongside the new one. Brokers never restart automatically. A connected client never updates the server database.
 
-### Upgrade a schema 3 vault
+### Upgrade a vault
 
 For an older binary without self-update, install the new binary separately. Stop **all** processes using the vault, including any independently managed server. Use the new binary on the vault host:
 
@@ -19,9 +19,9 @@ clavigo update --database --check --json
 clavigo update --database
 ```
 
-This path works offline without release credentials. The local broker directory lock and SQLite exclusive lock protect the migration, but cannot detect an idle older service. The updater validates the old database and key, writes and verifies an encrypted `.schema3.backup` beside the database, then applies the schema change and integrity checks in one transaction. Normal opens never migrate. The live vault retains permissions; the recovery snapshot excludes grants and sessions.
+This path works offline without release credentials. The local broker directory lock and SQLite exclusive lock protect the migration, but cannot detect an idle older service. The updater validates the old database and key, writes and verifies an encrypted `.schema3.backup` or `.schema4.backup` beside the database, then applies the schema change and integrity checks in one transaction. Normal opens never migrate. The live vault retains permissions; the recovery snapshot excludes grants and sessions.
 
-If interrupted, keep both binaries and all recovery material. Check the schema before starting any service. Database commit and binary replacement are separate operations. If schema 4 committed, use the new binary. If still at 3, preserve any existing snapshot elsewhere before retrying. To recover a schema 3 snapshot, restore with the matching old binary and key into a fresh location, then upgrade and review before activation. Never reactivate an old live database to recover access.
+If interrupted, keep both binaries and all recovery material. Check the schema before starting any service. Database commit and binary replacement are separate operations. If schema 5 committed, use the new binary. If still at 3 or 4, preserve any existing snapshot elsewhere before retrying. To recover an older snapshot, restore with the matching old binary and key into a fresh location, then upgrade and review before activation. Never reactivate an old live database to recover access.
 
 ## Choose an archive
 
@@ -52,25 +52,8 @@ Expect `OK` and `clavigo` followed by the exact release tag. Stop on any mismatc
 
 ## Cut an alpha (maintainers)
 
-The [release workflow](../.github/workflows/release.yml) runs on an explicit `v0.MINOR.PATCH-alpha.N` tag pointing into `main` history. It never tags commits or publishes a release itself. Before tagging, move completed changes from **Unreleased** in the [changelog](CHANGELOG.md) to a section for the new version. Include compatibility and trust boundary changes. Push the reviewed commit to `main` and wait for CI. Verify the commit locally, then, only when ready to create a new tag:
+The [release workflow](../.github/workflows/release.yml) has draft creation disabled. The current single-key verifier is not the final trust architecture. Do not tag, sign or distribute a build until the [v0.4 release gates](PLAN.md#v04--managed-keys-and-signing) are met.
 
-```bash
-git fetch origin main --tags
-git log -1 --oneline origin/main
-read -r -p 'New alpha tag (including v): ' tag
-git tag -a "$tag" origin/main -m "Clavigo $tag" &&
-  git push origin "refs/tags/$tag"
-```
-
-Tests run before [GoReleaser](../.github/goreleaser.yml) cross-compiles all four binaries. Each native runner verifies the checksums, runs the packaged CLI, checks its embedded guide and initializes a disposable vault. Only the draft job can write releases. It rechecks the tag before attaching the archives and checksums.
-
-Before building, set the repository variable `CLAVIGO_RELEASE_PUBLIC_KEY` to the 64 lowercase hex characters of the publisher’s raw Ed25519 public key. Keep the private key offline, not in Actions. Check the embedded key and independently verify the draft `update.json` version, schema bounds and all four hashes against the reviewed archives. Sign the exact downloaded bytes with OpenSSL 3 and attach `update.sig` to the draft:
-
-```sh
-openssl pkeyutl -sign -rawin -inkey "$SIGNING_KEY" -in update.json -out update.sig
-openssl pkeyutl -verify -rawin -pubin -inkey "$PUBLIC_KEY" -in update.json -sigfile update.sig
-```
-
-Review all four assets and their checksum file, test the downloads and use the version’s changelog entry for the release notes before manually publishing **as a prerelease**. If the code needs a fix, use a new tag. Never move a published tag.
+Keep the root offline. The planned independently administered broker will authorize exact release manifests and keep operational private keys out of GitHub Actions. Clients must verify delegated authority offline. Bootstrap the signing service from reviewed source, not its own update channel.
 
 `clavigo --version` reads Go’s embedded module version. An untagged commit normally gets a pseudo-version, local changes add `+dirty`, and builds without version information report `(devel)`. For a local rehearsal, use a fresh checkout of the exact tag with full history, the Go version from `go.mod`, GoReleaser 2.20.7 and a fresh Go module cache. Export `CLAVIGO_RELEASE_PUBLIC_KEY` for the rehearsal. Run `go mod download` then `goreleaser release -f .github/goreleaser.yml --skip=publish`. Inspect `dist/` and verify the packaged version matches the tag.

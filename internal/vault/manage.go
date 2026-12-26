@@ -24,6 +24,11 @@ const Usage = `usage: clavigo vault backup FILE
        clavigo secrets list [PREFIX] [--json]
        clavigo secrets inspect PATH [--json | --within DIRECTORY]
        clavigo secrets history PATH [--json]
+       clavigo secrets generate PATH --type ed25519
+       clavigo secrets rotate PATH
+       clavigo secrets retire PATH VERSION
+       clavigo secrets revoke PATH VERSION
+       clavigo crypto public-key PATH [VERSION]
        clavigo secrets put PATH [--json] [--description TEXT]
        clavigo secrets move PATH NEW_PATH
        clavigo secrets rollback PATH VERSION
@@ -57,8 +62,9 @@ func Manage(args []string) error {
 	if group == "vault" && action == "restore" && len(rest) == 1 {
 		return restoreVault(rest[0])
 	}
+	managed := group == "secrets" && (action == "generate" || action == "rotate" || action == "retire" || action == "revoke")
 	var q Request
-	if group == "secrets" {
+	if group == "secrets" && !managed {
 		var err error
 		q, err = secretArgs(args[1:])
 		if err != nil {
@@ -73,6 +79,12 @@ func Manage(args []string) error {
 		return err
 	}
 	defer v.db.Close()
+	if managed {
+		return v.manageKey(action, rest)
+	}
+	if group == "crypto" && action == "public-key" {
+		return v.publicKey(os.Stdout, rest)
+	}
 	if group == "secrets" {
 		if err := q.input(); err != nil {
 			return err

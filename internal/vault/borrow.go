@@ -39,7 +39,7 @@ func projectSnapshot(db reader, refs map[string]string) (map[string]projectRef, 
 			return nil, errors.New("invalid project mapping")
 		}
 		ref := projectRef{Path: path}
-		if err := db.QueryRow(`SELECT secrets.id,version FROM secrets,vault WHERE path=? AND deleted=0 AND needs_review=0`, path).Scan(&ref.ID, &ref.Version); err != nil {
+		if err := db.QueryRow(`SELECT secrets.id,version FROM secrets,vault WHERE path=? AND deleted=0 AND needs_review=0 AND NOT EXISTS(SELECT 1 FROM managed_keys WHERE secret=secrets.id)`, path).Scan(&ref.ID, &ref.Version); err != nil {
 			return nil, err
 		}
 		snapshot[name] = ref

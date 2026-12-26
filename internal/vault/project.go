@@ -102,7 +102,7 @@ func (v *vault) discloseProject(refs map[string]string, args []string, confirm f
 	if err != nil {
 		return nil, err
 	}
-	const current = `SELECT secrets.id,secrets.version FROM secrets,vault WHERE path=? AND deleted=0 AND needs_review=0`
+	const current = `SELECT secrets.id,secrets.version FROM secrets,vault WHERE path=? AND deleted=0 AND needs_review=0 AND NOT EXISTS(SELECT 1 FROM managed_keys WHERE secret=secrets.id)`
 	var review []ProjectSecret
 	for _, name := range slices.Sorted(maps.Keys(refs)) {
 		s := ProjectSecret{Name: name, Path: refs[name]}

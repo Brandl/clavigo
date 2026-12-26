@@ -26,7 +26,7 @@ func TestSchemaUpdate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := v.db.Exec(`DROP TABLE project_grants; DROP TABLE machines; PRAGMA user_version=3`); err != nil {
+	if _, err := v.db.Exec(`DROP TABLE managed_keys; DROP TABLE project_grants; DROP TABLE machines; PRAGMA user_version=3`); err != nil {
 		t.Fatal(err)
 	}
 	v.db.Close()
@@ -36,7 +36,7 @@ func TestSchemaUpdate(t *testing.T) {
 	plan := func(want int) {
 		t.Helper()
 		from, to, err := SchemaPlan()
-		if err != nil || from != want || to != 4 {
+		if err != nil || from != want || to != currentSchema {
 			t.Fatalf("unexpected plan %d -> %d: %v", from, to, err)
 		}
 	}
@@ -68,7 +68,7 @@ func TestSchemaUpdate(t *testing.T) {
 	if _, err := UpdateSchema(); err != nil {
 		t.Fatal(err)
 	}
-	plan(4)
+	plan(currentSchema)
 	upgraded, err := openVault()
 	if err != nil {
 		t.Fatal(err)

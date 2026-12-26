@@ -4,7 +4,7 @@ before:
   hooks:
     - bash .github/notices.sh
 
-# The workflow creates the draft only after native smoke tests pass.
+# Packaging and smoke tests only. No draft or publication during v0.4 development.
 release:
   disable: true
 changelog:

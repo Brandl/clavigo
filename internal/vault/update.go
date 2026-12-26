@@ -32,7 +32,7 @@ func SchemaPlan() (int, int, error) {
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return 0, 0, err
 	}
-	if version != 3 && version != currentSchema {
+	if version < 3 || version > currentSchema {
 		return 0, 0, fmt.Errorf("no supported update from vault schema %d", version)
 	}
 	return version, currentSchema, nil
@@ -46,10 +46,7 @@ func verifyLayout(db reader, version int) error {
 		return err
 	}
 	defer reference.Close()
-	ddl := baseline
-	if version == currentSchema {
-		ddl += migration4
-	}
+	ddl := schemaSteps(0, version)
 	if _, err := reference.Exec(ddl); err != nil {
 		return err
 	}
@@ -76,7 +73,7 @@ func verifyLayout(db reader, version int) error {
 
 // Keep a recovery snapshot usable by the original release. Like ordinary
 // backups, it must never restore an old session or a spent grant.
-func (v *vault) recovery3(path string) (string, error) {
+func (v *vault) recovery(path string, version int) (string, error) {
 	dir, err := os.MkdirTemp(filepath.Dir(path), ".upgrade-")
 	if err != nil {
 		return "", err
@@ -93,12 +90,16 @@ func (v *vault) recovery3(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, err = copy.db.Exec(`DELETE FROM sessions; DELETE FROM grants; DELETE FROM api_grants; UPDATE vault SET needs_review=1`)
+	reset := clearAuthority
+	if version == 3 {
+		reset = `DELETE FROM sessions; DELETE FROM grants; DELETE FROM api_grants; UPDATE vault SET needs_review=1`
+	}
+	_, err = copy.db.Exec(reset)
 	if err == nil {
 		err = copy.verifyKey()
 	}
 	if err == nil {
-		err = verifyLayout(copy.db, 3)
+		err = verifyLayout(copy.db, version)
 	}
 	if err = errors.Join(err, copy.db.Close()); err != nil {
 		return "", err
@@ -111,7 +112,7 @@ func (v *vault) recovery3(path string) (string, error) {
 	if len(plain)+v.box.Overhead() > snapshotLimit {
 		return "", errors.New("upgrade snapshot exceeds 128 MiB")
 	}
-	dest := path + ".schema3.backup"
+	dest := fmt.Sprintf("%s.schema%d.backup", path, version)
 	if err := credential.WriteNew(dest, v.box.Seal(nil, nil, plain, []byte(backupLabel))); err != nil {
 		return "", fmt.Errorf("cannot create recovery snapshot; preserve any previous snapshot separately: %w", err)
 	}
@@ -161,21 +162,25 @@ func UpdateSchema() (string, error) {
 	if err := v.verifyKey(); err != nil {
 		return "", err
 	}
-	if err := verifyLayout(v.db, 3); err != nil {
+	var from int
+	if v.db.QueryRow(`PRAGMA user_version`).Scan(&from) != nil || from < 3 || from >= currentSchema {
+		return "", errors.New("unsupported or changed source schema")
+	}
+	if err := verifyLayout(v.db, from); err != nil {
 		return "", err
 	}
-	backup, err := v.recovery3(path)
+	backup, err := v.recovery(path, from)
 	if err != nil {
 		return "", err
 	}
 	err = v.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(migration4); err != nil {
+		if _, err := tx.Exec(schemaSteps(from, currentSchema)); err != nil {
 			return err
 		}
 		if err := verifyLayout(tx, currentSchema); err != nil {
 			return err
 		}
-		return event(tx, "update", "schema-4", "operator")
+		return event(tx, "update", fmt.Sprintf("schema-%d", currentSchema), "operator")
 	})
 	return backup, err
 }

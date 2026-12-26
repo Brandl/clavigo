@@ -12,12 +12,16 @@ import (
 )
 
 type summary struct {
-	Path    string `json:"path"`
-	Version int    `json:"version"`
-	Deleted bool   `json:"deleted"`
+	Path     string `json:"path"`
+	Version  int    `json:"version"`
+	Deleted  bool   `json:"deleted"`
+	KeyState string `json:"key_state,omitempty"`
 }
 
 func (s summary) state() string {
+	if s.KeyState != "" {
+		return "Ed25519: " + s.KeyState
+	}
 	if s.Deleted {
 		return "deleted"
 	}
@@ -52,9 +56,9 @@ func showSecrets(db reader, out io.Writer, action, path string, asJSON bool) err
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	switch action {
 	case "list":
-		entries, err := collect(db, `SELECT path,version,deleted FROM secrets
+		entries, err := collect(db, `SELECT path,version,deleted,coalesce((SELECT state FROM managed_keys WHERE secret=s.id AND version=s.version),'') FROM secrets s
    WHERE ?1='' OR path=?1 OR instr(path,?1||'/')=1 ORDER BY path`, func(rows *sql.Rows, s *summary) error {
-			return rows.Scan(&s.Path, &s.Version, &s.Deleted)
+			return rows.Scan(&s.Path, &s.Version, &s.Deleted, &s.KeyState)
 		}, path)
 		if err != nil {
 			return err
@@ -75,14 +79,16 @@ func showSecrets(db reader, out io.Writer, action, path string, asJSON bool) err
 		}
 	case "history":
 		type version struct {
-			Version int      `json:"version"`
-			Created string   `json:"created"`
-			Fields  []string `json:"fields"`
+			Version  int      `json:"version"`
+			Created  string   `json:"created"`
+			Fields   []string `json:"fields"`
+			KeyState string   `json:"key_state,omitempty"`
 		}
-		history, err := collect(db, `SELECT v.version,v.created,v.fields FROM versions v
+		history, err := collect(db, `SELECT v.version,v.created,v.fields,coalesce(k.state,'') FROM versions v
+ LEFT JOIN managed_keys k ON k.secret=v.secret AND k.version=v.version
    JOIN secrets s ON s.id=v.secret WHERE s.path=? ORDER BY v.version DESC`, func(rows *sql.Rows, r *version) error {
 			var fields []byte
-			if err := rows.Scan(&r.Version, &r.Created, &fields); err != nil {
+			if err := rows.Scan(&r.Version, &r.Created, &fields, &r.KeyState); err != nil {
 				return err
 			}
 			return json.Unmarshal(fields, &r.Fields)
@@ -96,9 +102,13 @@ func showSecrets(db reader, out io.Writer, action, path string, asJSON bool) err
 		if asJSON {
 			return json.NewEncoder(out).Encode(history)
 		}
-		fmt.Fprintln(w, "VERSION\tCREATED (UTC)\tFIELDS")
+		fmt.Fprintln(w, "VERSION\tCREATED (UTC)\tFIELDS / KEY STATE")
 		for _, r := range history {
-			fmt.Fprintf(w, "%d\t%s\t%s\n", r.Version, r.Created, strings.Join(r.Fields, ", "))
+			label := strings.Join(r.Fields, ", ")
+			if r.KeyState != "" {
+				label = "Ed25519: " + r.KeyState
+			}
+			fmt.Fprintf(w, "%d\t%s\t%s\n", r.Version, r.Created, label)
 		}
 	case "inspect":
 		return inspectSecret(db, out, path, asJSON)
@@ -118,6 +128,7 @@ func inspectSecret(db reader, out io.Writer, path string, asJSON bool) error {
 		Pinned         int      `json:"pinned_grants"`
 		Following      int      `json:"following_grants"`
 		LastDisclosure string   `json:"last_project_disclosure,omitempty"`
+		Type           string   `json:"type"`
 	}
 	var names, resources []byte
 	err := db.QueryRow(`WITH permissions(secret,follow) AS (
@@ -133,8 +144,13 @@ func inspectSecret(db reader, out io.Writer, path string, asJSON bool) error {
   (SELECT count(*) FROM permissions WHERE secret=s.id AND follow=0),
   (SELECT count(*) FROM permissions WHERE secret=s.id AND follow=1),
   coalesce((SELECT max(at) FROM events WHERE action='disclose' AND instr(object,s.id||'@')=1),'')
+ ,coalesce((SELECT state FROM managed_keys WHERE secret=s.id AND version=s.version),'')
   FROM secrets s JOIN versions v ON v.secret=s.id AND s.version=v.version WHERE s.path=?1`, path, time.Now().UnixNano()).
-		Scan(&s.ID, &s.Path, &s.Description, &s.Deleted, &s.Version, &names, &resources, &s.Pinned, &s.Following, &s.LastDisclosure)
+		Scan(&s.ID, &s.Path, &s.Description, &s.Deleted, &s.Version, &names, &resources, &s.Pinned, &s.Following, &s.LastDisclosure, &s.KeyState)
+	s.Type = "opaque"
+	if s.KeyState != "" {
+		s.Type = "ed25519"
+	}
 	if err != nil {
 		return err
 	}
@@ -146,6 +162,10 @@ func inspectSecret(db reader, out io.Writer, path string, asJSON bool) error {
 	}
 	if asJSON {
 		return json.NewEncoder(out).Encode(s)
+	}
+	if s.KeyState != "" {
+		_, err := fmt.Fprintf(out, "Path: %s\nType: Ed25519\nVersion: %d (%s)\nPrivate key export: disabled\n", s.Path, s.Version, s.KeyState)
+		return err
 	}
 	fmt.Fprintf(out, "Path: %s\nVersion: %d (%s)\nFields: %s\n", s.Path, s.Version, s.state(), strings.Join(s.Fields, ", "))
 	if s.Description != "" {

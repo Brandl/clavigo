@@ -2,7 +2,7 @@
 
 The store and inventory applications need the same shipping key. Give each machine its own token and certificate. Copy the reference file between projects, not the `.env`. Rotate the key once. Each approved launch gets the new value if its operator chose to follow rotation.
 
-Use disposable credentials. This requires schema 4 on a fresh installation. It is **not** an upgrade procedure for an existing vault.
+Use disposable credentials. Use a fresh vault with the current schema. It is **not** an upgrade procedure for an existing vault.
 
 ## Connect directly
 

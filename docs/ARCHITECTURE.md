@@ -289,7 +289,7 @@ The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM. Authent
 
 Clavigo cannot tell whether two opaque bearer tokens represent the same account. Following rotation delegates that judgment to whoever writes future versions, including rollbacks. Change accounts by replacing the binding instead.
 
-Initialization applies the [base schema](../internal/vault/vault.sql) and [schema 4](../internal/vault/004.sql) together. Only an [explicit update](RELEASES.md#update-policy) upgrades a live database. Opening or restoring a vault checks the schema version and key without installing tables or migrating data.
+Initialization applies the [base schema](../internal/vault/vault.sql), [machine enrollment](../internal/vault/004.sql) and [managed keys](../internal/vault/005.sql) together. Only an [explicit update](RELEASES.md#update-policy) upgrades a live database. Opening or restoring a vault checks the schema version and key without installing tables or migrating data.
 
 Recovery deliberately differs from restart. A backup can contain a disclosure binding removed yesterday. Even without its old grants, activating it would allow **new** requests for that disclosure. Review the destinations and delivery modes before activation. Copying an old live database bypasses the [recovery procedure](VAULT.md#recover-without-reviving-access) and can resurrect consumed authority.
 

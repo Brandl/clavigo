@@ -4,11 +4,16 @@
 
 ## Unreleased
 
-## v0.3.0-alpha.1 — proposed, not published
+### v0.4 in development — managed keys
+
+- Generate and rotate [managed Ed25519 keys](VAULT.md#managed-ed25519-keys) on the vault host. Inspect version states, retire or revoke individual versions and export public keys only. No signing operation is enabled.
+- Schema 5 accepts explicit offline upgrades from schemas 3 and 4. Keep the matching original executable and key for recovery.
+
+## v0.3 — source only, not published
 
 Find duplicate credentials across projects, consolidate them without changing application code, and share a vault across machines. Use disposable credentials only.
 
-**Before upgrading:** Keep the previous binary and key. Stop all vault users, [upgrade schema 3 to 4](RELEASES.md#upgrade-a-schema-3-vault) on the vault host and update scripts and service definitions for the new commands. Connected workstations do not migrate the server.
+**Before upgrading:** Keep the previous binary and key. Stop all vault users, [upgrade the database](RELEASES.md#upgrade-a-vault) on the vault host and update scripts and service definitions for the new commands. Connected workstations do not migrate the server.
 
 ### Command changes
 

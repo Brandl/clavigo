@@ -138,6 +138,24 @@ store/SHIPPING_API_KEY  2        active
 
 For automation, append `--json`. `list` and `history` return one JSON array each; `inspect` returns one object including the stable secret ID. An empty list is `[]`. A missing path for `inspect` or `history` is an error. For command syntax without opening a vault, run `clavigo secrets --help`.
 
+## Managed Ed25519 keys
+
+Use a disposable vault on the host. This development build supports key custody and public-key export, not signing. Do not provision release credentials.
+
+```sh
+clavigo secrets generate bakery/demo --type ed25519
+clavigo secrets inspect bakery/demo
+clavigo crypto public-key bakery/demo 1
+clavigo secrets rotate bakery/demo
+clavigo secrets history bakery/demo
+clavigo secrets revoke bakery/demo 1
+clavigo secrets retire bakery/demo 2
+```
+
+Rotation creates fresh key material and retires the previous active version. A retired version can be revoked. Neither state can return to active through the CLI. `crypto public-key` prints PEM for the specified version or the latest version, even if revoked. Check its state separately. Local revocation cannot notify external verifiers.
+
+Managed keys cannot be borrowed, bound to resources, moved, deleted, overwritten or rolled back through ordinary secret commands. The vault encrypts the seed separately from ordinary fields. This is a software restriction: the host administrator, unlocked process and holder of the database and unlock key remain trusted. Recovery restores historical key state. Reconcile revocations independently before activation.
+
 ## Store and rotate
 
 ```sh

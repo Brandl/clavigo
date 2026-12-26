@@ -15,12 +15,11 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 
 ## v0.3 — Signed update verification and database migrations
 
-For v0.3 the publisher signs release manifests offline. The updater verifies signatures without contacting a vault. Using Clavigo to create signatures belongs to v0.4.
+v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 signing service, independent approval and updater trust chain have been reviewed.
 
 - [x] ~~Implement `clavigo update` with signed release verification and a read-only `--check` that reports required migrations.~~ (d21e835)
   - [x] ~~Upgrade the first tagged schema (3) to 4, including verification against a vault initialized by the original binary.~~ (d21e835)
   - [x] ~~Obtain SQLite exclusive access, verify an encrypted recovery snapshot and check the new schema before commit.~~ (d21e835)
-  - [ ] Provision the publisher’s offline key, configure its public key for release builds and verify a signed GitHub draft before publication.
   - [ ] Test interrupted updates, recovery of the matching binary and database, and refusal of unknown schemas. Verify credential versions, audit history and access limits without resurrecting revoked authority.
   - [x] ~~Keep remote client updates independent of server upgrades. Verify a schema 3 recovery snapshot using the matching binary and upgrade the restored database.~~ (d21e835)
 
@@ -33,7 +32,9 @@ For v0.3 the publisher signs release manifests offline. The updater verifies sig
   - [ ] Bind each approval to the exact payload, key version, recipient and purpose. Reject substitutions, expired decisions and replay.
   - [ ] Separate generic detached signing from constrained release-manifest signing. Record attributable decisions without storing payloads in audit metadata.
 - [ ] Use Clavigo to sign its own releases only after independent review and recovery testing.
-  - [ ] Keep the root of trust offline. Test release-key delegation, revocation and compromise recovery while preserving offline verification.
+  - [ ] Keep the root of trust offline. Evaluate TUF for delegation, rollback protection, revocation and compromise recovery while preserving offline verification.
+  - [ ] Authenticate GitHub Actions through OIDC bound to the repository, workflow and release tag. Keep private keys out of CI.
+  - [ ] Bootstrap a dedicated signing service independently from reviewed source. Do not update it through the channel it signs.
   - [ ] Rehearse a signed draft with a separate operator before granting production signing authority.
 
 ## 0. Define what the operator approves

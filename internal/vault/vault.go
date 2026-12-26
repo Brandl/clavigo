@@ -21,7 +21,24 @@ var baseline string
 //go:embed 004.sql
 var migration4 string
 
-const currentSchema = 4
+//go:embed 005.sql
+var migration5 string
+
+const currentSchema = 5
+
+func schemaSteps(from, to int) string {
+	var ddl string
+	if from < 3 && to >= 3 {
+		ddl += baseline
+	}
+	if from < 4 && to >= 4 {
+		ddl += migration4
+	}
+	if from < 5 && to >= 5 {
+		ddl += migration5
+	}
+	return ddl
+}
 
 const keyCheck = "clavigo/v1/key-check"
 
@@ -101,7 +118,7 @@ func initVault(password []byte) error {
 	}
 	defer v.db.Close()
 	return v.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(baseline + migration4); err != nil {
+		if _, err := tx.Exec(schemaSteps(0, currentSchema)); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`INSERT INTO vault(id,key_check) VALUES(1,?)`, box.Seal(nil, nil, nil, []byte(keyCheck)))
