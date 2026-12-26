@@ -90,7 +90,7 @@ func Call(socket, name, method, path string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, "http://clavigo/api/"+name+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, "http://clavigo/broker/"+name+path, body)
 	if err != nil {
 		return err
 	}

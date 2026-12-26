@@ -91,8 +91,12 @@ func (b *broker) review(w http.ResponseWriter, id string) {
 	if b.endpoint != nil {
 		view.Endpoint = b.endpoint.String()
 	}
-	if b.binding != nil {
-		view.Path, view.Field, view.Version = a.path, b.binding.Field(), a.version
+	if a.binding != nil {
+		view.Name = a.binding.Name()
+		if a.proposal != nil {
+			view.Endpoint = b.routes.origins[a.binding].String()
+		}
+		view.Path, view.Field, view.Version = a.path, a.binding.Field(), a.version
 	}
 	page.Execute(w, view)
 }
@@ -110,7 +114,7 @@ func (b *broker) decide(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Review is invalid or expired", http.StatusForbidden)
 		return
 	}
-	if b.binding != nil && decision != "deny" {
+	if a.binding != nil && decision != "deny" {
 		var err error
 		id := r.PathValue("id")
 		if a.proposal != nil {
@@ -120,9 +124,9 @@ func (b *broker) decide(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, invalid.Error(), http.StatusBadRequest)
 				return
 			}
-			err = b.binding.Grant(id, a.actor, b.identities[a.actor.Client], a.version, narrowed, r.PostFormValue("follow") == "yes")
+			err = a.binding.Grant(id, a.actor, b.identities[a.actor.Client], a.version, narrowed, r.PostFormValue("follow") == "yes")
 		} else {
-			err = b.binding.Authorize(id, a.actor.Client, b.identities[a.actor.Client], a.version, a.expires)
+			err = a.binding.Authorize(id, a.actor.Client, b.identities[a.actor.Client], a.version, a.expires)
 		}
 		if err != nil {
 			a.decision = "deny"

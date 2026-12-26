@@ -94,9 +94,13 @@ func (v *vault) binding(name string) (*Binding, error) {
 	return r, nil
 }
 
-func (r *Binding) Close() error   { return r.db.Close() }
-func (r *Binding) Field() string  { return r.field }
-func (r *Binding) Target() string { return r.target }
+// Sibling pins another named resource on the same vault connection. Only the
+// owner closes the connection; routing and grant accounting share a transaction.
+func (r *Binding) Sibling(name string) (*Binding, error) { return r.vault.binding(name) }
+func (r *Binding) Name() string                          { return r.name }
+func (r *Binding) Close() error                          { return r.db.Close() }
+func (r *Binding) Field() string                         { return r.field }
+func (r *Binding) Target() string                        { return r.target }
 
 // A server pins the binding, not the credential version. Rotation is visible
 // on the next request; replacing a binding requires a server restart.

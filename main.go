@@ -14,6 +14,7 @@ import (
 
 const usage = `usage: clavigo init OPERATOR_FILE
        clavigo server NAME --vault
+       clavigo server --vault API [API ...]
        clavigo server NAME HTTPS_URL
        clavigo server NAME --disclose-file PATH
        clavigo request NAME [--reason TEXT]
@@ -43,6 +44,9 @@ func run(args []string) error {
 	}
 	if len(args) == 2 && args[0] == "init" {
 		return broker.InitOperator(args[1])
+	}
+	if len(args) >= 3 && args[0] == "server" && args[1] == "--vault" {
+		args[1], args[2] = args[2], args[1]
 	}
 	if len(args) < 2 || (args[0] != "run" && !credential.ValidName(args[1])) {
 		return errors.New(usage)

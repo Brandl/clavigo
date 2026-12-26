@@ -91,6 +91,7 @@ func (r *Binding) grant(id string, c scope.Context, subject, token string, versi
 }
 
 type permission struct {
+	Resource  string `json:"resource"`
 	ID        string `json:"id"`
 	Subject   string `json:"subject"`
 	Rules     string `json:"scope"`
@@ -143,10 +144,20 @@ func (r *Binding) eligible(tx *sql.Tx, c scope.Context, token string, visit func
 	return rows.Err()
 }
 
-func (r *Binding) List(w io.Writer, c scope.Context, token string) error {
+func (r *Binding) List(w io.Writer, bindings []*Binding, c scope.Context, token string) error {
 	permissions := []permission{}
 	err := r.write(func(tx *sql.Tx) error {
-		return r.eligible(tx, c, token, func(p permission, _ int) bool { permissions = append(permissions, p); return false })
+		for _, binding := range bindings {
+			err := binding.eligible(tx, c, token, func(p permission, _ int) bool {
+				p.Resource = binding.name
+				permissions = append(permissions, p)
+				return false
+			})
+			if err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -154,28 +165,48 @@ func (r *Binding) List(w io.Writer, c scope.Context, token string) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(struct {
-		Resource string        `json:"resource"`
-		Context  scope.Context `json:"context"`
-		Grants   []permission  `json:"grants"`
-	}{r.name, c, permissions})
+		Context scope.Context `json:"context"`
+		Grants  []permission  `json:"grants"`
+	}{c, permissions})
 }
 
-func (r *Binding) Use(c scope.Context, token, method, path string) ([]byte, error) {
+var ErrAmbiguous = errors.New("multiple eligible API bindings; use a resource alias")
+
+// Use resolves the route and charges one grant under the same write lock.
+// A second eligible binding is an error, not a reason to pick the first key.
+func Use(candidates []*Binding, c scope.Context, token, method, path string) (*Binding, []byte, error) {
+	if len(candidates) == 0 {
+		return nil, nil, sql.ErrNoRows
+	}
 	var value []byte
-	err := r.write(func(tx *sql.Tx) error {
+	var r *Binding
+	err := candidates[0].write(func(tx *sql.Tx) error {
 		var id string
 		var version int
-		err := r.eligible(tx, c, token, func(p permission, v int) bool {
-			if !scope.Allows(p.Rules, method, path) {
-				return false
+		for _, candidate := range candidates {
+			if candidate.vault != candidates[0].vault || !candidate.API() {
+				return errors.New("invalid API route")
 			}
-			id, version = p.ID, v
-			return true
-		})
-		if err != nil {
-			return err
+			matched := false
+			err := candidate.eligible(tx, c, token, func(p permission, v int) bool {
+				if !scope.Allows(p.Rules, method, path) {
+					return false
+				}
+				matched = true
+				id, version = p.ID, v
+				return true
+			})
+			if err != nil {
+				return err
+			}
+			if matched {
+				if r != nil {
+					return ErrAmbiguous
+				}
+				r = candidate
+			}
 		}
-		if id == "" {
+		if r == nil {
 			return sql.ErrNoRows
 		}
 		values, err := r.readVersion(tx, r.secret, version)
@@ -192,9 +223,9 @@ func (r *Binding) Use(c scope.Context, token, method, path string) ([]byte, erro
 		return event(tx, "use", r.name+"/"+id, c.Recipient())
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return value, nil
+	return r, value, nil
 }
 
 func (v *vault) revoke(id string) error {

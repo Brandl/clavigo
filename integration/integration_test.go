@@ -34,8 +34,8 @@ const (
 )
 
 type deployment struct {
-	binary, socket, key string
-	stop                func()
+	binary, socket, key, proxy string
+	stop                       func()
 }
 
 func build(t *testing.T) string {
@@ -69,24 +69,44 @@ func startBroker(t *testing.T, binary, key string, args []string, env ...string)
 		}
 		cmd.Env = append(cmd.Env, "CLAVIGO_OPERATOR_FILE="+file)
 	}
-	var logs bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &logs, &logs
+	logFile, err := os.CreateTemp(t.TempDir(), "broker-log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logFile.Close()
+	cmd.Stdout, cmd.Stderr = logFile, logFile
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	stop := sync.OnceFunc(func() {
 		cmd.Process.Signal(os.Interrupt)
 		err := cmd.Wait()
-		if strings.Contains(logs.String(), key) || strings.Contains(logs.String(), clientToken) || strings.Contains(logs.String(), password) {
+		data, readErr := os.ReadFile(logFile.Name())
+		if readErr != nil {
+			t.Error(readErr)
+			return
+		}
+		logs := string(data)
+		if strings.Contains(logs, key) || strings.Contains(logs, clientToken) || strings.Contains(logs, password) {
 			t.Error("credential in broker logs")
 		} else if err != nil {
-			t.Errorf("broker: %v: %s", err, &logs)
+			t.Errorf("broker: %v: %s", err, logs)
 		}
 	})
 	t.Cleanup(stop)
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		if _, err := os.Stat(socket); err == nil {
-			return deployment{binary, socket, key, stop}
+		data, err := os.ReadFile(logFile.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte("Listening on "+socket)) {
+			var proxy string
+			for line := range strings.Lines(string(data)) {
+				if addr, ok := strings.CutPrefix(line, "Application proxy on "); ok {
+					proxy = strings.TrimSpace(addr)
+				}
+			}
+			return deployment{binary, socket, key, proxy, stop}
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

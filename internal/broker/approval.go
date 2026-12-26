@@ -22,7 +22,7 @@ import (
 	"github.com/Brandl/clavigo/internal/vault"
 )
 
-// The broker pins one resource. Only vault-backed approvals survive a restart.
+// Pin one fixed resource or an explicit set of API bindings at startup.
 type broker struct {
 	name, origin string
 	endpoint     *url.URL
@@ -30,7 +30,8 @@ type broker struct {
 	disclosure   []byte            // Only set for a disclosure-only resource.
 	clients      map[string]string // token -> operator-assigned name
 	identities   map[string]string // name -> token, for binding grants across restarts
-	binding      *vault.Binding
+	binding      *vault.Binding    // owns the shared vault connection
+	routes       *apiRoutes
 	contexts     map[string]membership
 	ttl          time.Duration
 
@@ -39,6 +40,7 @@ type broker struct {
 }
 
 type approval struct {
+	binding     *vault.Binding
 	actor       scope.Context
 	reason      string
 	proposal    *scope.Proposal
@@ -54,7 +56,7 @@ func newBroker(name string, target []string) (*broker, error) {
 	b := &broker{name: name, bearer: os.Getenv("CLAVIGO_UPSTREAM_TOKEN"),
 		clients: make(map[string]string), pending: make(map[string]*approval), ttl: 5 * time.Minute}
 	switch {
-	case len(target) == 1 && target[0] == "--vault":
+	case len(target) >= 1 && target[0] == "--vault":
 		if b.bearer != "" {
 			return nil, errors.New("unset CLAVIGO_UPSTREAM_TOKEN when using the vault")
 		}
@@ -106,19 +108,21 @@ func newBroker(name string, target []string) (*broker, error) {
 			return nil, err
 		}
 		b.binding = binding
-		if binding.Target() != credential.Disclosure {
-			b.endpoint, err = credential.HTTPS(strings.TrimPrefix(binding.Target(), "api+"))
-			if err != nil {
-				binding.Close()
-				return nil, err
-			}
+		if binding.API() || len(target) > 1 {
+			b.routes, err = registerAPIs(binding, target[1:])
+		} else if binding.Target() != credential.Disclosure {
+			b.endpoint, err = credential.HTTPS(binding.Target())
+		}
+		if err != nil {
+			binding.Close()
+			return nil, err
 		}
 
 	}
 	return b, nil
 }
 
-func (b *broker) api() bool { return b.binding != nil && b.binding.API() }
+func (b *broker) api() bool { return b.routes != nil }
 
 func (b *broker) approvalAction() string {
 	if b.api() {
@@ -130,32 +134,34 @@ func (b *broker) approvalAction() string {
 	return "approve"
 }
 
-func (b *broker) clientAPI() http.Handler {
-	auth := func(next func(http.ResponseWriter, *http.Request, scope.Context)) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if !ok || token == "" {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			c, valid := b.authenticate(token)
-			if !valid {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			if slices.Contains(b.contexts[c.Client].Deny, b.name) {
-				w.WriteHeader(http.StatusForbidden)
-				return
-			}
-			next(w, r, c)
+func (b *broker) authenticated(next func(http.ResponseWriter, *http.Request, scope.Context)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || token == "" || len(r.Header.Values("Authorization")) != 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
 		}
+		c, valid := b.authenticate(token)
+		if !valid {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if !b.api() && slices.Contains(b.contexts[c.Client].Deny, b.name) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		next(w, r, c)
 	}
+}
+
+func (b *broker) clientAPI() http.Handler {
+	auth := b.authenticated
 	mux := http.NewServeMux()
 	if b.api() {
 		mux.HandleFunc("POST /sessions", auth(b.startSession))
 		mux.HandleFunc("DELETE /sessions/current", auth(b.endSession))
 		mux.HandleFunc("GET /access", auth(b.accessList))
-		mux.HandleFunc("POST /access/"+b.name, auth(b.create))
+		mux.HandleFunc("POST /access/{resource}", auth(b.create))
 		mux.HandleFunc("POST /decision/{id}", auth(b.redeem))
 		call := auth(b.call)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -164,7 +170,7 @@ func (b *broker) clientAPI() http.Handler {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			if strings.HasPrefix(r.URL.Path, "/api/") {
+			if strings.HasPrefix(r.URL.Path, "/broker/") || strings.HasPrefix(r.URL.Path, "/api/") {
 				call(w, r)
 				return
 			}
@@ -191,10 +197,20 @@ func (b *broker) create(w http.ResponseWriter, r *http.Request, actor scope.Cont
 		return
 	}
 	id := rand.Text()
-	a := &approval{actor: actor,
+	a := &approval{actor: actor, binding: b.binding,
 		reason: string(reason), expires: time.Now().Add(b.ttl), decided: make(chan struct{})}
 	if b.binding != nil {
 		if b.api() {
+			name := r.PathValue("resource")
+			a.binding = b.routes.names[name]
+			if a.binding == nil {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			if slices.Contains(b.contexts[actor.Client].Deny, name) {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
 			a.proposal, err = scope.Parse(string(reason))
 			if err != nil {
 				w.WriteHeader(http.StatusBadRequest)
@@ -202,7 +218,7 @@ func (b *broker) create(w http.ResponseWriter, r *http.Request, actor scope.Cont
 			}
 			a.reason = a.proposal.Reason
 		}
-		a.path, a.version, err = b.binding.Current()
+		a.path, a.version, err = a.binding.Current()
 		if err != nil {
 			w.WriteHeader(http.StatusGone)
 			return
@@ -271,7 +287,7 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Cont
 	}
 	if b.api() {
 		w.Header().Set("Cache-Control", "no-store")
-		io.WriteString(w, "Access granted to "+b.name+"\n")
+		io.WriteString(w, "Access granted to "+a.binding.Name()+"\n")
 		return
 	}
 	b.dispatch(w, r, id, client)

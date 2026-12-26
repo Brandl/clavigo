@@ -1,0 +1,167 @@
+package integration
+
+import (
+	"encoding/pem"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestApplicationProxy(t *testing.T) {
+	binary := build(t)
+	dir := t.TempDir()
+	const first = "fixture-build-key"
+	const second = "fixture-report-key"
+	const payload = `{"build":42}`
+	var builds, reports atomic.Int32
+	var rotated atomic.Bool
+	report := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reports.Add(1)
+		body, _ := io.ReadAll(r.Body)
+		if r.Method != "POST" || r.RequestURI != "/v1/reports" || string(body) != payload || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Authorization") != "Bearer "+second {
+			t.Error("unexpected report request")
+		}
+		w.Header().Set("Set-Cookie", "private=fixture")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(201)
+		io.WriteString(w, `{"saved":true}`)
+	}))
+	defer report.Close()
+	buildAPI := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		builds.Add(1)
+		want := first
+		if rotated.Load() {
+			want += "-rotated"
+		}
+		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer "+want || len(r.Header.Values("Authorization")) != 1 || r.Header.Get("Cookie") != "" || r.Header.Get("X-API-Key") != "" || r.Header.Get("X-Forwarded-Host") != "" {
+			t.Error("leaked caller headers or wrong upstream key")
+		}
+		switch r.RequestURI {
+		case "/v1/builds":
+			io.WriteString(w, "builds")
+		case "/redirect":
+			http.Redirect(w, r, report.URL+"/v1/reports", 307)
+		default:
+			t.Error("unexpected upstream path")
+		}
+	}))
+	defer buildAPI.Close()
+	var certs []byte
+	for _, server := range []*httptest.Server{buildAPI, report} {
+		certs = append(certs, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})...)
+	}
+	ca := filepath.Join(dir, "ca.pem")
+	if err := os.WriteFile(ca, certs, 0600); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"CLAVIGO_VAULT=" + filepath.Join(dir, "vault"), "CLAVIGO_KEY_FILE=" + filepath.Join(dir, "key")}
+	admin := func(input string, args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), binary, args...)
+		cmd.Env = env
+		cmd.Stdin = strings.NewReader(input)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("admin %v: %s", args, out)
+		}
+		return string(out)
+	}
+	admin("", "vault", "init")
+	admin(first, "secrets", "put", "builds")
+	admin(second, "secrets", "put", "reports")
+	admin("", "resources", "api", "builds", "builds", "value", buildAPI.URL)
+	admin("", "resources", "api", "alternate", "reports", "value", buildAPI.URL)
+	admin("", "resources", "api", "reports", "reports", "value", report.URL)
+	admin("", "grants", "add", "builds", "identity:worker", "30m", "1", "GET /v1/builds")
+	admin("", "grants", "add", "alternate", "identity:worker", "30m", "1", "GET /v1/builds")
+	d := startBroker(t, binary, "fixture-", []string{"--vault", "builds", "reports", "alternate"}, append(env, "SSL_CERT_FILE="+ca, "CLAVIGO_PROXY_LISTEN=127.0.0.1:0", `CLAVIGO_CLIENTS={"worker":"local-test-client","observer":"second-client"}`, `CLAVIGO_CONTEXTS={"observer":{"projects":["bakery"]}}`)...)
+	if d.proxy == "" {
+		t.Fatal("missing proxy address")
+	}
+	host := strings.TrimPrefix(buildAPI.URL, "https://")
+	client := &http.Client{Timeout: 5 * time.Second}
+	send := func(route, method, token, body string, status int, want string) {
+		t.Helper()
+		address := d.proxy + route
+		if strings.HasPrefix(route, "/") {
+			address = strings.TrimSuffix(d.proxy, "/broker/") + route
+		}
+		req, err := http.NewRequestWithContext(t.Context(), method, address, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		req.Header.Set("Cookie", "private=client")
+		req.Header.Set("X-API-Key", "caller")
+		req.Header.Set("X-Forwarded-Host", "example.invalid")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != status || string(data) != want || resp.Header.Get("Location") != "" || resp.Header.Get("Set-Cookie") != "" {
+			t.Fatalf("%s %s: unexpected response (status %d)", method, route, resp.StatusCode)
+		}
+	}
+	for _, path := range []string{"sessions", "access", "approve/abc", "api/builds/v1/builds"} {
+		send("/"+path, "GET", clientToken, "", 404, "")
+	}
+	send("builds/v1/builds", "GET", "", "", 401, "")
+	send("unregistered.invalid/v1/builds", "GET", clientToken, "", 404, "")
+	send("builds/v1/builds", "GET", "second-client", "", 403, "")
+	send(host+"/v1/builds", "GET", clientToken, "", 409, "multiple eligible API bindings; use a resource alias\n")
+	if builds.Load() != 0 || strings.Count(admin("", "grants", "list"), `"remaining":1`) != 2 {
+		t.Fatal("ambiguous route consumed a grant")
+	}
+	// The project sees only one of the two bindings for this same host.
+	admin("", "grants", "add", "builds", "project:bakery", "30m", "1", "GET /v1/builds")
+	start, _ := http.NewRequestWithContext(t.Context(), "POST", "http://clavigo/sessions", strings.NewReader(`{"project":"bakery","duration":"1m"}`))
+	start.Header.Set("Authorization", "Bearer second-client")
+	session, err := unixTransport(d.socket).RoundTrip(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := io.ReadAll(session.Body)
+	session.Body.Close()
+	if err != nil || session.StatusCode != 200 {
+		t.Fatal("could not start project session")
+	}
+	send(host+"/v1/builds", "GET", string(token), "", 200, "builds")
+	send("builds/v1/builds", "GET", clientToken, "", 200, "builds")
+	// The second resource must show its own destination and use its own key.
+	cmd := exec.CommandContext(t.Context(), binary, "access", "request", "reports", "--allow", "POST /v1/reports")
+	cmd.Env = []string{"CLAVIGO_CLIENT_TOKEN=" + clientToken, "CLAVIGO_SOCKET=" + d.socket}
+	_, _, err = d.approvedCommand(t, cmd, func(link string) {
+		body := form(t, http.DefaultClient, strings.Replace(link, "/approve/", "/login/", 1), url.Values{"password": {password}}, 200)
+		proof := regexp.MustCompile(`name="proof" value="([^"]+)"`).FindStringSubmatch(body)
+		if proof == nil || !strings.Contains(body, report.URL) || strings.Contains(body, buildAPI.URL) {
+			t.Fatal("review used the wrong origin")
+		}
+		form(t, http.DefaultClient, strings.Replace(link, "/approve/", "/decide/", 1), url.Values{"proof": {proof[1]}, "decision": {"grant"}, "duration": {"5m"}, "uses": {"1"}, "rule": {"0"}}, 200)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(strings.TrimPrefix(report.URL, "https://")+"/v1/reports", "POST", clientToken, payload, 201, `{"saved":true}`)
+	admin("", "resources", "unbind", "alternate")
+	admin(first+"-rotated", "secrets", "put", "builds")
+	rotated.Store(true)
+	admin("", "grants", "add", "builds", "identity:worker", "30m", "2", "GET /v1/builds", "GET /redirect")
+	send(host+"/v1/builds", "GET", clientToken, "", 200, "builds")
+	send("builds/redirect", "GET", clientToken, "", 307, "")
+	if builds.Load() != 4 || reports.Load() != 1 {
+		t.Fatal("unexpected upstream count")
+	}
+}
