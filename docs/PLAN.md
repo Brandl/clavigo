@@ -116,6 +116,15 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 - [ ] Address inherited shell variables that could point a test process at production. Never display their values.
 - [ ] Assess repeated password prompts for metadata inspection without caching unrestricted authority or skipping disclosure review.
 
+### Review borrowing and brokering consistently
+
+- [x] ~~Use one explicit terminal disclosure prompt and a one-minute decision window for personal launches and independently approved handoffs.~~ (a916928)
+- [x] ~~Group personal disclosures by launch, connect broker approvals to consumption and record explicit denials. Support human and filtered JSON Lines audit views.~~ (a916928)
+- [ ] Allow explicitly scoped reuse within a bounded development session without caching administrative authentication.
+  - [ ] Bind borrowing to the reviewed recipient, mappings and versions. Recheck expiry, remaining launches and revocation before every handoff.
+  - [ ] Show the active permissions and remaining budgets together. Never imply that ending a session recalls released credentials.
+- [ ] Distinguish the approver from the recipient in the audit trail and verify independently retained records. Keep policy rejections separate from human denials.
+
 ## 3d. Find and consolidate credentials across existing projects
 
 - [ ] Inventory `.env` files under directories the developer explicitly selects. Start read-only and offline.
