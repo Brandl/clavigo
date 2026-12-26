@@ -8,8 +8,7 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 
 - [x] ~~Require a patched Go toolchain and include the Apache 2.0 license and third-party notices in the release configuration.~~ (96181cc)
 - [x] ~~Document alpha limitations, private reporting and contributor checks.~~ (5178bfe)
-- [ ] Review GitHub logs, artifacts and settings before changing visibility. Enable and verify private vulnerability reporting when public.
-
+- [ ] Review public GitHub logs, artifacts and branch protections. Enable and verify private vulnerability reporting.
 - [x] ~~Report the Go module version offline and prepare a tag-triggered GitHub Actions workflow for Linux and macOS on AMD64 and ARM64.~~ (a1fa70d)
 - [ ] Run the [release workflow](RELEASES.md#cut-an-alpha-maintainers) for `v0.1.0-alpha.1` and confirm all four native smoke tests pass.
   - [ ] Review the release notes, checksums and downloaded binaries before publishing the draft as a prerelease.
@@ -113,7 +112,7 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 - [x] ~~Make `secrets list`, `inspect` and `history` readable by default, with explicit JSON output for automation.~~ (7f2b24f)
 - [x] ~~Distinguish vault access from broker availability in status, provide offline command help and reject unknown commands before suggesting an unlock.~~ (7f2b24f)
 - [ ] Preview a second file’s mappings for a named profile without replacing existing assignments, comments or unrelated settings.
-- [ ] Address inherited shell variables that could point a test process at production. Never display their values.
+- [x] ~~Keep production shell variables out of named profiles and prevent other manifest mappings from leaking into default launches.~~ (8644357)
 - [ ] Assess repeated password prompts for metadata inspection without caching unrestricted authority or skipping disclosure review.
 
 ### Review borrowing and brokering consistently
