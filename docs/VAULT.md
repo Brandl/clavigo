@@ -56,6 +56,32 @@ The program inherits your shell environment except for `CLAVIGO_*` and the varia
 
 Move the original outside the checkout temporarily, unset any exported copies, then exercise the application before deleting your old file. A framework may still load `.env.local` or require a file even if the variables are set. Keep a [recoverable vault backup](#recover-without-reviving-access). If a key reached source control, rotate it at the provider. Import cannot revoke earlier copies.
 
+## Consolidate existing projects
+
+Suppose the store and inventory app each have a shipping key and a database URL. Start with one project. Import its file, test the application without the file and review the resulting paths:
+
+```bash
+clavigo secrets list store
+clavigo secrets inspect store/SHIPPING_API_KEY
+clavigo secrets history store/SHIPPING_API_KEY
+```
+
+For the inventory app, decide which credentials belong together. Matching variable names tell you what each application expects, not which account it should use. Even identical values may need separate rotation schedules or permissions.
+
+If both projects should use the same shipping account but different databases, store only the new database URL with `clavigo secrets put inventory/database`. Create `inventory/clavigo.toml` with these references:
+
+```toml
+[env]
+DATABASE_URL = "inventory/database"
+SHIPPING_TOKEN = "store/SHIPPING_API_KEY"
+```
+
+The applications can use different variable names for the same key. If inventory already has a manifest, edit its existing mapping instead of adding a second assignment.
+
+**Before moving or rotating a shared secret**, check each project’s `clavigo.toml`, including named profiles. `secrets inspect` reports vault bindings, not references in project files. A move preserves broker bindings but leaves the old path in every manifest. Update those paths before the next launch. Rotation at the same path needs no manifest edit.
+
+Clavigo currently imports one file at a time. It does not scan other checkouts, find duplicate values or synchronize vaults between machines.
+
 ## Organize secrets
 
 A **secret** stores values. A **resource** selects one field and defines how it can be used. A **grant** authorizes an operation on that resource. Paths organize secrets; they never confer permissions.

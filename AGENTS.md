@@ -1,6 +1,7 @@
 # Working on Clavigo
 
 - Keep the root README focused on the project and getting started. Put guides, architecture, security and the roadmap under `docs/`, illustrations under `docs/figures/`, and link new guides from `docs/README.md`.
+- Make credential management useful without a broker. Start with the developer’s existing files and applications. Introduce scoped operations when the caller needs a result without receiving the key. Never describe a grant deadline as expiry of the provider credential.
 - Start with a task someone needs to finish. State what they can do afterward and what still requires their trust.
 - Use fictional projects, identities, machines and disposable credentials in examples, tests and screenshots. Never borrow private details from the operator’s environment or other conversations. Introduce the task before showing the permissions it needs.
 - Give each task one clear public workflow. Reuse existing terms and commands. Add a concept or option only when an existing one cannot express a concrete need. Keep internal bookkeeping out of routine use.

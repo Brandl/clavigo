@@ -96,13 +96,25 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 - [x] ~~Start the README with the existing application, then show when a broker can replace plaintext delivery.~~ (02c1463)
 - [ ] Observe a developer replace a disposable project’s `.env` without assistance. Check how they verify the app no longer reads the file and what they expect a profile to inherit.
 
-## 3d. Run a local agent
+## 3d. Find and consolidate credentials across existing projects
+
+- [ ] Inventory `.env` files under directories the developer explicitly selects. Start read-only and offline.
+  - [ ] Show file locations, variable names and unsupported assignments without displaying values. Do not follow symlinks outside the selected directories.
+  - [ ] Distinguish repeated values under different names from conflicting values under the same name. Do not persist value fingerprints or include them in reports.
+- [ ] Preview consolidation before writing. Let the developer choose which projects share a vault path and which keep independent credentials.
+  - [ ] Preserve each application’s variable names and profile boundaries. Never merge by name or value alone, overwrite a secret or delete a source file.
+  - [ ] Recheck inputs before committing. Explain how to recover from an interrupted import without duplicating secrets.
+- [ ] Show which project manifests and profiles reference a path before a move or rotation. Distinguish file references, broker bindings and observed use.
+  - [ ] Report the directories checked and any unreadable or stale references. Never imply that unscanned projects or other machines are covered.
+- [ ] Verify with a store and inventory app that share a shipping key but use different databases. Rotate shipping once and confirm both apps restart with the new key and their original databases.
+
+## 3e. Run a local agent
 
 - [ ] Extend the existing session launcher with a local agent that configures applications without exposing parent tokens. Keep resource decisions in the broker.
   - [ ] Run agent and broker together for standalone use without duplicating authorization logic.
   - [ ] Supply endpoint and session settings through application profiles. Verify a client can run without grant IDs or upstream keys.
 
-## 3e. Extend scoped API access
+## 3f. Extend scoped API access
 
 - [ ] Generalize the existing fixed GET restriction to administrator-defined method and path ceilings for scoped APIs. Apply them to administrator grants and operator approvals.
   - [ ] Automatically approve proposals within explicit policy and require review for exceptions within the ceiling.

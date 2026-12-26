@@ -1,10 +1,10 @@
 # Clavigo
 
-**A local secrets manager for developers, applications and AI agents.**
+**Keep credentials in one local vault and share them across projects.**
 
 You rotated the shipping API key in the online store’s `.env`. Orders go through, but the warehouse can’t print labels. Its copy of the key is still in `inventory/.env.local`.
 
-Clavigo stores the key once in an encrypted vault. Both applications can keep reading `SHIPPING_API_KEY` from their environment.
+Clavigo stores the key once in an encrypted vault. Both applications keep reading `SHIPPING_API_KEY` from their environment. When you need to give an agent access to an API, you can [limit which requests it can make and for how long](#when-one-request-isnt-enough).
 
 ## Replace a `.env` file
 
@@ -30,14 +30,22 @@ Import leaves `.env` untouched. **Test with the file moved out of the project** 
 
 ## Share a key between projects
 
-In `inventory/clavigo.toml`, point the label printer at the same path:
+Check that the label printer should use the same shipping account as the store. If it should, add this mapping to `inventory/clavigo.toml` instead of importing a second copy:
 
 ```toml
 [env]
 SHIPPING_API_KEY = "store/SHIPPING_API_KEY"
 ```
 
-Run `clavigo run -- python print_labels.py` from `inventory`. Next time the provider issues a replacement, run `clavigo secrets put store/SHIPPING_API_KEY` once. Both applications pick up the new version on their next launch. Running processes keep the old one.
+From `inventory`, run `clavigo run -- python print_labels.py`. When the provider issues a replacement, update the shared value once:
+
+```bash
+clavigo secrets put store/SHIPPING_API_KEY
+```
+
+Restart both applications, verify that each works, then revoke the old key at the provider. Running processes keep their old copy.
+
+[Organize existing projects](docs/VAULT.md#consolidate-existing-projects) · [Check version history](docs/VAULT.md#store-and-rotate) · [Back up the vault](docs/VAULT.md#recover-without-reviving-access)
 
 ![Scattered credentials on the left. On the right a trusted app receives selected values, while an agent can ask for an API response instead.](docs/figures/overview.svg)
 
@@ -87,7 +95,9 @@ clavigo access request builds --duration 30m --uses 50 \
 
 ![The operator removes the rerun permission and reduces the duration and call count. Clavigo checks each call against the approved scope.](docs/figures/scoped-access.svg)
 
-For this example the operator keeps rules `1,2`, shortens the duration to `15m` and allows `10` calls total. The two reads share that budget. A client can request standing access with `--duration permanent --uses unlimited`. It still authenticates on every call. Inside a session, access ends with the session even if the request says `permanent`.
+The operator keeps the two reads and allows ten calls in fifteen minutes. The agent can inspect jobs but cannot rerun a build. The grant ends after the tenth call or fifteen minutes, whichever comes first.
+
+**The permission expires. The provider key stays valid.** Clavigo checks each call and sends the key to the CI service. If you had passed the key into the agent’s environment instead, the agent could keep using a copy after those fifteen minutes.
 
 [Set up scoped API access](docs/ACCESS.md) · [Understand what a rule permits](docs/ACCESS.md#know-what-a-rule-permits)
 

@@ -5,6 +5,9 @@
 | I want to… | Start here |
 | --- | --- |
 | Replace a `.env` file and launch an existing application | [Import, project mappings and profiles](VAULT.md#replace-a-dotenv-file) |
+| Share one credential across existing projects | [Consolidate existing projects](VAULT.md#consolidate-existing-projects) |
+| Rotate a key or check older versions | [Store and rotate](VAULT.md#store-and-rotate) |
+| Back up the vault or recover it on another host | [Backup and recovery](VAULT.md#recover-without-reviving-access) |
 | Start, inspect or lock the local broker | [Standalone setup](#standalone-setup) · [Check what is running](#check-what-is-running) |
 | Review a pending request | [Terminal and OIDC review](#operator-authentication) |
 | Use Clavigo as an agent or recover from a failed call | [Agent guide](AGENT-GUIDE.md) · `clavigo help agents` |
@@ -14,7 +17,6 @@
 | Run a report that uses two APIs | [Application proxy](ACCESS.md#connect-an-ordinary-http-client) |
 | Approve operations for a limited time or until revoked | [Scoped API access](ACCESS.md) |
 | Share permissions across machines, projects or sessions | [Sessions and inherited access](SESSIONS.md) |
-| Organize, rotate or recover credentials | [Vault administration](VAULT.md) |
 | Understand why a request used a particular account | [Follow one API call](ARCHITECTURE.md#follow-one-api-call) |
 | Assess what the vault protects and what it exposes | [Confidentiality and cryptography review](CONFIDENTIALITY.md) |
 | Compare standalone with planned remote and hybrid deployments | [Where the local agent fits](ARCHITECTURE.md#where-the-local-agent-fits) |
@@ -30,12 +32,6 @@ CGO_ENABLED=0 GOPROXY=off go build -o clavigo .
 export PATH="$PWD:$PATH"
 ```
 
-The [application proxy test](../integration/proxy_test.go) starts a broker and two local HTTPS services. It alternates `clavigo curl` and ordinary HTTP requests against a three-use grant, checks all three audit records and verifies that neither interface can make a fourth call. No external API key is needed.
-
-```bash
-CGO_ENABLED=0 GOPROXY=off go test -v -count=1 -run '^TestApplicationProxy$' ./integration
-```
-
 ### Standalone setup
 
 ```bash
@@ -46,7 +42,9 @@ Choose and confirm a strong, unique master passphrase (12–1024 bytes). `clavig
 
 Use the same password for vault administration, broker startup and terminal approval. The running broker does not prompt on each API call. **Recovery requires both the password and `vault.key`.** Store the key separately from [backups](VAULT.md#recover-without-reviving-access).
 
-Keep this setup on a trusted account. If an agent must not be able to read the key, use [explicit broker settings](#broker-settings) and separate OS permissions instead.
+**For an existing application**, [import its `.env` file](VAULT.md#replace-a-dotenv-file). If multiple projects use the same credential, [share a vault path](VAULT.md#consolidate-existing-projects). Neither workflow requires starting the broker.
+
+**For an agent that only needs an API response**, continue below to try scoped access. To keep the agent away from the vault, use [explicit broker settings](#broker-settings) and separate OS permissions.
 
 ### Check what is running
 
