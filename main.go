@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 
 	"github.com/Brandl/clavigo/internal/broker"
@@ -19,7 +20,8 @@ import (
 //go:embed docs/AGENT-GUIDE.md
 var agentGuide string
 
-const usage = `usage: clavigo help agents
+const usage = `usage: clavigo --version
+       clavigo help agents
        clavigo init [OPERATOR_FILE]
        ` + importUsage + `
        clavigo run [--profile NAME] -- COMMAND [ARG...]   (personal plaintext delivery)
@@ -95,6 +97,13 @@ func run(argv []string) error {
 	}
 	// Handle help before setup, without intercepting a child program's flags.
 	switch {
+	case n == 0 && cmd == "--version":
+		version := "(devel)"
+		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+			version = info.Main.Version
+		}
+		fmt.Println("clavigo", version)
+		return nil
 	case n == 0 && (cmd == "help" || cmd == "--help"):
 		fmt.Println(usage)
 		return nil

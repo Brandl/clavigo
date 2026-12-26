@@ -1,0 +1,118 @@
+name: Alpha release
+on:
+  push:
+    tags: ['v0.*.*-alpha.*']
+
+permissions:
+  contents: read
+
+concurrency: alpha-${{ github.ref }}
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  build:
+    needs: test
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: source
+        name: Require an alpha tag on main's history
+        shell: bash
+        run: |
+          [[ $GITHUB_REF_NAME =~ ^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-alpha\.[1-9][0-9]*$ ]]
+          test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$(git rev-parse HEAD)"
+          git merge-base --is-ancestor HEAD origin/main
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.26.5'
+          cache: false
+      - run: go mod download && go mod verify
+      - name: Build archives without release credentials
+        env:
+          GOPROXY: 'off'
+          GOTOOLCHAIN: local
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o goreleaser.tgz https://github.com/goreleaser/goreleaser/releases/download/v2.20.7/goreleaser_Linux_x86_64.tar.gz
+          echo '64e922d54505a8ac65e01b8d494833092c28310c49f4601a41a9d5bc7cda8553  goreleaser.tgz' | sha256sum -c -
+          tar xzf goreleaser.tgz goreleaser
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/goreleaser" release -f .github/goreleaser.yml --skip=publish
+      - name: Check embedded revision and clean tree for every target
+        run: |
+          for binary in dist/clavigo_*/clavigo; do
+            go version -m "$binary" > "$RUNNER_TEMP/buildinfo"
+            grep -Fxq $'\tbuild\tvcs.revision='"$(git rev-parse HEAD)" "$RUNNER_TEMP/buildinfo"
+            grep -Fxq $'\tbuild\tvcs.modified=false' "$RUNNER_TEMP/buildinfo"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          if-no-files-found: error
+          path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, target: linux_amd64}
+          - {runner: ubuntu-24.04-arm, target: linux_arm64}
+          - {runner: macos-15-intel, target: darwin_amd64}
+          - {runner: macos-15, target: darwin_arm64}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Verify the packaged CLI on its target OS and CPU
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          shasum -a 256 -c checksums.txt
+          tar xzf "clavigo_${GITHUB_REF_NAME#v}_${TARGET}.tar.gz"
+          test "$(./clavigo --version)" = "clavigo $GITHUB_REF_NAME"
+          ./clavigo help agents | cmp - docs/AGENT-GUIDE.md
+          HOME=$(mktemp -d)
+          export HOME
+          password=$(openssl rand -hex 32)
+          CLAVIGO_PASSWORD_FD=3 ./clavigo init 3<<<"$password"
+          CLAVIGO_PASSWORD_FD=3 ./clavigo secrets list --json 3<<<"$password" | grep -Fx '[]'
+
+  draft:
+    needs: [build, smoke]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Create a draft prerelease for maintainer review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$COMMIT"
+          sha256sum -c checksums.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease \
+            --title "Clavigo $GITHUB_REF_NAME" --notes-file - checksums.txt *.tar.gz <<EOF
+          Try importing a disposable .env file, launching an application, or approving scoped API access.
+
+          **Alpha: use disposable credentials only.** No production security review or vault compatibility guarantee. macOS binaries are not notarized.
+
+          [Downloads and verification]($GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_REF_NAME/docs/RELEASES.md) · [Getting started]($GITHUB_SERVER_URL/$GH_REPO/tree/$GITHUB_REF_NAME#try-it-locally)
+          EOF

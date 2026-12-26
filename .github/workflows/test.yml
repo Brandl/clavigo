@@ -1,9 +1,13 @@
 name: Test
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
-  relay:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -13,8 +17,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: go mod download
-      - run: go test ./...
+      - run: go mod download && go mod verify
+      - run: go vet ./... && go test -count=1 -timeout 120s ./...
         env:
           CGO_ENABLED: '0'
           GOPROXY: 'off'

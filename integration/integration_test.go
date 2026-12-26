@@ -257,8 +257,13 @@ func tlsFixture(t *testing.T, handler http.HandlerFunc) (string, string) {
 	return s.URL + "/v1/models", "SSL_CERT_FILE=" + ca
 }
 
-func TestAgentGuide(t *testing.T) {
+func TestOfflineCommands(t *testing.T) {
 	binary := build(t)
+	version := exec.CommandContext(t.Context(), binary, "--version")
+	version.Env = []string{}
+	if out, err := version.CombinedOutput(); err != nil || !bytes.HasPrefix(out, []byte("clavigo ")) || bytes.Count(out, []byte("\n")) != 1 {
+		t.Fatalf("offline version: %v: %s", err, out)
+	}
 	want, err := os.ReadFile("../docs/AGENT-GUIDE.md")
 	if err != nil {
 		t.Fatal(err)

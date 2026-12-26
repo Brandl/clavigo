@@ -1,0 +1,48 @@
+# Alpha builds
+
+[Documentation](README.md) · [Security review](CONFIDENTIALITY.md)
+
+Use a disposable vault and test credentials. Alpha versions may change the CLI and vault format without migration. A release number is not a vault schema version or a security certification.
+
+## Choose an archive
+
+Look for **v0.1.0-alpha.1** on [GitHub Releases](https://github.com/Brandl/clavigo/releases). If it hasn’t been published yet, [build from source](../README.md#try-it-locally). Run `uname -sm` to choose an archive:
+
+| System | Archive suffix |
+| --- | --- |
+| Linux, x86_64 | `linux_amd64.tar.gz` |
+| Linux, aarch64 | `linux_arm64.tar.gz` |
+| macOS, Intel | `darwin_amd64.tar.gz` |
+| macOS, Apple silicon | `darwin_arm64.tar.gz` |
+
+Windows is not supported. `clavigo materialize` requires Linux tmpfs. The macOS builds are not signed with an Apple Developer ID or notarized. If Gatekeeper blocks a build, build from reviewed source rather than disabling platform protections.
+
+## Verify before running
+
+Download the archive and `checksums.txt` from the same release into an empty directory. For example, on x86-64 Linux:
+
+```bash
+archive=clavigo_0.1.0-alpha.1_linux_amd64.tar.gz
+awk -v file="$archive" '$2 == file' checksums.txt | shasum -a 256 -c - &&
+  tar -xzf "$archive" &&
+  ./clavigo --version
+```
+
+Expect `OK` and `clavigo v0.1.0-alpha.1`. Stop on any mismatch. The checksum detects damaged downloads, not a compromised publisher. The archive contains the binary and guides; no Go installation is needed. Put `clavigo` on your `PATH` and follow the [disposable example](../README.md#try-it-locally).
+
+## Cut an alpha (maintainers)
+
+The [release workflow](../.github/workflows/release.yml) runs on an explicit `v0.MINOR.PATCH-alpha.N` tag pointing into `main` history. It never tags commits or publishes a release itself. Push the reviewed commit to `main` first and wait for CI. Verify the commit locally, then, only when ready to create the release tag:
+
+```bash
+git fetch origin main --tags
+git log -1 --oneline origin/main
+git tag -a v0.1.0-alpha.1 origin/main -m 'Clavigo v0.1.0-alpha.1'
+git push origin refs/tags/v0.1.0-alpha.1
+```
+
+Tests run before [GoReleaser](../.github/goreleaser.yml) cross-compiles all four binaries. Each native runner verifies the checksums, runs the packaged CLI, checks its embedded guide and initializes a disposable vault. Only the draft job can write releases. It rechecks the tag before attaching the archives and checksums.
+
+Review all four assets and their checksum file, test the downloads and check the release notes before manually publishing **as a prerelease**. If the code needs a fix, use a new tag. Never move a published tag.
+
+`clavigo --version` reads Go’s embedded module version. An untagged commit normally gets a pseudo-version, local changes add `+dirty`, and builds without version information report `(devel)`. For a local rehearsal, use a fresh checkout of the exact tag with full history, Go 1.26.5, GoReleaser 2.20.7 and a fresh Go module cache. Run `go mod download` then `goreleaser release -f .github/goreleaser.yml --skip=publish`. Inspect `dist/` and verify the packaged version matches the tag.

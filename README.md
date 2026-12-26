@@ -81,12 +81,13 @@ The grant ends after ten calls or fifteen minutes, whichever comes first. The pr
 
 ## Try it locally
 
-Clavigo is a prototype. Use disposable values on a trusted account. From the repository root on Linux with Go 1.26:
+Use disposable credentials on a trusted account. [Choose and verify a Linux or macOS alpha build](docs/RELEASES.md), or build from the repository root with Go 1.26:
 
 ```bash
 go mod download
 CGO_ENABLED=0 GOPROXY=off go build -o clavigo .
 export PATH="$PWD:$PATH"
+clavigo --version
 ```
 
 Run `clavigo init` if you haven’t already. This example needs no provider account:

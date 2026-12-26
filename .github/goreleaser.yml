@@ -1,0 +1,27 @@
+version: 2
+project_name: clavigo
+
+# The workflow creates the draft only after native smoke tests pass.
+release:
+  disable: true
+changelog:
+  disable: true
+
+builds:
+  - binary: clavigo
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags: [-trimpath, -buildvcs=true, -mod=readonly]
+    ldflags: [-s -w]
+
+archives:
+  - formats: [tar.gz]
+    name_template: 'clavigo_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+    files:
+      - README.md
+      - docs/**
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
