@@ -1,18 +1,20 @@
 # Clavigo
 
-**Let an agent use your API key without giving it the key.**
+**A self-hosted secrets manager and access broker for developers, applications and AI agents.**
 
-Your coding agent is debugging a `model_not_found` error. It wants to check which models your project can use. You’re happy for it to read the list. Your project key also lets it spend money.
+![A developer, coding agent and build job navigate a tangle of password vaults, .env files, SSH keys, CI secrets and kubeconfig. With Clavigo they ask for named resources through the same CLI, backed by operator approval and an encrypted vault.](docs/figures/overview.svg)
 
-You could run the request yourself and paste the result into the conversation. Or you could export the key into the agent’s shell and hope it only makes the one call.
+You rotate an API key in your password manager. The app on your laptop still works. The build breaks. A week later you find the old key in a `.env` file on another machine.
 
-Clavigo is a self-hosted secrets manager and access broker. You register the request once. The agent asks to run it by name, and you decide whether it can run now.
+Now a coding agent needs to debug the build. Giving it your shell may also give it the credentials `ssh` and `kubectl` use for entirely different projects. **Which of those does it actually need?**
 
-![A project key allows both model listing and paid inference. Approval for a registered model listing allows only that GET.](docs/figures/scope-of-access.svg)
+Clavigo gives you one place to organize and version secrets, and a common way to ask for access. You choose the paths. Callers use resource names. A resource can let an agent make a specific request without seeing the key, or let an application borrow a value after you explicitly approve disclosure.
 
 [Try it locally](#try-it-without-an-account) · [Use a real API](#approve-a-model-listing) · [Review the security model](#what-you-still-have-to-trust)
 
 ## What the agent asks for
+
+Suppose the build failed with `model_not_found`. The agent needs to check which models your project can use. Your project key also permits paid inference. Rather than export it into the agent’s shell, you register `openai-models` as a single GET to the model list endpoint.
 
 ```console
 $ clavigo request openai-models --reason 'Check which models the project can use'

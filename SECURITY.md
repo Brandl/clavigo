@@ -2,6 +2,8 @@
 
 Treat the client as compromised. It can exercise every grant it holds and copy every response it receives. A machine identity identifies the machine, not a particular agent or human on it.
 
+![A client holding a project key can list models and run paid inference if the key permits both. A client with a grant for the model list can only run the registered GET.](docs/figures/scope-of-access.svg)
+
 | Trusted party | What it can do |
 | --- | --- |
 | Broker administrator | Read process memory, replace the binary or alter local audit records. Run the broker outside the requesting agent’s administrative control. |
