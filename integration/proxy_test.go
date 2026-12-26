@@ -1,9 +1,15 @@
 package integration
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -24,6 +30,34 @@ func gatewayEnv(t *testing.T, edge *httptest.Server) []string {
 		t.Fatal(err)
 	}
 	return []string{"CLAVIGO_BROKER=" + edge.URL, "SSL_CERT_FILE=" + ca}
+}
+
+func machineFile(t *testing.T) (string, *x509.CertPool) {
+	t.Helper()
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "bakery-builder"},
+		NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, leaf, leaf, pub, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(data)
+	file := filepath.Join(t.TempDir(), "machine.pem")
+	data = append(data, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private})...)
+	if err := os.WriteFile(file, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return file, pool
 }
 
 func TestRemoteBoundary(t *testing.T) {
@@ -56,6 +90,9 @@ func TestRemoteBoundary(t *testing.T) {
 		fail(env, "API clients only", args...)
 	}
 	fail(env[:1:1], "certificate", "status")
+	machine, _ := machineFile(t)
+	fail(append(env, "CLAVIGO_MACHINE_FILE="+machine), "bearer not sent", "status")
+	fail(append(env, "CLAVIGO_MACHINE_FILE="), "absolute PEM", "status")
 	fail(env, "outcome unknown", "curl", "https://builds/runs")
 	edge.Close()
 	fail(env, "broker connection failed", "curl", "https://builds/runs")
@@ -142,9 +179,12 @@ func TestApplicationProxy(t *testing.T) {
 	proxy := &httputil.ReverseProxy{Transport: unixTransport(d.socket), Rewrite: func(r *httputil.ProxyRequest) {
 		r.Out.URL.Scheme, r.Out.URL.Host = "http", "clavigo"
 	}}
-	edge := httptest.NewTLSServer(proxy)
+	machine, pool := machineFile(t)
+	edge := httptest.NewUnstartedServer(proxy)
+	edge.TLS = &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool}
+	edge.StartTLS()
 	defer edge.Close()
-	remote := gatewayEnv(t, edge)
+	remote := append(gatewayEnv(t, edge), "CLAVIGO_MACHINE_FILE="+machine)
 	// Use a clean workstation with a saved connection for the final API calls.
 	home := t.TempDir()
 	identity := filepath.Join(home, "client")
@@ -156,7 +196,11 @@ func TestApplicationProxy(t *testing.T) {
 		cmd.Env = []string{"HOME=" + home, remote[1]}
 		return cmd
 	}
-	connect := func() *exec.Cmd { return saved("connect", edge.URL, identity) }
+	other, _ := machineFile(t)
+	if saved("connect", edge.URL, identity).Run() == nil || saved("connect", edge.URL, identity, other).Run() == nil {
+		t.Fatal("accepted bearer without enrolled certificate")
+	}
+	connect := func() *exec.Cmd { return saved("connect", edge.URL, identity, machine) }
 	badTLS := connect()
 	badTLS.Env = badTLS.Env[:1]
 	if badTLS.Run() == nil {
@@ -167,7 +211,7 @@ func TestApplicationProxy(t *testing.T) {
 	}
 	config := filepath.Join(home, ".clavigo", "connection.toml")
 	data, err := os.ReadFile(config)
-	if err != nil || strings.Contains(string(data), clientToken) || !strings.Contains(string(data), edge.URL) {
+	if err != nil || strings.Contains(string(data), clientToken) || strings.Contains(string(data), "PRIVATE KEY") || !strings.Contains(string(data), machine) || !strings.Contains(string(data), edge.URL) {
 		t.Fatal("expected only connection references")
 	}
 	if connect().Run() == nil || saved("init").Run() == nil {
@@ -322,6 +366,12 @@ func TestApplicationProxy(t *testing.T) {
 	var state struct{ Broker, Socket, Identity, Session string }
 	if err != nil || json.Unmarshal(out, &state) != nil || state.Broker != edge.URL || state.Socket != "" || state.Identity != "worker" || state.Session == "" {
 		t.Fatalf("remote session status: %v, %s", err, out)
+	}
+	if err := os.Chmod(machine, 0644); err != nil || saved("status").Run() == nil {
+		t.Fatal("accepted insecure machine key permissions")
+	}
+	if err := os.Chmod(machine, 0600); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Chmod(identity, 0644); err != nil || saved("status").Run() == nil {
 		t.Fatal("accepted insecure client token file")

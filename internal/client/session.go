@@ -193,6 +193,9 @@ func (e Endpoint) Session(args []string, shell bool) error {
 	destination := "CLAVIGO_SOCKET=" + e.Socket
 	if e.Broker != "" {
 		destination = "CLAVIGO_BROKER=" + e.Broker
+		if file := os.Getenv("CLAVIGO_MACHINE_FILE"); file != "" {
+			cmd.Env = append(cmd.Env, "CLAVIGO_MACHINE_FILE="+file)
+		}
 	}
 	cmd.Env = append(cmd.Env, destination, "CLAVIGO_CLIENT_TOKEN="+string(session))
 	// Keep the launcher alive long enough to revoke the session on interrupt.

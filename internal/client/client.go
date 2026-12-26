@@ -28,6 +28,9 @@ type Endpoint struct {
 func (e Endpoint) send(ctx context.Context, token, method, route string, body io.Reader) (*http.Response, error) {
 	origin := e.Broker
 	transport := &http.Transport{DisableKeepAlives: true, TLSHandshakeTimeout: 10 * time.Second}
+	if file := os.Getenv("CLAVIGO_MACHINE_FILE"); file != "" {
+		transport.DialTLSContext = machineTLS(file)
+	}
 	if origin == "" {
 		origin = "http://clavigo"
 		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {

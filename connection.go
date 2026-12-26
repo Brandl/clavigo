@@ -16,13 +16,22 @@ import (
 const connectionFile = "connection.toml"
 
 type connection struct {
-	Broker    string `toml:"broker"`
-	TokenFile string `toml:"token_file"`
+	Broker      string  `toml:"broker"`
+	TokenFile   string  `toml:"token_file"`
+	MachineFile *string `toml:"machine_file,omitempty"`
 }
 
 func (c connection) configure() error {
 	if !credential.ValidOrigin(c.Broker) || !filepath.IsAbs(c.TokenFile) || filepath.Clean(c.TokenFile) != c.TokenFile {
 		return errors.New("expected an HTTPS origin and an absolute client token file path")
+	}
+	if c.MachineFile != nil {
+		if !filepath.IsAbs(*c.MachineFile) || filepath.Clean(*c.MachineFile) != *c.MachineFile {
+			return errors.New("expected an absolute machine PEM file path")
+		}
+		if err := os.Setenv("CLAVIGO_MACHINE_FILE", *c.MachineFile); err != nil {
+			return err
+		}
 	}
 	return errors.Join(os.Setenv("CLAVIGO_BROKER", c.Broker), os.Setenv("CLAVIGO_CLIENT_TOKEN_FILE", c.TokenFile))
 }
@@ -47,7 +56,7 @@ func setupDir() (string, bool, error) {
 	return dir, true, nil
 }
 
-func connect(origin, file string) error {
+func connect(args []string) error {
 	if explicitSetting() != "" {
 		return errors.New("connect requires a clean shell without explicit Clavigo settings")
 	}
@@ -61,7 +70,10 @@ func connect(origin, file string) error {
 	if exists {
 		return errors.New("connect never replaces ~/.clavigo; check clavigo status")
 	}
-	c := connection{origin, file}
+	c := connection{Broker: args[0], TokenFile: args[1]}
+	if len(args) == 3 {
+		c.MachineFile = &args[2]
+	}
 	if err := c.configure(); err != nil {
 		return err
 	}
@@ -69,7 +81,7 @@ func connect(origin, file string) error {
 	if err != nil || len(data) > 4096 {
 		return errors.New("invalid or oversized connection settings")
 	}
-	identity, err := (client.Endpoint{Broker: origin}).Identity()
+	identity, err := (client.Endpoint{Broker: c.Broker}).Identity()
 	if err != nil {
 		return err
 	}
@@ -83,7 +95,7 @@ func connect(origin, file string) error {
 	if err := credential.WriteNew(filepath.Join(dir, connectionFile), data); err != nil {
 		return err
 	}
-	fmt.Printf("Connected to %s as %s. Check permissions with clavigo access list.\n", origin, identity.Client)
+	fmt.Printf("Connected to %s as %s. Check permissions with clavigo access list.\n", c.Broker, identity.Client)
 	return nil
 }
 

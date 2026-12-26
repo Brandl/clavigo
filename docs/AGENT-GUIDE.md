@@ -45,7 +45,7 @@ Read the receipt on stdout only on success. Use the actual rules and limits in `
 
 ## Recover without guessing
 
-- Certificate failure: stop. Never disable verification. A remote operator reviews on the broker host, not in your shell.
+- Certificate failure: stop. Never disable verification, remove the machine file setting or retry with just a bearer. A remote operator reviews on the broker host, not in your shell.
 - Missing socket, client token or 401: ask the launcher to restore the client configuration or renew the session. Do not initialize a new vault.
 - 400: check method, path and JSON. GET and DELETE take no body. POST, PUT and PATCH require JSON, at most 1 MiB. Queries and encoded paths are unsupported.
 - Broker 403: check project, expiry and budget. The suggested request, when present, is not permission. If the resource name is unclear, ask the operator. Do not use administrative `resources list` or loop on approvals.

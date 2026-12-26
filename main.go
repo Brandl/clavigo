@@ -23,7 +23,7 @@ var agentGuide string
 const usage = `usage: clavigo --version
        clavigo help agents
        clavigo init [OPERATOR_FILE]
-       clavigo connect HTTPS_ORIGIN TOKEN_FILE
+       clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM]
        ` + importUsage + `
        clavigo run [--profile NAME] -- COMMAND [ARG...]   (personal plaintext delivery)
        clavigo unlock [NAME ...]       (select resources, 30 minutes)
@@ -63,7 +63,7 @@ func commandHelp(command string) error {
 	fmt.Println(strings.Join(lines, "\n"))
 	switch command {
 	case "connect":
-		fmt.Println("\nUse a trusted HTTPS broker and an absolute, owner-only client token file. Saves the address and file path, not the token. Never replaces an existing setup.")
+		fmt.Println("\nUse an HTTPS broker and absolute paths to owner-only files. MACHINE_PEM contains the enrolled certificate and private key. Saves references only. Never replaces an existing setup.")
 	case "secrets":
 		fmt.Println("\nList, inspect and history show metadata only. Use --json for automation.")
 	case "run":
@@ -122,10 +122,10 @@ func run(argv []string) error {
 	}
 
 	if cmd == "connect" {
-		if n != 2 {
-			return errors.New("usage: clavigo connect HTTPS_ORIGIN TOKEN_FILE")
+		if n != 2 && n != 3 {
+			return errors.New("usage: clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM]")
 		}
-		return connect(first, args[1])
+		return connect(args)
 	}
 	if explicitSetting() == "" {
 		if err := loadConnection(); err != nil {
@@ -133,6 +133,9 @@ func run(argv []string) error {
 		}
 	}
 	remote, configured := os.LookupEnv("CLAVIGO_BROKER")
+	if file, ok := os.LookupEnv("CLAVIGO_MACHINE_FILE"); ok && (!configured || !filepath.IsAbs(file) || filepath.Clean(file) != file) {
+		return errors.New("CLAVIGO_MACHINE_FILE requires an absolute PEM file path and CLAVIGO_BROKER")
+	}
 	if configured {
 		if _, ok := os.LookupEnv("CLAVIGO_SOCKET"); ok {
 			return errors.New("choose either CLAVIGO_BROKER or CLAVIGO_SOCKET")

@@ -63,7 +63,7 @@ After [verifying access](#verify-access), press Ctrl-C in the broker terminal. T
 
 ### Remote API clients
 
-**Requires a build newer than `v0.1.0-alpha.1`.** To keep the provider key on the server, run an API broker there and put a private HTTPS gateway in front of its **client Unix socket**. The CLI authenticates the gateway with the system certificate trust store. The broker authenticates the client with its bearer token, not with a machine certificate or a forwarded identity header.
+**Requires a build newer than `v0.1.0-alpha.1`.** To keep the provider key on the server, run an API broker there and put a private HTTPS gateway in front of its **client Unix socket**. The CLI authenticates the gateway with the system certificate trust store. The gateway can also [require a machine certificate](#enroll-a-client-at-the-gateway). The broker independently authenticates the client or session bearer. It does not interpret forwarded identity headers.
 
 **On the broker host:** give the gateway a dedicated socket directory, separate from the vault, client tokens and operator files. Forward to an API broker only. Never mount the review socket or forward a disclosure broker, OIDC listener or loopback application proxy. The gateway can read bearer tokens, API bodies and responses. Treat it as trusted infrastructure and keep request details out of logs.
 
@@ -77,13 +77,30 @@ clavigo status --json
 clavigo access list --json
 ```
 
-`connect` verifies the certificate and authenticates the token before saving the origin and absolute file path in `~/.clavigo/connection.toml`. It does not copy the token, store provider credentials or grant access. It refuses temporary sessions and never replaces an existing `~/.clavigo`. Future shells use that file automatically. The broker authenticates the current contents of the token file on each invocation.
+`connect` verifies the gateway certificate and authenticates the token before saving the origin and absolute file paths in `~/.clavigo/connection.toml`. It does not copy the token, store provider credentials or grant access. It refuses temporary sessions and never replaces an existing `~/.clavigo`. Future shells use that file automatically. The broker authenticates the current contents of the token file on each invocation.
 
 For an explicitly managed process, set `CLAVIGO_BROKER` and `CLAVIGO_CLIENT_TOKEN_FILE` together instead. Explicit broker, socket, client, operator or vault settings ignore all saved defaults, even when incomplete. Setting both a broker and socket is an error. A broken saved connection, missing token or unreachable broker never selects a standalone vault.
 
 Check `broker` and `identity` before [requesting access](#verify-access). The operator still reviews on the broker host. `clavigo curl` takes the **provider URL**, not the gateway URL. `session run` and `shell` pass the selected gateway and a temporary token to the child. No proxy environment variables, redirects or fallback broker are used.
 
 This connection supports API operations only. It cannot import a project, administer the vault, approve requests or deliver plaintext via `run --secret` or `materialize`. Closing a shell does not remove a saved connection. To forget it, remove only `~/.clavigo/connection.toml` and use `rmdir ~/.clavigo` if empty. This neither deletes the token file nor revokes the token or standing grants.
+
+### Enroll a client at the gateway
+
+Use mutual TLS when a copied bearer alone must not open the remote interface. **The gateway must enforce this.** Protect its Unix socket from direct client access. In this example the gateway admits one enrolled device. With multiple devices, a shared list of trusted certificates does not bind each bearer to a specific device.
+
+1. On the client, generate a fresh TLS key and client certificate. Use a private directory and an owner-only PEM file containing both the certificate and its matching private key. Keep the key on the client.
+2. Give the gateway administrator only the public certificate. Verify its SHA-256 fingerprint over a separately authenticated channel. Configure the private route to require a verified client certificate and pin the enrolled leaf. Confirm that a token alone and a different certificate cannot reach the broker.
+3. On a new client, supply the PEM path at setup:
+
+```bash
+clavigo connect https://broker.example.com "$HOME/.config/clavigo/build-helper" "$HOME/.config/clavigo/machine.pem"
+clavigo status --json
+```
+
+For an existing saved connection, set `machine_file` in `~/.clavigo/connection.toml` to the absolute PEM path. Explicit clients set `CLAVIGO_MACHINE_FILE` alongside their broker and token settings. The CLI requires TLS 1.3 and refuses to send the bearer if the server does not request the certificate. Session children inherit the PEM path and must be able to read it. This proves possession of a software key, not hardware identity.
+
+Renew before expiry. To revoke access, block the certificate at the gateway, terminate existing connections and revoke the client token and grants at the broker. Changing a gateway pin alone does not invalidate a broker session or stop a request already in flight.
 
 ### Verify access
 
