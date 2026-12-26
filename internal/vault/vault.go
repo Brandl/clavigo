@@ -1,7 +1,6 @@
 package vault
 
 import (
-	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
 	"database/sql"
@@ -57,25 +56,7 @@ func writeNew(path string, data []byte) error {
 	return err
 }
 
-func unlockKey(file string) (cipher.AEAD, error) {
-	if err := privateFile(file); err != nil {
-		return nil, err
-	}
-	key, err := os.ReadFile(file)
-	if err != nil {
-		return nil, err
-	}
-	if len(key) != 32 {
-		return nil, errors.New("expected a 32-byte vault key")
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCMWithRandomNonce(block)
-}
-
-func openDB(path string, box cipher.AEAD) (*vault, error) {
+func connectDB(path string, box cipher.AEAD) (*vault, error) {
 	if err := privateFile(path); err != nil {
 		return nil, err
 	}
@@ -88,25 +69,40 @@ func openDB(path string, box cipher.AEAD) (*vault, error) {
 	return &vault{db, box}, nil
 }
 
-func initVault() error {
+func InitProtected(password []byte) error {
+	if len(password) < 12 || len(password) > 1024 {
+		return errors.New("invalid master password length")
+	}
+	return initVault(password)
+}
+
+func initVault(password []byte) error {
 	path, key, err := vaultPaths()
 	if err != nil {
 		return err
 	}
-	if err = writeNew(path, nil); err != nil {
-		return err
-	}
-	material := make([]byte, 32)
+	material := make([]byte, keySize)
+	defer clear(material)
 	rand.Read(material)
-	if err = writeNew(key, material); err != nil {
-		os.Remove(path)
-		return err
-	}
-	box, err := unlockKey(key)
+	box, err := aesBox(material)
 	if err != nil {
 		return err
 	}
-	v, err := openDB(path, box)
+	encoded := material
+	if password != nil {
+		encoded, err = wrapKey(password, material)
+		if err != nil {
+			return err
+		}
+	}
+	if err = writeNew(path, nil); err != nil {
+		return err
+	}
+	if err = writeNew(key, encoded); err != nil {
+		os.Remove(path)
+		return err
+	}
+	v, err := connectDB(path, box)
 	if err != nil {
 		return err
 	}
@@ -129,9 +125,20 @@ func openVault() (*vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	v, err := openDB(path, box)
+	return openDB(path, box)
+}
+
+// Only initialization creates tables. Opening a live vault or a snapshot
+// must not silently upgrade an incompatible database.
+func openDB(path string, box cipher.AEAD) (*vault, error) {
+	v, err := connectDB(path, box)
 	if err != nil {
 		return nil, err
+	}
+	var version int
+	if err := v.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 1 {
+		v.db.Close()
+		return nil, errors.New("unsupported or unreadable vault schema")
 	}
 	var check []byte
 	err = v.db.QueryRow(`SELECT key_check FROM vault WHERE id=1`).Scan(&check)
@@ -141,10 +148,6 @@ func openVault() (*vault, error) {
 	if err != nil {
 		v.db.Close()
 		return nil, errors.New("cannot unlock database; check the vault and key files")
-	}
-	if _, err = v.db.Exec(accessSchema); err != nil {
-		v.db.Close()
-		return nil, err
 	}
 	return v, nil
 }

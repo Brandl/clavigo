@@ -1,5 +1,7 @@
 # Trust boundaries
 
+[Confidentiality and cryptography review](CONFIDENTIALITY.md) · [Open release gates](CONFIDENTIALITY.md#findings-and-release-gates)
+
 [Documentation](README.md) · [Architecture](ARCHITECTURE.md) · [Vault recovery](VAULT.md#recover-without-reviving-access)
 
 Treat the client as compromised. It can exercise every grant it holds and copy every response it receives. A machine identity identifies the machine, not a particular agent or human on it.
@@ -13,9 +15,13 @@ Treat the client as compromised. It can exercise every grant it holds and copy e
 | Resource administrator | Choose where credentials go. Binding a credential to a new destination requires authority over that credential, not just permission to use it. |
 | Upstream service | Receive the credential and potentially echo it. Never register request inspectors or arbitrary relay endpoints. |
 
-In single-user mode, create or reset the operator password from the broker host with an interactive prompt. Store a salted Argon2id hash, rate-limit sign-in attempts and invalidate operator sessions on reset. Never offer browser-based first-user registration or fall back to local sign-in when OIDC fails.
+`clavigo init` protects the vault key with a master password and derives an independent Ed25519 operator identity with Argon2id. Copying the files permits offline password guessing, so use a strong unique passphrase. The password does not protect a running broker from its administrator. An attacker controlling the account can replace the operator file, alter bindings or capture the password at the next unlock. Do not mount `~/.clavigo` into an agent or copy it to a backup service. Use explicit paths, independent administration and separate OS access for untrusted clients. A project shell changes broker permissions, not filesystem access.
+
+Enter the master password only into a trusted local Clavigo terminal, never a browser. `clavigo review ID` derives the operator key locally for one invocation. A separate Unix socket requires mutually authenticated TLS 1.3. Protect `operator.json`: it contains the broker’s private review key, the operator certificate and salt. Replacing it does not recover the vault. The browser listener exists only in OIDC mode. Failed OIDC authentication never falls back to local review.
 
 An approval link may appear in shell history or a notification preview. Opening it must have no side effects. Approval requires an authenticated, authorized action protected against cross-site requests.
+
+[`clavigo curl`](ACCESS.md#call-an-api-from-the-terminal) sends a structured request over the private socket. It does not execute curl, read `.curlrc` or contact the supplied URL directly. The host can be a registered alias; verify the actual destination at approval. Use `--json @-` for sensitive payloads so they do not appear in command arguments or shell history. The broker and upstream still see the body.
 
 The [application proxy](ACCESS.md#connect-an-ordinary-http-client) uses a private Unix socket or opt-in loopback **HTTP**. Loopback does not authenticate the server. Another local process could bind the port while the broker is stopped and collect tokens. Prefer a socket in an owner-only directory on shared hosts. Bypass system HTTP proxies for local requests. Do not expose this listener through a port forward or public reverse proxy. The application token authorizes all matching grants, not just the service in its configured base URL.
 
@@ -28,3 +34,37 @@ A disclosure approval gives the client the credential’s full authority, includ
 The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM using Go’s random-nonce API. Authenticated data binds the ciphertext to the secret ID and version. Paths, descriptions, field names, resource bindings and audit metadata remain readable. Protect database integrity: encryption does not defend against an administrator who can rewrite bindings or roll back the database.
 
 Keep the key separate from the database and its encrypted backups. Before storing a real credential, demonstrate recovery on a clean host and verify that logs, errors and audit exports contain no secret values.
+
+## Server security: authenticate separately, authorize every operation
+
+The useful lesson from `sudo` is that recent authentication can save a prompt, but it never replaces the policy check. Clavigo does not need root privileges to enforce this. It needs exclusive control of its credentials, policy and execution path.
+
+| State | What it establishes | What it does not establish |
+| --- | --- | --- |
+| Unlocked vault | The broker can decrypt a value. | A caller may use it. |
+| Authenticated client | The caller presented a recognized credential. | A particular human is present. |
+| Active session | The caller can operate in a particular context. | Permissions are frozen for the session. |
+| Authenticated review | An operator can decide one pending request within a deadline. | The operator approved it, or can approve other requests with that proof. |
+| Applicable grant | One grant covers this recipient and operation now. | The next call is authorized, or plaintext may be borrowed. |
+
+For example, revoke a build helper’s only project grant while it is running. Its session stays valid, but the next matching call must fail before contacting the provider. The [session integration test](../integration/session_test.go) checks this with a live broker and upstream. Revocation does not undo a dispatch already committed. Other independently applicable grants still count.
+
+### Implemented proof of concept: an open review can go stale
+
+The [decision handler](../internal/broker/operator.go) limits how long an authenticated terminal or browser review can sit open. The broker chooses the window, not the client. The clock starts when the broker issues the review proof.
+
+| Request | Decide within | If time runs out |
+| --- | --- | --- |
+| Fixed GET or scoped API access | 2 minutes | Review the same pending request again. |
+| Plaintext disclosure | 1 minute | Review again and explicitly choose disclosure. |
+
+The earlier request deadline always wins. A new review replaces the previous proof. A stale proof cannot approve **or deny** a request. Run `clavigo review ID` again or reopen the original OIDC link. This does not extend the request, session or grant. A decision cannot be replayed. The [deadline test](../internal/broker/freshness_test.go) advances a test clock to the exact cutoff and checks rejection, renewed review and replay.
+
+**Review age is not human authentication age.** The local CLI asks for a password on each invocation. A valid client certificate alone does not prove a person typed it recently. An OIDC provider may reuse an existing login. This prototype neither caches human authentication across requests nor proves fresh human presence.
+
+### Hardening targets, not current guarantees
+
+- **Set authentication requirements in policy.** Permit routine calls under an existing grant without prompting. Require fresh authentication for standing access, plaintext release and destination changes. Require stronger, request-bound proof for administrator enrollment and recovery. Reject missing or stale evidence rather than falling back to a weaker method. Direct host administration currently bypasses broker review.
+- **Isolate the service.** Run under a dedicated unprivileged OS account that requesters cannot administer. Keep binaries and configuration read-only, limit writable paths to required state, drop unnecessary capabilities, disable core dumps and restrict outbound connections to required services. Use the OS service manager for enforcement. Keep audit records outside the broker’s control. Evaluate hardware-backed key storage separately.
+- **Limit incident scope.** Distinguish locking the vault from revoking a session or grant. Plan targeted suspension by identity, machine or resource, including rejection of new requests while suspended. Rotate disclosed or compromised upstream credentials at the provider. A global lock should not be the only response to one compromised client.
+- **Separate network handling only when justified.** Today the network handlers and unlocked vault share a process. A separate listener is not privilege separation. A future unprivileged frontend should hold no vault key. A protected executor under a different OS identity must independently verify caller evidence, scope, destination and budget before injecting credentials. Never accept a frontend’s assertion that a call was approved. Test with a compromised frontend before claiming containment.

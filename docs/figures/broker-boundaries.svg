@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 493" role="img" aria-labelledby="title desc">
 <title id="title">Three ways into the broker, one place to spend a grant</title>
-<desc id="desc">The browser reviews requests. The CLI asks for access over a private socket. Applications call the broker through the socket or a loopback proxy. The broker commits the use in SQLite before sending the upstream key. A host administrator manages the vault directly.</desc>
+<desc id="desc">The operator reviews requests in a terminal or through OIDC. The CLI requests grants and makes API calls over a private socket. Applications call the broker through the socket or a loopback proxy. The broker commits the use in SQLite before sending the upstream key. A host administrator manages the vault directly.</desc>
 <style>text{font-family:Inter,Arial,sans-serif;fill:#192931}path,circle,rect{stroke-linecap:round;stroke-linejoin:round}</style>
 <defs>
 <marker id="a216958" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#216958" stroke-width="1.4" fill="none"/></marker>
@@ -22,17 +22,17 @@
 <path d="M-8 0L-2 6 9 -6" stroke="#30579a" stroke-width="2" fill="none"/>
 </g>
 <text x="84" y="142" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Operator</text>
-<text x="84" y="164" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Review listener</text>
+<text x="84" y="164" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">mTLS or OIDC</text>
 <path d="M258 147H351" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
 <text x="369" y="153" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:600">Review and decide</text>
 <g transform="translate(50 223)">
 <rect x="-18" y="-14" width="36" height="28" rx="4" fill="white" stroke="#30579a" stroke-width="1.5"/>
 <path d="M-18 -7H18M-10 -1L-5 4 -10 9M0 9H8" stroke="#30579a" stroke-width="2" fill="none"/>
 </g>
-<text x="84" y="218" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Client CLI</text>
+<text x="84" y="218" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Clavigo CLI</text>
 <text x="84" y="240" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Unix socket</text>
 <path d="M258 223H351" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
-<text x="369" y="229" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:600">Request access</text>
+<text x="369" y="229" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:600">Ask or call via curl</text>
 <g transform="translate(50 299)">
 <rect x="-18" y="-14" width="36" height="28" rx="4" fill="white" stroke="#216958" stroke-width="1.5"/>
 <path d="M-18 -7H18M-10 -1L-5 4 -10 9M0 9H8" stroke="#216958" stroke-width="2" fill="none"/>
@@ -40,7 +40,7 @@
 <text x="84" y="294" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Application</text>
 <text x="84" y="316" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Socket or local HTTP</text>
 <path d="M258 299H351" stroke="#216958" stroke-width="1.6" fill="none" marker-end="url(#a216958)"/>
-<text x="369" y="305" text-anchor="start" style="font-size:17px;fill:#216958;font-weight:600">Check the operation</text>
+<text x="369" y="305" text-anchor="start" style="font-size:17px;fill:#216958;font-weight:600">Check every call</text>
 <path d="M350 185H622 M350 261H622" stroke="#c8d6ed" stroke-width="1" fill="none"/>
 <g transform="translate(789 178)">
 <path d="M-15 -13H15Q18 -13 18 -10V-3H-18V-10Q-18 -13 -15 -13ZM-18 3H18V10Q18 13 15 13H-15Q-18 13 -18 10ZM-12 -8H-9M-12 8H-9" stroke="#216958" stroke-width="2" fill="none"/>

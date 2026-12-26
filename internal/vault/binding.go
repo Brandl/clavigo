@@ -6,32 +6,45 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/scope"
 )
 
 func compatible(value []byte, target string) bool {
 	return len(value) > 0 && (target == credential.Disclosure || credential.ValidToken(string(value)))
 }
 
+// A fixed endpoint is an administrator ceiling, not a requester-supplied rule.
+func fixedRule(target string) (string, error) {
+	u, err := credential.HTTPS(target)
+	if err != nil || strings.ContainsAny(target, "?#%") {
+		return "", errors.New("expected a fixed HTTPS URL without user info, escapes, query or fragment")
+	}
+	if u.Path == "" {
+		u.Path = "/"
+	}
+	if !scope.ValidCall("GET", u.Path) {
+		return "", errors.New("invalid fixed GET path")
+	}
+	return "GET " + u.Path, nil
+}
+
 func (v *vault) bind(name, path, field, target string, api bool) error {
 	if !credential.ValidName(name) || !validPath(path) || !credential.ValidName(field) {
 		return errors.New("invalid name, path or field")
 	}
-	if api || target != credential.Disclosure {
+	if api {
 		u, err := credential.HTTPS(target)
-		if err != nil {
+		if err != nil || target != "https://"+u.Host {
+			return errors.New("API origin must be https://host[:port] without a path")
+		}
+		target = "api+" + target
+	} else if target != credential.Disclosure {
+		if _, err := fixedRule(target); err != nil {
 			return err
-		}
-		if api {
-			if target != "https://"+u.Host {
-				return errors.New("API origin must be https://host[:port] without a path")
-			}
-			target = "api+" + target
-		}
-		if u.RawQuery != "" {
-			return errors.New("vault endpoints must not contain a query string")
 		}
 	}
 	return v.write(func(tx *sql.Tx) error {
@@ -67,7 +80,7 @@ func (v *vault) unbind(name string) error {
 // Binding pins one resource revision. Spend and Use return plaintext only after commit.
 type Binding struct {
 	*vault
-	name, revision, secret, field, target string
+	name, revision, secret, field, target, fixed string
 }
 
 func OpenBinding(name string) (*Binding, error) {
@@ -91,6 +104,12 @@ func (v *vault) binding(name string) (*Binding, error) {
 		}
 		return nil, err
 	}
+	if r.API() && !strings.HasPrefix(r.target, "api+") {
+		r.fixed, err = fixedRule(r.target)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return r, nil
 }
 
@@ -100,7 +119,12 @@ func (r *Binding) Sibling(name string) (*Binding, error) { return r.vault.bindin
 func (r *Binding) Name() string                          { return r.name }
 func (r *Binding) Close() error                          { return r.db.Close() }
 func (r *Binding) Field() string                         { return r.field }
-func (r *Binding) Target() string                        { return r.target }
+func (r *Binding) Target() string                        { return strings.TrimPrefix(r.target, "api+") }
+func (r *Binding) API() bool                             { return r.target != credential.Disclosure }
+func (r *Binding) FixedRule() string                     { return r.fixed }
+func (r *Binding) Accepts(p scope.Proposal) bool {
+	return r.API() && (r.fixed == "" || len(p.Rules) == 1 && p.Rules[0] == r.fixed && p.Uses == "1" && p.Duration != "permanent")
+}
 
 // A server pins the binding, not the credential version. Rotation is visible
 // on the next request; replacing a binding requires a server restart.
@@ -118,7 +142,10 @@ func (r *Binding) proof(id, client, token string) []byte {
 	return h.Sum(nil)
 }
 
-func (r *Binding) Authorize(id, client, token string, version int, expires time.Time) error {
+func (r *Binding) AuthorizeDisclosure(id, client, token string, version int, expires time.Time) error {
+	if r.API() {
+		return errors.New("not a disclosure binding")
+	}
 	return r.write(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`DELETE FROM grants WHERE expires<=?`, time.Now().UnixNano()); err != nil {
 			return err
@@ -137,6 +164,9 @@ func (r *Binding) Authorize(id, client, token string, version int, expires time.
 }
 
 func (r *Binding) Spend(id, client, token string) ([]byte, error) {
+	if r.API() {
+		return nil, errors.New("not a disclosure binding")
+	}
 	var value []byte
 	err := r.write(func(tx *sql.Tx) error {
 		var n int

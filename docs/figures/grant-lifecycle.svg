@@ -36,18 +36,18 @@
 <path d="M-8 -3V-9A8 8 0 0 1 8 -9V-3M0 4V9" stroke="#30579a" stroke-width="2" fill="none"/>
 </g>
 <text x="588" y="191" text-anchor="middle" style="font-size:19px;fill:#192931;font-weight:600">Spent</text>
-<text x="588" y="219" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">Grant removed,</text>
-<text x="588" y="241" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">spend recorded</text>
+<text x="588" y="219" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">No uses left,</text>
+<text x="588" y="241" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">use recorded</text>
 <g transform="translate(833 146)">
 <path d="M-15 -13H15Q18 -13 18 -10V-3H-18V-10Q-18 -13 -15 -13ZM-18 3H18V10Q18 13 15 13H-15Q-18 13 -18 10ZM-12 -8H-9M-12 8H-9" stroke="#216958" stroke-width="2" fill="none"/>
 </g>
 <text x="833" y="191" text-anchor="middle" style="font-size:19px;fill:#192931;font-weight:600">Dispatched</text>
 <text x="833" y="219" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">Send the request</text>
-<text x="833" y="241" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">or release the field</text>
+<text x="833" y="241" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">over HTTPS</text>
 <path d="M145 146H329" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
 <text x="237" y="134" text-anchor="middle" style="font-size:16px;fill:#30579a;font-weight:400">Approve</text>
 <path d="M383 146H561" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
-<text x="472" y="134" text-anchor="middle" style="font-size:16px;fill:#30579a;font-weight:400">Redeem</text>
+<text x="472" y="134" text-anchor="middle" style="font-size:16px;fill:#30579a;font-weight:400">Call</text>
 <path d="M615 146H806" stroke="#216958" stroke-width="1.6" fill="none" marker-end="url(#a216958)"/>
 <text x="710" y="134" text-anchor="middle" style="font-size:16px;fill:#216958;font-weight:400">Commit first</text>
 <path d="M118 270V301" stroke="#52636d" stroke-width="1.6" fill="none" marker-end="url(#a52636d)" stroke-dasharray="5 5"/>

@@ -12,18 +12,10 @@ import (
 // A fresh connection prevents net/http from retrying a GET on a stale connection.
 var upstream = &http.Transport{DisableKeepAlives: true, DisableCompression: true, TLSHandshakeTimeout: 10 * time.Second}
 
-func GET(endpoint *url.URL, w http.ResponseWriter, r *http.Request, bearer string) {
-	forward(endpoint, w, r, bearer, http.MethodGet, nil, false)
-}
-
-func API(endpoint *url.URL, w http.ResponseWriter, r *http.Request, bearer string, body []byte) {
-	forward(endpoint, w, r, bearer, r.Method, body, true)
-}
-
-func forward(endpoint *url.URL, w http.ResponseWriter, r *http.Request, bearer, method string, body []byte, api bool) {
+func API(endpoint *url.URL, w http.ResponseWriter, r *http.Request, bearer string, body []byte, fixed bool) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	req := &http.Request{Method: method, URL: endpoint, Header: make(http.Header)}
+	req := &http.Request{Method: r.Method, URL: endpoint, Header: make(http.Header)}
 	if len(body) > 0 {
 		req.Body = io.NopCloser(bytes.NewReader(body))
 		req.ContentLength = int64(len(body))
@@ -37,7 +29,8 @@ func forward(endpoint *url.URL, w http.ResponseWriter, r *http.Request, bearer, 
 		return
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 || (!api && resp.StatusCode != http.StatusOK) {
+	w.Header().Set("Clavigo-Upstream", "response")
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || (fixed && resp.StatusCode != http.StatusOK) {
 		// Upstream diagnostics may echo credentials. Return only the status code.
 		if resp.StatusCode < 200 {
 			w.WriteHeader(http.StatusBadGateway)

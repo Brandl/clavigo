@@ -9,17 +9,6 @@ import (
 	"github.com/Brandl/clavigo/internal/scope"
 )
 
-// A child receives a random capability. Only its digest and a fingerprint of
-// the issuing client configuration survive a broker restart.
-const sessionSchema = `CREATE TABLE IF NOT EXISTS sessions (
- id TEXT PRIMARY KEY, digest BLOB NOT NULL UNIQUE, parent BLOB NOT NULL,
- client TEXT NOT NULL, project TEXT NOT NULL, isolated INTEGER NOT NULL,
- expires INTEGER NOT NULL
-) STRICT;
-CREATE TRIGGER IF NOT EXISTS end_session AFTER DELETE ON sessions BEGIN
- DELETE FROM api_grants WHERE client='session:' || OLD.id;
-END;`
-
 func (r *Binding) Start(c scope.Context, parent []byte, d time.Duration) (string, error) {
 	token := rand.Text() + rand.Text()
 	digest := sha256.Sum256([]byte(token))

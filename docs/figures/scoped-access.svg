@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 375" role="img" aria-labelledby="title desc">
 <title id="title">One approval can cover a whole investigation</title>
-<desc id="desc">The agent proposes three permissions for thirty minutes. The operator removes the write and cuts the budget to ten calls. Two matching reads go through. A rerun is blocked locally.</desc>
+<desc id="desc">The agent proposes three permissions for thirty minutes. The operator removes the write and cuts the budget to ten calls. A terminal and an application each spend one use of the same grant. A rerun is blocked locally.</desc>
 <style>text{font-family:Inter,Arial,sans-serif;fill:#192931}path,circle,rect{stroke-linecap:round;stroke-linejoin:round}</style>
 <defs>
 <marker id="a216958" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#216958" stroke-width="1.4" fill="none"/></marker>
@@ -43,7 +43,7 @@
 <path d="M-6 -6L6 6M-6 6L6 -6" stroke="#ad491b" stroke-width="2" fill="none"/>
 </g>
 <text x="664" y="276" text-anchor="start" style="font-size:17px;fill:#ad491b;font-weight:400">POST /runs/42/rerun</text>
-<text x="619" y="145" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:600">Same client and resource</text>
+<text x="619" y="145" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:600">Same grant: CLI and app</text>
 <text x="622" y="312" text-anchor="start" style="font-size:17px;fill:#216958;font-weight:600">8 calls left</text>
 <text x="480" y="354" text-anchor="middle" style="font-size:17px;fill:#52636d;font-weight:400">The rejected call never reaches the API and does not use the budget.</text>
 </svg>

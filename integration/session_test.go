@@ -6,11 +6,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -46,9 +44,13 @@ func TestSessionAccess(t *testing.T) {
 	for subject, path := range map[string]string{"global": "/status", "machine:desk": "/packages", "project:bakery": "/runs", "project:bakery,machine:desk,workload:assistant": "/jobs", "identity:builder": "/private"} {
 		admin("", "grants", "add", "builds", subject, "permanent", "unlimited", "GET "+path)
 	}
-	d := startBroker(t, binary, key, []string{"builds", "--vault"}, append(env, ca, `CLAVIGO_CLIENTS={"builder":"client-one","reviewer":"client-two","blocked":"client-three"}`, `CLAVIGO_CONTEXTS={"builder":{"machine":"desk","workload":"assistant","projects":["bakery","stock"]},"reviewer":{"machine":"other","projects":["bakery"]},"blocked":{"deny":["builds"]}}`)...)
+	d := startBroker(t, binary, key, []string{"builds"}, append(env, ca, `CLAVIGO_CLIENTS={"builder":"client-one","reviewer":"client-two","blocked":"client-three"}`, `CLAVIGO_CONTEXTS={"builder":{"machine":"desk","workload":"assistant","projects":["bakery","stock"]},"reviewer":{"machine":"other","projects":["bakery"]},"blocked":{"deny":["builds"]}}`)...)
 	command := func(token string, args ...string) *exec.Cmd {
-		cmd := exec.CommandContext(t.Context(), binary, args...)
+		program := binary
+		if args[0] == "/bin/sh" {
+			program, args = args[0], args[1:]
+		}
+		cmd := exec.CommandContext(t.Context(), program, args...)
 		cmd.Dir = filepath.Join(dir, "checkout", "src")
 		cmd.Env = []string{"CLAVIGO_SOCKET=" + d.socket, "CLAVIGO_CLIENT_TOKEN=" + token, `CLAVIGO_PROJECTS={"` + filepath.Join(dir, "checkout") + `":"bakery"}`, "CLAVIGO_KEY_FILE=must-not-inherit"}
 		return cmd
@@ -63,12 +65,22 @@ func TestSessionAccess(t *testing.T) {
 			t.Fatalf("session result: %v %s", err, out)
 		}
 	}
-	check(command("client-one", "call", "builds", "GET", "/packages"), true)
-	check(command("client-one", "call", "builds", "GET", "/runs"), false)
-	check(command("client-three", "call", "builds", "GET", "/status"), false)
+	const get = `get() { printf 'Authorization: Bearer %s\n' "$CLAVIGO_CLIENT_TOKEN" | curl -q --noproxy '*' -fsS -H @- --unix-socket "$CLAVIGO_SOCKET" "http://clavigo/broker/builds$1"; }; `
+	shell := command("client-one", "shell")
+	shell.Stdin = strings.NewReader(`"` + binary + `" access list` + "\n")
+	if out, err := shell.CombinedOutput(); err != nil || !bytes.Contains(out, []byte("Project: bakery")) || !bytes.Contains(out, []byte("Session expires:")) {
+		t.Fatalf("shell discovery: %v %s", err, out)
+	}
+	child := command("client-one", "session", "run", "--", "/bin/sh", "-c", "echo child >&2; exit 7")
+	if out, err := child.CombinedOutput(); err == nil || child.ProcessState.ExitCode() != 7 || string(out) != "child\n" {
+		t.Fatal("launcher changed child diagnostics or exit status")
+	}
+	check(command("client-one", "/bin/sh", "-c", get+"get /packages"), true)
+	check(command("client-one", "/bin/sh", "-c", get+"get /runs"), false)
+	check(command("client-three", "/bin/sh", "-c", get+"get /status"), false)
 	session := func(token, path string, opts ...string) *exec.Cmd {
 		args := append([]string{"session", "run"}, opts...)
-		return command(token, append(args, "--", binary, "call", "builds", "GET", path)...)
+		return command(token, append(args, "--", "/bin/sh", "-c", get+`get "$1"`, "test", path)...)
 	}
 	check(session("client-one", "/jobs"), true)
 	check(session("client-two", "/runs"), true)
@@ -76,17 +88,17 @@ func TestSessionAccess(t *testing.T) {
 	check(session("client-one", "/runs", "--project", "stock"), false)
 	check(session("client-two", "/status", "--project", "stock"), false)
 	check(session("client-one", "/status", "--isolated"), false)
-	list, err := command("client-one", "session", "run", "--", binary, "access", "list").Output()
+	list, err := command("client-one", "session", "run", "--", binary, "access", "list", "--json").Output()
 	if err != nil || !bytes.Contains(list, []byte(`"project": "bakery"`)) || !bytes.Contains(list, []byte(`"subject": "machine:desk"`)) || !bytes.Contains(list, []byte(`"subject": "project:bakery"`)) {
 		t.Fatal("wrong effective access")
 	}
-	expired := command("client-one", "session", "run", "--duration", "1s", "--", "/bin/sh", "-c", `/bin/sleep 1.1; "$1" call builds GET /status`, "test", binary)
+	expired := command("client-one", "session", "run", "--duration", "1s", "--", "/bin/sh", "-c", get+`/bin/sleep 1.1; get /status`)
 	if out, err := expired.CombinedOutput(); err == nil || !bytes.Contains(out, []byte("401")) {
 		t.Fatal("expired session could still use a global grant")
 	}
 	check(command("client-one", "session", "run", "--isolated", "--", binary, "session", "run", "--project", "bakery", "--", "/bin/true"), false)
 	// The same running process loses access as soon as the project grant is revoked.
-	cmd := command("client-one", "session", "run", "--", "/bin/sh", "-c", `test -z "$CLAVIGO_KEY_FILE$CLAVIGO_PROJECTS" || exit 2; "$1" call builds GET /runs; read next; "$1" call builds GET /runs`, "test", binary)
+	cmd := command("client-one", "session", "run", "--", "/bin/sh", "-c", get+`test -z "$CLAVIGO_KEY_FILE$CLAVIGO_PROJECTS" || exit 2; get /runs; read next; get /runs`)
 	input, _ := cmd.StdinPipe()
 	output, _ := cmd.StdoutPipe()
 	var stderr bytes.Buffer
@@ -112,19 +124,17 @@ func TestSessionAccess(t *testing.T) {
 		t.Fatal("running session retained revoked grant")
 	}
 	// An isolated session can request its own permission, but cannot leave it behind.
-	cmd = command("client-one", "session", "run", "--isolated", "--", "/bin/sh", "-c", `"$1" access request builds --allow 'GET /temporary' --uses 3 && "$1" call builds GET /temporary`, "test", binary)
+	cmd = command("client-one", "session", "run", "--isolated", "--", "/bin/sh", "-c", get+`"$1" access request builds --allow 'GET /temporary' --uses 3 && get /temporary`, "test", binary)
 	out, _, err := d.approvedCommand(t, cmd, func(link string) {
-		body := form(t, http.DefaultClient, strings.Replace(link, "/approve/", "/login/", 1), url.Values{"password": {password}}, 200)
-		proof := regexp.MustCompile(`name="proof" value="([^"]+)"`).FindStringSubmatch(body)
-		if proof == nil || !strings.Contains(body, "Isolated session") {
+		body := d.review(t, link, "1\n5m\n3\nn\ngrant")
+		if !strings.Contains(body, "Isolated session") {
 			t.Fatal("review did not identify isolated session")
 		}
-		form(t, http.DefaultClient, strings.Replace(link, "/approve/", "/decide/", 1), url.Values{"proof": {proof[1]}, "decision": {"grant"}, "duration": {"5m"}, "uses": {"3"}, "rule": {"0"}}, 200)
 	})
 	if err != nil || !strings.HasSuffix(out, "ok\n") {
 		t.Fatal("session approval not usable")
 	}
-	check(command("client-one", "call", "builds", "GET", "/temporary"), false)
+	check(command("client-one", "/bin/sh", "-c", get+"get /temporary"), false)
 	if admin("", "sessions", "list") != "" || strings.Contains(admin("", "grants", "list"), "/temporary") || calls.Load() != 5 {
 		t.Fatal("incorrect session cleanup or upstream count")
 	}

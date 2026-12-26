@@ -21,7 +21,7 @@ const Usage = `usage: clavigo vault init | backup FILE | restore FILE | activate
        clavigo secrets move PATH NEW_PATH | rollback PATH VERSION
        clavigo secrets delete PATH | restore PATH
        clavigo resources bind NAME PATH FIELD HTTPS_URL|--disclose
-       clavigo resources api NAME PATH FIELD HTTPS_ORIGIN
+       clavigo resources api NAME PATH [FIELD] HTTPS_ORIGIN
        clavigo resources list | unbind NAME
        clavigo grants add NAME SUBJECT DURATION USES 'METHOD /path' [...]
        clavigo grants list | revoke ID
@@ -33,7 +33,7 @@ func Manage(args []string) error {
 	}
 	if args[0] == "vault" {
 		if args[1] == "init" && len(args) == 2 {
-			return initVault()
+			return initVault(nil)
 		}
 		if args[1] == "restore" && len(args) == 3 {
 			return restoreVault(args[2])
@@ -83,6 +83,8 @@ func (v *vault) command(group, action string, args []string) error {
 		switch {
 		case action == "list" && n == 0:
 			return v.printRows(`SELECT json_object('name',r.name,'path',s.path,'field',r.field,'target',r.target,'version',s.version) FROM resources r JOIN secrets s ON s.id=r.secret ORDER BY r.name`)
+		case action == "api" && n == 3:
+			return v.bind(args[0], args[1], "value", args[2], true)
 		case (action == "bind" || action == "api") && n == 4:
 			return v.bind(args[0], args[1], args[2], args[3], action == "api")
 		case action == "unbind" && n == 1:

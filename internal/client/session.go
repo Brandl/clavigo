@@ -18,7 +18,11 @@ import (
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/scope"
+	"golang.org/x/term"
 )
+
+const AgentHint = "Agent guide: clavigo help agents"
 
 func control(socket, token, method, path string, body []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -39,7 +43,7 @@ func control(socket, token, method, path string, body []byte) ([]byte, error) {
 	return io.ReadAll(resp.Body)
 }
 
-func List(socket string) error {
+func List(socket string, asJSON bool) error {
 	token, err := clientToken()
 	if err != nil {
 		return err
@@ -48,8 +52,7 @@ func List(socket string) error {
 	if err != nil {
 		return err
 	}
-	_, err = os.Stdout.Write(data)
-	return err
+	return showAccess(bytes.NewReader(data), asJSON, false)
 }
 
 // Only the launcher's explicit directory map participates in discovery. Never
@@ -88,7 +91,7 @@ func discover() (string, error) {
 	}
 }
 
-func Session(socket string, args []string) error {
+func Session(socket string, args []string, shell bool) error {
 	flags := flag.NewFlagSet("session run", flag.ContinueOnError)
 	project := flags.String("project", "", "authorized project")
 	isolated := flags.Bool("isolated", false, "suppress all inherited grants")
@@ -96,8 +99,24 @@ func Session(socket string, args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() == 0 || *isolated && *project != "" || *duration < time.Second || *duration > 24*time.Hour {
-		return errors.New("expected session run [--project NAME | --isolated] [--duration 1h] -- COMMAND")
+	if *isolated && *project != "" || *duration < time.Second || *duration > 24*time.Hour {
+		return errors.New("choose --project or --isolated and a duration between 1s and 24h")
+	}
+	command := flags.Args()
+	if shell {
+		if len(command) != 0 {
+			return errors.New("use session run -- COMMAND to launch a program")
+		}
+		program := os.Getenv("SHELL")
+		if program == "" {
+			program = "/bin/sh"
+		}
+		if !filepath.IsAbs(program) {
+			return errors.New("SHELL must be an absolute path")
+		}
+		command = []string{program}
+	} else if len(command) == 0 {
+		return errors.New("expected session run -- COMMAND")
 	}
 	token, err := clientToken()
 	if err != nil {
@@ -121,7 +140,16 @@ func Session(socket string, args []string) error {
 	if !credential.ValidToken(string(session)) {
 		return errors.New("invalid session response")
 	}
-	cmd := exec.Command(flags.Arg(0), flags.Args()[1:]...)
+	if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd())) {
+		data, err := control(socket, string(session), "GET", "/access", nil)
+		var state scope.Access
+		if err != nil || json.Unmarshal(data, &state) != nil {
+			_, _ = control(socket, string(session), "DELETE", "/sessions/current", nil)
+			return errors.New("could not confirm session context")
+		}
+		fmt.Fprintln(os.Stderr, contextLine(state.Context))
+	}
+	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(entry, "CLAVIGO_") {
@@ -149,6 +177,7 @@ func Session(socket string, args []string) error {
 	_, endErr := control(socket, string(session), "DELETE", "/sessions/current", nil)
 	if endErr != nil {
 		fmt.Fprintln(os.Stderr, "Could not confirm session cleanup:", endErr)
+		fmt.Fprintln(os.Stderr, AgentHint)
 	}
 	return runErr
 }

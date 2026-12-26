@@ -2,11 +2,17 @@
 
 [Documentation](README.md) · [API access](ACCESS.md) · [Security](SECURITY.md)
 
-Run these commands on the broker host. Anyone with the database and unlock key can manage all credentials without a browser login. Give workloads only their own client token and access to the broker socket. Keep both vault files outside client mounts and source repositories.
+Run these commands on the broker host. Anyone who can unlock the database can manage all credentials without an operator review. Give workloads only their own client token and access to the broker socket. Keep both vault files outside client mounts and source repositories.
 
 ## Initialize once
 
-Set `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` to absolute file paths in separate, private directories. Run `clavigo vault init`. It creates a SQLite database and a random 32-byte key, both owner-only, without replacing existing files. Back up the key separately. The operator password cannot recover it.
+For a single trusted account, [standalone setup](README.md#standalone-setup) creates `~/.clavigo/vault.db` and `~/.clavigo/vault.key`. The master password protects a randomly generated 256-bit vault key. The same password derives a separate terminal review key. Replacing the operator file cannot unlock the vault. Do not run `vault init` again.
+
+Vault administration prompts on the controlling terminal, leaving stdin available for piped secret values. Start the server in the foreground and unlock it once. Client calls use their client or session token, never the master password.
+
+For trusted automation, `CLAVIGO_PASSWORD_FD` can name an inherited descriptor numbered 3 or higher. Clavigo reads one password line from that descriptor instead of prompting, including at initialization. Pass the descriptor number, never a password, in the environment. Client commands reject this setting. Do not supply the descriptor to applications or requesting agents.
+
+For explicit administration, set `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` to absolute file paths in separate, private directories. Run `clavigo vault init`. This unattended mode creates a SQLite database and an **unwrapped** random 32-byte key, both owner-only, without replacing existing files. Back up the key separately. The operator password cannot recover it.
 
 ## Organize secrets
 
@@ -59,7 +65,7 @@ clavigo resources list
 
 These are independent permissions. Omit the second binding unless a client should be able to request plaintext. The endpoint must be HTTPS without user info, query or fragment. Keep secrets out of paths, descriptions, field names and URLs: this metadata is readable in SQLite.
 
-Start `clavigo server models --vault` with the [operator and client settings](README.md#broker-settings). The server reads the current version for each new request. Rotation invalidates version-pinned grants and prevents approval of stale requests. For [scoped API resources](ACCESS.md), use `clavigo resources api NAME PATH FIELD HTTPS_ORIGIN`. Only these grants can explicitly follow rotation. Moving a path preserves bindings. To change a destination, unbind and recreate the resource, then restart its broker.
+Start `clavigo server models` with the [operator and client settings](README.md#broker-settings). The server reads the current version for each new request. Rotation invalidates version-pinned grants and prevents approval of stale requests. For [scoped API resources](ACCESS.md), use `clavigo resources api NAME PATH [FIELD] HTTPS_ORIGIN`. The field defaults to `value`. A scoped binding serves both [`clavigo curl`](ACCESS.md#call-an-api-from-the-terminal) and ordinary HTTP clients. Only scoped API grants can explicitly follow rotation. Moving a path preserves bindings. To change a destination, unbind and recreate the resource, then restart its broker.
 
 `clavigo resources unbind sdk` removes that binding and its outstanding grants. Unbind all dependents before `clavigo secrets delete PATH`. Deletion is reversible with `clavigo secrets restore PATH`; it does not erase historical ciphertext or recreate bindings.
 
@@ -70,8 +76,8 @@ Start `clavigo server models --vault` with the [operator and client settings](RE
 Suppose you backed up on Monday and removed an `sdk` disclosure on Tuesday. Restoring Monday’s snapshot on Wednesday brings back the binding. No old grant works, but after activation a client could ask for a new disclosure. Remove `sdk` from the restored vault **before** activating it. `--reviewed` records your decision; Clavigo cannot infer Tuesday’s change from Monday’s backup.
 
 1. Run `clavigo vault backup /private/backup.clavigo` to create a new authenticated, encrypted snapshot. The broker can stay online. This implementation holds the snapshot in memory and caps it at 128 MiB.
-2. On the recovery host, point `CLAVIGO_KEY_FILE` at the separately recovered key and `CLAVIGO_VAULT` at a **new** database path. Run `clavigo vault restore /private/backup.clavigo`.
+2. On the recovery host, point `CLAVIGO_KEY_FILE` at the separately recovered key file (the original master password is also required for a wrapped key) and `CLAVIGO_VAULT` at a **new** database path. Run `clavigo vault restore /private/backup.clavigo`.
 3. Run `clavigo resources list`. Check every destination and disclosure against current policy. Remove stale bindings and replace credentials revoked since the snapshot. Review client, context and operator settings separately; the backup excludes them. Neither sessions nor standing grants are restored.
 4. Run `clavigo vault activate --reviewed` and start the broker. Requests require fresh approval. Copying a live database instead of using this procedure can replay old state.
 
-`clavigo vault audit` emits local management, approval and grant consumption events as JSON lines. A `spend` (one-shot) or `use` (scoped API) event records authorization before dispatch, not evidence that a provider completed the operation.
+`clavigo vault audit` emits local management, approval and grant consumption events as JSON lines. A scoped grant has one budget across both interfaces. Match the `object` field (`RESOURCE/GRANT_ID`) to see uses of the same grant. A `spend` (plaintext handoff) or `use` (fixed or scoped HTTP) event records authorization before dispatch, not evidence that a provider completed the operation.

@@ -20,6 +20,7 @@
       <p>Matching calls run without another prompt. Write permissions allow any JSON body, including operations that change access or create credentials.</p>
     {{else if .Endpoint}}
       <h1>Allow one request?</h1>
+      <p>One exact GET for this recipient and credential version only. The client must make a separate call.</p>
     {{else}}
       <h1>Release the plaintext credential?</h1>
       <p>The client can copy this credential and keep using it after the approval expires. Clavigo cannot recall it.</p>
@@ -29,11 +30,12 @@
       {{with .Actor.Machine}}<dt>Assigned machine</dt><dd>{{.}}</dd>{{end}}
       {{with .Actor.Workload}}<dt>Workload</dt><dd>{{.}}</dd>{{end}}
       {{with .Actor.Project}}<dt>Project</dt><dd>{{.}}</dd>{{end}}
-      {{if .Proposal}}<dt>Grant recipient</dt><dd>{{if .Actor.Session}}{{if .Actor.Isolated}}Isolated session{{else}}Session{{end}} {{.Actor.Session}} only (ends with session){{else}}This client identity, including future non-isolated sessions{{end}}</dd>{{end}}
+      {{if .Endpoint}}<dt>Grant recipient</dt><dd>{{if .Actor.Session}}{{if .Actor.Isolated}}Isolated session{{else}}Session{{end}} {{.Actor.Session}} only (ends with session){{else if .Proposal}}This client identity, including future non-isolated sessions{{else}}This client only{{end}}</dd>{{end}}
       <dt>Resource</dt><dd>{{.Name}}</dd>
-      {{if .Path}}<dt>Credential</dt><dd>{{.Path}} · {{.Field}} · version {{.Version}}</dd>{{end}}
+      <dt>Credential</dt><dd>{{.Path}} · {{.Field}} · version {{.Version}}</dd>
       {{if .Proposal}}<dt>API origin</dt><dd>{{.Endpoint}}</dd>{{else if .Endpoint}}<dt>Destination</dt><dd>GET {{.Endpoint}}</dd>{{end}}
-      <dt>{{if .Proposal}}Review before{{else}}Redeem before{{end}}</dt><dd>{{.Expires}}</dd>
+      <dt>Decide before</dt><dd>{{.DecideBy}}</dd>
+      <dt>Request expires</dt><dd>{{.Expires}}</dd>
     </dl>
     <small>Reason supplied by the client (unverified)</small>
     <blockquote><bdi>{{if .Reason}}{{.Reason}}{{else}}None supplied{{end}}</bdi></blockquote>
@@ -56,12 +58,7 @@
   {{else}}
     <h1>Review an access request</h1>
     <form method="post" action="/login/{{.ID}}">
-      {{if .Local}}
-        <label>Operator password <input type="password" name="password" autocomplete="current-password" required></label>
-        <button>Sign in</button>
-      {{else}}
-        <button>Sign in with OpenID Connect</button>
-      {{end}}
+      <button>Sign in with OpenID Connect</button>
     </form>
   {{end}}
 </main>

@@ -6,12 +6,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -23,11 +20,9 @@ var podmanImage = flag.String("podman-image", "", "local image with /bin/sh and 
 
 func TestWorkload(t *testing.T) {
 	const secret = "disposable value with spaces\n"
-	file := filepath.Join(t.TempDir(), "input")
-	if err := os.WriteFile(file, []byte(secret), 0600); err != nil {
-		t.Fatal(err)
-	}
-	d := startBroker(t, build(t), secret, []string{"example", "--disclose-file", file})
+	binary := build(t)
+	env := fixedVault(t, binary, "example", "--disclose", secret)
+	d := startBroker(t, binary, secret, []string{"example"}, env...)
 	identity := filepath.Join(filepath.Dir(d.socket), "identity")
 	if err := os.WriteFile(identity, []byte(clientToken+"\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -39,18 +34,16 @@ func TestWorkload(t *testing.T) {
 	}
 	decide := func(action string) func(string) {
 		return func(link string) {
-			login := strings.Replace(link, "/approve/", "/login/", 1)
-			body := form(t, http.DefaultClient, login, url.Values{"password": {password}}, 200)
-			proof := regexp.MustCompile(`name="proof" value="([^"]+)"`).FindStringSubmatch(body)
-			if proof == nil || !strings.Contains(body, "Release the plaintext credential?") || strings.Contains(body, strings.TrimSpace(secret)) {
+			if _, err := d.terminal(t, link, password, "approve"); err == nil {
+				t.Fatal("ordinary approval released plaintext")
+			}
+			body := d.review(t, link, action)
+			if !strings.Contains(body, "Release the plaintext credential?") || strings.Contains(body, strings.TrimSpace(secret)) {
 				t.Fatal("unsafe disclosure review")
 			}
-			target := strings.Replace(link, "/approve/", "/decide/", 1)
-			form(t, http.DefaultClient, target, url.Values{"proof": {proof[1]}, "decision": {"approve"}}, 400)
-			form(t, http.DefaultClient, target, url.Values{"proof": {proof[1]}, "decision": {action}}, 200)
 		}
 	}
-	if out, err := client("request", "example").CombinedOutput(); err == nil || !strings.Contains(string(out), "404") {
+	if out, err := client("access", "request", "example", "--allow", "GET /example").CombinedOutput(); err == nil || !strings.Contains(string(out), "404") {
 		t.Fatal("request command accepted disclosure resource")
 	}
 	args := []string{"run", "--secret", "example:APP_KEY", "--", "/bin/sh", "-c", `test -z "${CLAVIGO_CLIENT_TOKEN_FILE+x}${CLAVIGO_SOCKET+x}" || exit 2; printf %s "$APP_KEY" | sha256sum; exit 23`}

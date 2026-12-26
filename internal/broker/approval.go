@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -17,23 +16,19 @@ import (
 	"unicode/utf8"
 
 	"github.com/Brandl/clavigo/internal/credential"
-	"github.com/Brandl/clavigo/internal/relay"
 	"github.com/Brandl/clavigo/internal/scope"
 	"github.com/Brandl/clavigo/internal/vault"
 )
 
-// Pin one fixed resource or an explicit set of API bindings at startup.
+// Serve HTTP resources together, but keep plaintext disclosure separate.
 type broker struct {
-	name, origin string
-	endpoint     *url.URL
-	bearer       string
-	disclosure   []byte            // Only set for a disclosure-only resource.
-	clients      map[string]string // token -> operator-assigned name
-	identities   map[string]string // name -> token, for binding grants across restarts
-	binding      *vault.Binding    // owns the shared vault connection
-	routes       *apiRoutes
-	contexts     map[string]membership
-	ttl          time.Duration
+	origin     string
+	clients    map[string]string // token -> operator-assigned name
+	identities map[string]string // name -> token, for binding grants across restarts
+	binding    *vault.Binding    // owns the shared vault connection
+	routes     *apiRoutes
+	contexts   map[string]membership
+	ttl        time.Duration
 
 	mu      sync.Mutex
 	pending map[string]*approval
@@ -44,50 +39,33 @@ type approval struct {
 	actor       scope.Context
 	reason      string
 	proposal    *scope.Proposal
+	granted     scope.Permission
 	path        string
 	version     int
 	expires     time.Time
 	reviewToken string
+	reviewUntil time.Time
 	decided     chan struct{}
 	decision    string
 }
 
-func newBroker(name string, target []string) (*broker, error) {
-	b := &broker{name: name, bearer: os.Getenv("CLAVIGO_UPSTREAM_TOKEN"),
-		clients: make(map[string]string), pending: make(map[string]*approval), ttl: 5 * time.Minute}
-	switch {
-	case len(target) >= 1 && target[0] == "--vault":
-		if b.bearer != "" {
-			return nil, errors.New("unset CLAVIGO_UPSTREAM_TOKEN when using the vault")
-		}
-	case len(target) == 1:
-		u, err := credential.HTTPS(target[0])
-		if err != nil {
-			return nil, err
-		}
-		if !credential.ValidToken(b.bearer) {
-			return nil, errors.New("set CLAVIGO_UPSTREAM_TOKEN")
-		}
-		b.endpoint = u
-	case len(target) == 2 && target[0] == "--disclose-file":
-		if b.bearer != "" {
-			return nil, errors.New("unset CLAVIGO_UPSTREAM_TOKEN before enabling disclosure")
-		}
-		value, err := credential.ReadFile(target[1])
-		if err != nil {
-			return nil, err
-		}
-		b.disclosure = value
-	default:
-		return nil, errors.New("expected --vault, HTTPS_URL or --disclose-file PATH")
+func newBroker(names []string) (*broker, error) {
+	if len(names) == 0 {
+		return nil, errors.New("expected at least one resource name")
 	}
+	for _, name := range names {
+		if !credential.ValidName(name) {
+			return nil, errors.New("expected registered resource names")
+		}
+	}
+	b := &broker{clients: make(map[string]string), pending: make(map[string]*approval), ttl: 5 * time.Minute}
 	var clients map[string]string
 	if json.Unmarshal([]byte(os.Getenv("CLAVIGO_CLIENTS")), &clients) != nil || len(clients) == 0 {
 		return nil, errors.New("set CLAVIGO_CLIENTS to a JSON object mapping client names to tokens")
 	}
 	b.identities = clients
 	for name, token := range clients {
-		if !credential.ValidName(name) || !credential.ValidToken(token) || token == b.bearer || token == string(b.disclosure) || b.clients[token] != "" {
+		if !credential.ValidName(name) || !credential.ValidToken(token) || b.clients[token] != "" {
 			return nil, errors.New("use valid client names and distinct bearer tokens")
 		}
 		b.clients[token] = name
@@ -102,36 +80,32 @@ func newBroker(name string, target []string) (*broker, error) {
 			return nil, errors.New("approval lifetime must be positive and at most 15m")
 		}
 	}
-	if target[0] == "--vault" {
-		binding, err := vault.OpenBinding(name)
-		if err != nil {
-			return nil, err
-		}
-		b.binding = binding
-		if binding.API() || len(target) > 1 {
-			b.routes, err = registerAPIs(binding, target[1:])
-		} else if binding.Target() != credential.Disclosure {
-			b.endpoint, err = credential.HTTPS(binding.Target())
-		}
-		if err != nil {
-			binding.Close()
-			return nil, err
-		}
+	binding, err := vault.OpenBinding(names[0])
+	if err != nil {
+		return nil, err
+	}
+	b.binding = binding
+	if binding.API() || len(names) > 1 {
+		b.routes, err = registerAPIs(binding, names[1:])
 
+	}
+	if err != nil {
+		binding.Close()
+		return nil, err
 	}
 	return b, nil
 }
 
 func (b *broker) api() bool { return b.routes != nil }
 
-func (b *broker) approvalAction() string {
-	if b.api() {
-		return "grant"
-	}
-	if b.endpoint == nil {
+func (a *approval) action() string {
+	if a.proposal == nil {
 		return "disclose"
 	}
-	return "approve"
+	if a.binding.FixedRule() != "" {
+		return "approve"
+	}
+	return "grant"
 }
 
 func (b *broker) authenticated(next func(http.ResponseWriter, *http.Request, scope.Context)) http.HandlerFunc {
@@ -146,7 +120,7 @@ func (b *broker) authenticated(next func(http.ResponseWriter, *http.Request, sco
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		if !b.api() && slices.Contains(b.contexts[c.Client].Deny, b.name) {
+		if !b.api() && slices.Contains(b.contexts[c.Client].Deny, b.binding.Name()) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -170,18 +144,15 @@ func (b *broker) clientAPI() http.Handler {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			if strings.HasPrefix(r.URL.Path, "/broker/") || strings.HasPrefix(r.URL.Path, "/api/") {
+			if strings.HasPrefix(r.URL.Path, "/broker/") {
 				call(w, r)
 				return
 			}
 			mux.ServeHTTP(w, r)
 		})
-	} else if b.endpoint == nil {
-		mux.HandleFunc("POST /disclosures/"+b.name, auth(b.create))
-		mux.HandleFunc("POST /collect/{id}", auth(b.redeem))
 	} else {
-		mux.HandleFunc("POST /requests/"+b.name, auth(b.create))
-		mux.HandleFunc("POST /redeem/{id}", auth(b.redeem))
+		mux.HandleFunc("POST /disclosures/"+b.binding.Name(), auth(b.create))
+		mux.HandleFunc("POST /collect/{id}", auth(b.redeem))
 	}
 	return mux
 }
@@ -199,30 +170,32 @@ func (b *broker) create(w http.ResponseWriter, r *http.Request, actor scope.Cont
 	id := rand.Text()
 	a := &approval{actor: actor, binding: b.binding,
 		reason: string(reason), expires: time.Now().Add(b.ttl), decided: make(chan struct{})}
-	if b.binding != nil {
-		if b.api() {
-			name := r.PathValue("resource")
-			a.binding = b.routes.names[name]
-			if a.binding == nil {
-				w.WriteHeader(http.StatusNotFound)
-				return
-			}
-			if slices.Contains(b.contexts[actor.Client].Deny, name) {
-				w.WriteHeader(http.StatusForbidden)
-				return
-			}
-			a.proposal, err = scope.Parse(string(reason))
-			if err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			a.reason = a.proposal.Reason
-		}
-		a.path, a.version, err = a.binding.Current()
-		if err != nil {
-			w.WriteHeader(http.StatusGone)
+	if b.api() {
+		name := r.PathValue("resource")
+		a.binding = b.routes.names[name]
+		if a.binding == nil {
+			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+		if slices.Contains(b.contexts[actor.Client].Deny, name) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		a.proposal, err = scope.Parse(string(reason))
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if !a.binding.Accepts(*a.proposal) {
+			http.Error(w, "fixed GET requires one exact rule and one use", http.StatusForbidden)
+			return
+		}
+		a.reason = a.proposal.Reason
+	}
+	a.path, a.version, err = a.binding.Current()
+	if err != nil {
+		w.WriteHeader(http.StatusGone)
+		return
 	}
 	b.mu.Lock()
 	if len(b.pending) >= 128 {
@@ -252,8 +225,10 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Cont
 	b.mu.Lock()
 	a := b.pending[id]
 	b.mu.Unlock()
-	if a == nil && b.binding != nil && !b.api() {
-		b.dispatch(w, r, id, client)
+	if a == nil && !b.api() {
+		// Pending reviews are volatile, but an approved handoff may have
+		// committed before a restart. Spend verifies the original client.
+		b.collect(w, id, client)
 		return
 	}
 	if a == nil || a.actor != actor {
@@ -271,7 +246,7 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Cont
 	switch {
 	case !time.Now().Before(a.expires):
 		status = http.StatusGone
-	case a.decision != b.approvalAction():
+	case a.decision != a.action():
 		delete(b.pending, id)
 		status = http.StatusForbidden
 	case b.pending[id] != a:
@@ -287,36 +262,32 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Cont
 	}
 	if b.api() {
 		w.Header().Set("Cache-Control", "no-store")
-		io.WriteString(w, "Access granted to "+a.binding.Name()+"\n")
+		w.Header().Set("Content-Type", "application/json")
+		receipt := scope.Access{Context: actor, Grants: []scope.Permission{a.granted}}
+		selected := strings.Split(a.granted.Rules, "\n")
+		for _, rule := range a.proposal.Rules {
+			if !slices.Contains(selected, rule) {
+				receipt.Removed = append(receipt.Removed, rule)
+			}
+		}
+		_ = json.NewEncoder(w).Encode(receipt)
 		return
 	}
-	b.dispatch(w, r, id, client)
+	b.collect(w, id, client)
 }
 
-func (b *broker) dispatch(w http.ResponseWriter, r *http.Request, id, client string) {
-	value := b.disclosure
-	if b.binding != nil {
-		var err error
-		value, err = b.binding.Spend(id, client, b.identities[client])
-		if err == sql.ErrNoRows {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-	}
-	if b.endpoint == nil {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Length", strconv.Itoa(len(value)))
-		w.Write(value)
+func (b *broker) collect(w http.ResponseWriter, id, client string) {
+	value, err := b.binding.Spend(id, client, b.identities[client])
+	if err == sql.ErrNoRows {
+		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	bearer := b.bearer
-	if b.binding != nil {
-		bearer = string(value)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
 	}
-	relay.GET(b.endpoint, w, r, bearer)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.Itoa(len(value)))
+	w.Write(value)
 }

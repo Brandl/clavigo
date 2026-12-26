@@ -42,6 +42,8 @@ Review one milestone at a time. After a change lands, check and strike the compl
 - [ ] Restore an older backup on a clean host. Require policy review and fresh grants before serving requests.
 - [x] ~~Check database files, backups, logs and audit exports for a known disposable secret before using production credentials.~~ (9f89415)
 
+- [ ] Protect standalone vault keys with Argon2id and authenticated encryption. Check incorrect passwords, tampering and restoration without changing the unattended key mode.
+
 ## 3a. Resolve access from the caller’s context
 
 - [x] ~~Review requester-defined HTTP scopes and enforce time and use limits across restarts.~~ (4bdeb22)
@@ -54,6 +56,24 @@ Review one milestone at a time. After a change lands, check and strike the compl
   - [x] ~~Authenticate the client, strip caller credentials and inject the selected upstream credential. Keep administration off the proxy listener.~~ (b7764e5)
   - [x] ~~Exercise GET and JSON POST with an ordinary HTTP client and two local TLS services. Verify isolation, denial, rotation and redirect handling.~~ (b7764e5)
 
+### Simplify the public interface
+
+- [ ] Route `clavigo curl` and ordinary HTTP clients through `/broker/`. Verify identical permissions, shared budgets and audit records.
+- [ ] Serve only registered vault resources with `clavigo server NAME [NAME ...]`. Create the entire schema at initialization and reject incompatible databases without upgrading them.
+
+### Make local use straightforward for developers and agents
+
+- [ ] Point every Clavigo CLI error to an embedded agent guide. Keep diagnostics off stdout and preserve child exit status.
+- [ ] Get from a fresh install to an approved local API call in under two minutes. Provide standalone defaults without weakening the boundary between administrator and client.
+- [ ] Explain missing permissions and suggest a minimal access request when safe. Let clients resolve permitted resource names without vault access. Never prompt automatically on application retries.
+- [ ] Show the scope actually granted, including removed rules, shared uses and expiry. Offer readable terminal output and stable JSON for automation.
+- [ ] Distinguish broker rejection from upstream failure. Report consumption when known and warn against unsafe retries when dispatch is uncertain.
+- [ ] Use `clavigo shell` for interactive work and `session run` for a single command. Show the selected project, identity and expiry. Keep discovery separate from authorization.
+- [ ] Use one HTTP approval, grant and dispatch path for fixed GETs and scoped APIs. Enforce the fixed rule, single use, recipient, expiry and credential version independently of the client.
+- [ ] Document the confidentiality and cryptography review, regression checks and outstanding release gates.
+  - [ ] Obtain independent security review and assess dependencies before trusting production secrets.
+- [ ] Exercise the whole flow with a human and an unattended agent in fresh containers, including narrowing, denial and budget exhaustion.
+
 ## 3c. Run a local agent
 
 - [ ] Add a local agent that supplies short-lived session credentials to applications instead of exposing parent client tokens.
@@ -62,7 +82,7 @@ Review one milestone at a time. After a change lands, check and strike the compl
 
 ## 3d. Extend scoped API access
 
-- [ ] Add resource-specific scope ceilings above administrator grants and browser approvals.
+- [ ] Add resource-specific scope ceilings above administrator grants and operator approvals.
   - [ ] Automatically approve proposals within explicit policy and require review for exceptions within the ceiling.
 - [ ] Add rate limits and constrained query parameters without weakening path matching.
 - [ ] Review related requests together while recording independent grants for each resource.
@@ -81,6 +101,8 @@ Review one milestone at a time. After a change lands, check and strike the compl
 - [ ] Enroll a headless client by device code. Deliver approval links through an optional notification webhook.
 - [ ] Replace bootstrap bearer tokens with cryptographic machine enrollment and verified workload identities.
   - [ ] Disable a machine and verify its active sessions close and outstanding grants fail.
+- [ ] Authenticate local terminal reviews over a separate mTLS socket. Keep the master password off the wire and reserve browser review for OIDC.
+  - [ ] Plan operator certificate renewal, revocation and expiry diagnostics.
 - [ ] Require fresh human authentication for elevated profiles. Evaluate WebAuthn and local PAM without silently downgrading stronger policies.
 - [ ] Enforce concurrency limits across clients. Show remaining access on the dashboard.
 - [ ] Trace a request from decision to termination by audit ID without recording credentials or traffic contents.
@@ -89,6 +111,7 @@ Review one milestone at a time. After a change lands, check and strike the compl
 
 - [ ] Authenticate the agent to a remote broker with mutual TLS. Verify the broker independently enforces identity, scope, limits and revocation without releasing the provider key.
 - [ ] Route resources across independent brokers. Require explicit resolution of name collisions and fail closed on outages; never substitute a local credential.
+  - [ ] Verify `clavigo curl` and the application proxy still share the same authorization and accounting across deployments.
   - [ ] Run the same application unchanged against standalone and remote deployments. Check which process receives the upstream credential in each case.
 
 ## 5b. Run unattended workloads

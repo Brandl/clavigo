@@ -1,3 +1,5 @@
+PRAGMA user_version = 1;
+
 CREATE TABLE vault (
     id INTEGER PRIMARY KEY CHECK(id=1),
     key_check BLOB NOT NULL,
@@ -29,14 +31,40 @@ CREATE TABLE resources (
     target TEXT NOT NULL
 ) STRICT;
 
--- Only approved, unspent grants survive a restart. Unbinding a resource
--- deletes its grants even when a new resource reuses the same name.
+-- One-use plaintext handoffs are separate from HTTP permissions.
 CREATE TABLE grants (
     proof BLOB PRIMARY KEY,
     revision TEXT NOT NULL REFERENCES resources(revision) ON DELETE CASCADE,
     version INTEGER NOT NULL,
     expires INTEGER NOT NULL
 ) STRICT;
+
+-- Fixed GETs are single-use, exact, version-pinned HTTP grants.
+CREATE TABLE api_grants (
+    id TEXT PRIMARY KEY,
+    proof BLOB NOT NULL,
+    revision TEXT NOT NULL REFERENCES resources(revision) ON DELETE CASCADE,
+    client TEXT NOT NULL,
+    rules TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    expires INTEGER NOT NULL,
+    remaining INTEGER NOT NULL CHECK(remaining >= -1)
+) STRICT;
+
+-- Store only the child token digest and issuing client fingerprint.
+CREATE TABLE sessions (
+    id TEXT PRIMARY KEY,
+    digest BLOB NOT NULL UNIQUE,
+    parent BLOB NOT NULL,
+    client TEXT NOT NULL,
+    project TEXT NOT NULL,
+    isolated INTEGER NOT NULL,
+    expires INTEGER NOT NULL
+) STRICT;
+
+CREATE TRIGGER end_session AFTER DELETE ON sessions BEGIN
+    DELETE FROM api_grants WHERE client='session:' || OLD.id;
+END;
 
 CREATE TABLE events (
     at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,

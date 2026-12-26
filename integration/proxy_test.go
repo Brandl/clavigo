@@ -1,11 +1,11 @@
 package integration
 
 import (
+	"encoding/json"
 	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,6 +48,9 @@ func TestApplicationProxy(t *testing.T) {
 		switch r.RequestURI {
 		case "/v1/builds":
 			io.WriteString(w, "builds")
+		case "/missing":
+			w.Header().Set("Clavigo-Resource", "forged")
+			http.Error(w, "private upstream error", 404)
 		case "/redirect":
 			http.Redirect(w, r, report.URL+"/v1/reports", 307)
 		default:
@@ -83,9 +86,22 @@ func TestApplicationProxy(t *testing.T) {
 	admin("", "resources", "api", "reports", "reports", "value", report.URL)
 	admin("", "grants", "add", "builds", "identity:worker", "30m", "1", "GET /v1/builds")
 	admin("", "grants", "add", "alternate", "identity:worker", "30m", "1", "GET /v1/builds")
-	d := startBroker(t, binary, "fixture-", []string{"--vault", "builds", "reports", "alternate"}, append(env, "SSL_CERT_FILE="+ca, "CLAVIGO_PROXY_LISTEN=127.0.0.1:0", `CLAVIGO_CLIENTS={"worker":"local-test-client","observer":"second-client"}`, `CLAVIGO_CONTEXTS={"observer":{"projects":["bakery"]}}`)...)
+	d := startBroker(t, binary, "fixture-", []string{"builds", "reports", "alternate"}, append(env, "SSL_CERT_FILE="+ca, "CLAVIGO_PROXY_LISTEN=127.0.0.1:0", `CLAVIGO_CLIENTS={"worker":"local-test-client","observer":"second-client"}`, `CLAVIGO_CONTEXTS={"observer":{"projects":["bakery"]}}`)...)
 	if d.proxy == "" {
 		t.Fatal("missing proxy address")
+	}
+	curl := func(token, stdin, want string, args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), binary, append([]string{"curl"}, args...)...)
+		cmd.Env = []string{"CLAVIGO_CLIENT_TOKEN=" + token, "CLAVIGO_SOCKET=" + d.socket}
+		cmd.Stdin = strings.NewReader(stdin)
+		out, err := cmd.Output()
+		if exit, ok := err.(*exec.ExitError); ok && len(out) == 0 && (strings.HasPrefix(want, "broker:") || strings.HasPrefix(want, "upstream:")) && strings.HasPrefix(string(exit.Stderr), want) && strings.HasSuffix(string(exit.Stderr), "\nAgent guide: clavigo help agents\n") && !strings.Contains(string(exit.Stderr), "private upstream error") {
+			return
+		}
+		if err != nil || string(out) != want {
+			t.Fatalf("curl: %v, expected %q", err, want)
+		}
 	}
 	host := strings.TrimPrefix(buildAPI.URL, "https://")
 	client := &http.Client{Timeout: 5 * time.Second}
@@ -122,6 +138,9 @@ func TestApplicationProxy(t *testing.T) {
 	send("unregistered.invalid/v1/builds", "GET", clientToken, "", 404, "")
 	send("builds/v1/builds", "GET", "second-client", "", 403, "")
 	send(host+"/v1/builds", "GET", clientToken, "", 409, "multiple eligible API bindings; use a resource alias\n")
+	curl(clientToken, "", "broker: 409 Conflict", buildAPI.URL+"/v1/builds")
+	curl("second-client", "", "broker: 403 Forbidden", buildAPI.URL+"/v1/builds")
+	curl(clientToken, "", "broker: 404 Not Found", "https://unregistered.invalid/v1/builds")
 	if builds.Load() != 0 || strings.Count(admin("", "grants", "list"), `"remaining":1`) != 2 {
 		t.Fatal("ambiguous route consumed a grant")
 	}
@@ -141,27 +160,68 @@ func TestApplicationProxy(t *testing.T) {
 	send(host+"/v1/builds", "GET", string(token), "", 200, "builds")
 	send("builds/v1/builds", "GET", clientToken, "", 200, "builds")
 	// The second resource must show its own destination and use its own key.
-	cmd := exec.CommandContext(t.Context(), binary, "access", "request", "reports", "--allow", "POST /v1/reports")
+	cmd := exec.CommandContext(t.Context(), binary, "access", "request", "reports", "--uses", "3", "--allow", "POST /v1/reports")
 	cmd.Env = []string{"CLAVIGO_CLIENT_TOKEN=" + clientToken, "CLAVIGO_SOCKET=" + d.socket}
 	_, _, err = d.approvedCommand(t, cmd, func(link string) {
-		body := form(t, http.DefaultClient, strings.Replace(link, "/approve/", "/login/", 1), url.Values{"password": {password}}, 200)
-		proof := regexp.MustCompile(`name="proof" value="([^"]+)"`).FindStringSubmatch(body)
-		if proof == nil || !strings.Contains(body, report.URL) || strings.Contains(body, buildAPI.URL) {
+		body := d.review(t, link, "1\n5m\n3\nn\ngrant")
+		if !strings.Contains(body, report.URL) || strings.Contains(body, buildAPI.URL) {
 			t.Fatal("review used the wrong origin")
 		}
-		form(t, http.DefaultClient, strings.Replace(link, "/approve/", "/decide/", 1), url.Values{"proof": {proof[1]}, "decision": {"grant"}, "duration": {"5m"}, "uses": {"1"}, "rule": {"0"}}, 200)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	send(strings.TrimPrefix(report.URL, "https://")+"/v1/reports", "POST", clientToken, payload, 201, `{"saved":true}`)
+	url := report.URL + "/v1/reports"
+	route := strings.TrimPrefix(url, "https://")
+	curl(clientToken, "", "broker: 400 Bad Request", url, "--json", "not-json")
+	curl(clientToken, "", `{"saved":true}`, url, "-d", payload)
+	send(route, "POST", clientToken, payload, 201, `{"saved":true}`)
+	if !regexp.MustCompile(`"resource":"reports"[^\n]*"remaining":1}`).MatchString(admin("", "grants", "list")) {
+		t.Fatal("expected one remaining use")
+	}
+	curl(clientToken, payload, `{"saved":true}`, "-X", "POST", "--json", "@-", url)
+	curl(clientToken, "", "broker: 403 Forbidden; check clavigo access list\nTo request this operation: clavigo access request reports --allow 'POST /v1/reports'", url, "--json", payload)
+	send(route, "POST", clientToken, payload, 403, "")
+	var grant string
+	uses := 0
+	for line := range strings.Lines(admin("", "vault", "audit")) {
+		var event struct{ Action, Object, Actor string }
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Action != "use" || !strings.HasPrefix(event.Object, "reports/") {
+			continue
+		}
+		if event.Actor != "worker" || grant != "" && grant != event.Object {
+			t.Fatal("different audit identity or grant")
+		}
+		grant = event.Object
+		uses++
+	}
+	if uses != 3 {
+		t.Fatalf("got %d report uses", uses)
+	}
+	for _, args := range [][]string{
+		{"http://builds/v1/builds"}, {"https://user@builds/v1/builds"},
+		{url + "?a=1"}, {url + "#fragment"}, {url + "%2f"},
+		{url, "-L"}, {url, "-H", "X-Test: demo"}, {url, url}, {url, "-X"},
+		{url, "-d", payload, "--json", payload},
+	} {
+		bad := exec.CommandContext(t.Context(), binary, append([]string{"curl"}, args...)...)
+		bad.Env = []string{"CLAVIGO_SOCKET=" + d.socket, "CLAVIGO_CLIENT_TOKEN=" + clientToken}
+		if out, err := bad.CombinedOutput(); err == nil || strings.Contains(string(out), "broker:") {
+			t.Fatalf("invalid arguments not rejected locally: %v", args)
+		}
+	}
 	admin("", "resources", "unbind", "alternate")
 	admin(first+"-rotated", "secrets", "put", "builds")
 	rotated.Store(true)
-	admin("", "grants", "add", "builds", "identity:worker", "30m", "2", "GET /v1/builds", "GET /redirect")
+	admin("", "grants", "add", "builds", "identity:worker", "30m", "4", "GET /v1/builds", "GET /redirect", "GET /missing")
 	send(host+"/v1/builds", "GET", clientToken, "", 200, "builds")
 	send("builds/redirect", "GET", clientToken, "", 307, "")
-	if builds.Load() != 4 || reports.Load() != 1 {
+	curl(clientToken, "", "builds", buildAPI.URL+"/v1/builds")
+	curl(clientToken, "", "upstream: 404 Not Found; use consumed", buildAPI.URL+"/missing")
+	if builds.Load() != 6 || reports.Load() != 3 {
 		t.Fatal("unexpected upstream count")
 	}
 }

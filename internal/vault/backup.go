@@ -89,7 +89,7 @@ func restoreVault(src string) error {
 		return err
 	}
 	err = v.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(accessSchema + `DELETE FROM sessions; DELETE FROM grants; DELETE FROM api_grants; UPDATE vault SET needs_review=1`); err != nil {
+		if _, err := tx.Exec(`DELETE FROM sessions; DELETE FROM grants; DELETE FROM api_grants; UPDATE vault SET needs_review=1`); err != nil {
 			return err
 		}
 		return event(tx, "restore", "vault", "operator")

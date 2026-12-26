@@ -23,10 +23,6 @@ func unixTransport(socket string) *http.Transport {
 	}}
 }
 
-func Request(socket, name, reason string) error {
-	return exchange(socket, "/requests/"+name, "/redeem/", reason, printResponse)
-}
-
 func printResponse(body io.Reader) error {
 	_, err := io.Copy(os.Stdout, body)
 	return err
@@ -55,6 +51,7 @@ func Access(socket, name string, args []string) error {
 	duration := flags.String("duration", "5m", "grant lifetime or permanent")
 	uses := flags.String("uses", "1", "total calls or unlimited")
 	reason := flags.String("reason", "", "reason for access")
+	asJSON := flags.Bool("json", false, "print the approved grant as JSON")
 	var rules []string
 	flags.Func("allow", "METHOD /path", func(rule string) error { rules = append(rules, rule); return nil })
 	if err := flags.Parse(args); err != nil {
@@ -73,37 +70,7 @@ func Access(socket, name string, args []string) error {
 	if _, err := scope.Parse(text); err != nil {
 		return err
 	}
-	return exchange(socket, "/access/"+name, "/decision/", text, printResponse)
-}
-
-func Call(socket, name, method, path string) error {
-	if !scope.ValidCall(method, path) {
-		return errors.New("invalid API method or path")
-	}
-	token, err := clientToken()
-	if err != nil {
-		return err
-	}
-	var body io.Reader
-	if method != "GET" && method != "DELETE" {
-		body = io.LimitReader(os.Stdin, scope.MaxBody+1)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, "http://clavigo/broker/"+name+path, body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := unixTransport(socket).RoundTrip(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("API call failed: %s", resp.Status)
-	}
-	return printResponse(resp.Body)
+	return exchange(socket, "/access/"+name, "/decision/", text, func(body io.Reader) error { return showAccess(body, *asJSON, true) })
 }
 
 func exchange(socket, create, redeem, reason string, consume func(io.Reader) error) error {
@@ -125,23 +92,24 @@ func exchange(socket, create, redeem, reason string, consume func(io.Reader) err
 		req.Header.Set("Authorization", "Bearer "+token)
 		return transport.RoundTrip(req)
 	}
-	if create != "" {
-		created, err := post(create, reason)
-		if err != nil {
-			return err
-		}
-		created.Body.Close()
-		if created.StatusCode != http.StatusCreated {
-			return fmt.Errorf("request failed: %s", created.Status)
-		}
-		link, err := created.Location()
-		if err != nil {
-			return err
-		}
-		fmt.Fprintln(os.Stderr, "Waiting for approval:", link)
-		redeem += path.Base(link.Path)
+	created, err := post(create, reason)
+	if err != nil {
+		return err
 	}
-	resp, err := post(redeem, "")
+	created.Body.Close()
+	if created.StatusCode != http.StatusCreated {
+		return fmt.Errorf("request failed: %s", created.Status)
+	}
+	link, err := created.Location()
+	if err != nil {
+		return err
+	}
+	if strings.HasPrefix(created.Header.Get("Location"), "/approve/") {
+		fmt.Fprintln(os.Stderr, "Waiting for approval: clavigo review", path.Base(link.Path))
+	} else {
+		fmt.Fprintln(os.Stderr, "Waiting for approval:", link)
+	}
+	resp, err := post(redeem+path.Base(link.Path), "")
 	if err != nil {
 		return err
 	}
@@ -161,5 +129,3 @@ func exchange(socket, create, redeem, reason string, consume func(io.Reader) err
 	}
 	return consume(resp.Body)
 }
-
-func Resume(socket, id string) error { return exchange(socket, "", "/redeem/"+id, "", printResponse) }

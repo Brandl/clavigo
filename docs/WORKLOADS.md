@@ -2,35 +2,39 @@
 
 [Documentation](README.md) · [Vault](VAULT.md) · [Security](SECURITY.md)
 
-Choose **relay** when the application can call a named endpoint. Choose **disclosure** only when the application must authenticate for itself. A deadline limits when Clavigo will hand over a value. It cannot expire a copy the application kept.
+If the workload needs an API response, use [`clavigo curl` or a configured HTTP client](ACCESS.md). Neither hands the provider key to the workload. Choose **disclosure** only when the application must authenticate for itself. A deadline limits when Clavigo will hand over a value. It cannot expire a copy the application kept.
 
-Suppose a bakery’s shipping SDK needs a key to print labels and cannot use a custom API endpoint. With a key stored at `bakery/shipping`, run `clavigo resources bind shipping bakery/shipping value --disclose`, then `clavigo server shipping --vault` with the [broker settings](README.md#broker-settings). Only the broker needs the vault files.
+Suppose a bakery’s shipping SDK needs a key to print labels and cannot use a custom API endpoint. With a key stored at `bakery/shipping`, run `clavigo resources bind shipping bakery/shipping value --disclose`, then `clavigo server shipping` with the [broker settings](README.md#broker-settings). Only the broker needs the vault files. Use explicitly provisioned client credentials for workloads; a process with access to the standalone owner’s home directory could open the vault itself.
 
-## Try a disclosure without a vault
+## Try a disposable disclosure
 
-Build `clavigo` as in the [quickstart](README.md#try-it-locally). Start a separate broker with a disposable value. `--disclose-file` reads the file once at startup, preserving all bytes including trailing newlines (1–65536 bytes). This is a plaintext input, not an encrypted vault.
+Build `clavigo` as in the [quickstart](README.md#try-it-locally). In a fresh shell, set up a disposable vault on Linux tmpfs with an explicit unattended key. The application needs only the `client` directory, never the vault or key.
 
 ```bash
 work=$(mktemp -d /dev/shm/clavigo.XXXXXXXX)
 mkdir -m 700 "$work/client"
 export CLAVIGO_SOCKET="$work/client/broker.sock"
 export CLAVIGO_CLIENT_TOKEN_FILE="$work/client/identity"
-unset CLAVIGO_CLIENT_TOKEN CLAVIGO_UPSTREAM_TOKEN
+unset CLAVIGO_CLIENT_TOKEN
 openssl rand -hex 32 > "$CLAVIGO_CLIENT_TOKEN_FILE"
-printf %s 'disposable example' > "$work/input"
+export CLAVIGO_VAULT="$work/vault.db" CLAVIGO_KEY_FILE="$work/vault.key"
 ./clavigo init "$work/operator.json"
+./clavigo vault init
+printf %s 'disposable example' | ./clavigo secrets put bakery/demo
+./clavigo resources bind example bakery/demo value --disclose
 CLAVIGO_OPERATOR_FILE="$work/operator.json" \
 CLAVIGO_CLIENTS="{\"demo\":\"$(cat "$CLAVIGO_CLIENT_TOKEN_FILE")\"}" \
-./clavigo server example --disclose-file "$work/input" &
+./clavigo server example &
 broker=$!
+unset CLAVIGO_VAULT CLAVIGO_KEY_FILE
 ```
 
-After `Listening`, try each delivery. Open the link on the broker host and choose **Disclose credential**. Neither command prints the secret.
+After `Listening`, try each delivery. Run `clavigo review ID` in the operator terminal on the broker host. Verify the recipient and type `disclose`. Neither command prints the secret.
 
 ```bash
 ./clavigo run --secret example:APP_KEY -- sh -c 'test -n "$APP_KEY"'
 ./clavigo materialize example "$work/value"
-cmp "$work/input" "$work/value"
+printf %s 'disposable example' | cmp - "$work/value"
 ```
 
 ## Start a process
@@ -63,6 +67,6 @@ For a Kubernetes init container, share a memory-backed `emptyDir` with the appli
 
 ## Deployment boundary
 
-Disclosure uses a local Unix socket, one client token per workload and manual approval. The HTTP proxy never serves disclosure routes. It supports a single credential per invocation. Keep the broker's input file and operator login outside the workload. A client can lie about its executable or output path, so approve disclosure to the **identity**, not the claimed process.
+Disclosure uses a local Unix socket, one client token per workload and manual approval. Neither `clavigo curl` nor the application listener can collect disclosures. `run --secret` and `materialize` each deliver one credential per invocation. Keep the vault, unlock key and operator login outside the workload. A client can lie about its executable or output path, so approve disclosure to the **identity**, not the claimed process.
 
 For unattended jobs, authorize a workload identity once and issue short-lived grants at startup. Add a sidecar only for renewal or relay. Kubernetes should supply an audience-bound ServiceAccount token, not another stored API key. Remote transport, standing policies and Kubernetes authentication are separate milestones.

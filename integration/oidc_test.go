@@ -81,7 +81,8 @@ func TestOIDC(t *testing.T) {
 	binary := build(t)
 	endpoint, ca := tlsFixture(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(models)) })
 	env := []string{ca, "CLAVIGO_OIDC_ISSUER=" + provider.URL, "CLAVIGO_OIDC_CLIENT_ID=clavigo", "CLAVIGO_OIDC_SUBJECT=operator"}
-	d := start(t, binary, endpoint, bearer, env...)
+	env = append(env, fixedVault(t, binary, "openai-models", endpoint, bearer)...)
+	d := startBroker(t, binary, bearer, []string{"openai-models"}, env...)
 	jar, _ := cookiejar.New(nil)
 	browser := &http.Client{Jar: jar, Timeout: 5 * time.Second}
 	if d.request(t, func(link string) {
@@ -96,8 +97,8 @@ func TestOIDC(t *testing.T) {
 	provider.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "server", "openai-models", endpoint)
-	cmd.Env = append(env, "CLAVIGO_LISTEN=127.0.0.1:0", "CLAVIGO_SOCKET="+d.socket+"2", "CLAVIGO_UPSTREAM_TOKEN="+bearer, `CLAVIGO_CLIENTS={"build-helper":"local-test-client"}`)
+	cmd := exec.CommandContext(ctx, binary, "server", "openai-models")
+	cmd.Env = append(env, "CLAVIGO_LISTEN=127.0.0.1:0", "CLAVIGO_SOCKET="+d.socket+"2", `CLAVIGO_CLIENTS={"build-helper":"local-test-client"}`)
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "OIDC discovery failed") {
 		t.Fatal("expected failed discovery to stop startup")
 	}

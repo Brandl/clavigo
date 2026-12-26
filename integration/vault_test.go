@@ -4,21 +4,21 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	_ "modernc.org/sqlite"
 )
 
 func TestVaultLifecycle(t *testing.T) {
@@ -80,12 +80,12 @@ func TestVaultLifecycle(t *testing.T) {
 
 	launch := func() deployment {
 		t.Helper()
-		return startBroker(t, binary, "known-vault-test-token", []string{"openai-models", "--vault"}, append(env(), ca)...)
+		return startBroker(t, binary, "known-vault-test-token", []string{"openai-models"}, append(env(), ca)...)
 	}
 	// Separate approval from redemption so we can stop a real broker in between.
-	approve := func(d deployment) string {
+	approve := func(d deployment) {
 		t.Helper()
-		req, _ := http.NewRequest("POST", "http://clavigo/requests/openai-models", strings.NewReader("Check <models>"))
+		req, _ := http.NewRequest("POST", "http://clavigo/access/openai-models", strings.NewReader("5m\n1\nCheck <models>\nGET /v1/models"))
 		req.Header.Set("Authorization", "Bearer "+clientToken)
 		resp, err := unixTransport(d.socket).RoundTrip(req)
 		if err != nil {
@@ -93,41 +93,42 @@ func TestVaultLifecycle(t *testing.T) {
 		}
 		resp.Body.Close()
 		link := resp.Header.Get("Location")
-		review(t, http.DefaultClient, link, "approve")
-		return path.Base(link)
+		d.review(t, link, "approve")
 	}
-	resume := func(d deployment, id, token string, ok bool) {
+	call := func(d deployment, token string, ok bool) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, binary, "resume", id)
+		cmd := exec.CommandContext(ctx, binary, "curl", endpoint)
 		cmd.Env = []string{"CLAVIGO_SOCKET=" + d.socket, "CLAVIGO_CLIENT_TOKEN=" + token}
 		out, err := cmd.CombinedOutput()
 		check(out)
-		if ok && (err != nil || string(out) != models) || !ok && (err == nil || !bytes.Contains(out, []byte("404"))) {
-			t.Fatalf("resume: %v: %s", err, out)
+		if ok && (err != nil || string(out) != models) || !ok && (err == nil || !bytes.Contains(out, []byte("403"))) {
+			t.Fatalf("call: %v: %s", err, out)
 		}
 	}
 	d := launch()
-	id := approve(d)
+	cli("", false, "grants", "add", "openai-models", "global", "5m", "1", "GET /v1/models")
+	approve(d)
 	d.stop()
 	d = launch()
-	resume(d, id, "second-client", false)
-	resume(d, id, clientToken, true)
+	call(d, "second-client", false)
+	call(d, clientToken, true)
 	d.stop()
 	d = launch()
-	resume(d, id, clientToken, false)
-	stale := approve(d)
+	call(d, clientToken, false)
+	approve(d)
 	put(name, second)
-	resume(d, stale, clientToken, false)
-	resume(d, approve(d), clientToken, true)
+	call(d, clientToken, false)
+	approve(d)
+	call(d, clientToken, true)
 	cli("", true, "secrets", "rollback", name, "1")
 	if strings.Count(cli("", true, "secrets", "history", name), "\n") != 3 {
 		t.Fatal("rollback must append a version")
 	}
-	id = approve(d)
+	approve(d)
 	cli("", true, "vault", "backup", backup)
-	resume(d, id, clientToken, true)
+	call(d, clientToken, true)
 	d.stop()
 	cli("", true, "vault", "audit")
 	for _, p := range []string{db, backup} {
@@ -149,31 +150,30 @@ func TestVaultLifecycle(t *testing.T) {
 	cli("", true, "vault", "restore", backup)
 	cli("", false, "vault", "restore", backup)
 	cli("", true, "resources", "list")
-	blocked := exec.CommandContext(t.Context(), binary, "server", "openai-models", "--vault")
+	blocked := exec.CommandContext(t.Context(), binary, "server", "openai-models")
 	blocked.Env = append(env(), "CLAVIGO_SOCKET="+filepath.Join(dir, "blocked.sock"), `CLAVIGO_CLIENTS={"build-helper":"local-test-client"}`)
 	if data, err := blocked.CombinedOutput(); err == nil || !bytes.Contains(data, []byte("restore review")) {
 		t.Fatal("restored broker did not require review")
 	}
 	cli("", true, "vault", "activate", "--reviewed")
 	d = launch()
-	resume(d, id, clientToken, false)
-	resume(d, approve(d), clientToken, true)
+	call(d, clientToken, false)
+	approve(d)
+	call(d, clientToken, true)
 	if calls.Load() != 4 {
 		t.Fatalf("unexpected upstream calls: %d", calls.Load())
 	}
 
 	cli("", true, "resources", "bind", "worker", name, "other", "--disclose")
-	worker := startBroker(t, binary, other, []string{"worker", "--vault"}, env()...)
+	worker := startBroker(t, binary, other, []string{"worker"}, env()...)
 	cmd := exec.CommandContext(t.Context(), binary, "run", "--secret", "worker:APP_KEY", "--", "/bin/sh", "-c", `printf %s "$APP_KEY" | sha256sum`)
 	cmd.Env = []string{"CLAVIGO_SOCKET=" + worker.socket, "CLAVIGO_CLIENT_TOKEN=" + clientToken, "PATH=/usr/bin:/bin"}
 	out, _, err := worker.approvedCommand(t, cmd, func(link string) {
-		body := form(t, http.DefaultClient, strings.Replace(link, "/approve/", "/login/", 1), url.Values{"password": {password}}, 200)
+		body := worker.review(t, link, "disclose")
 		check([]byte(body))
-		proof := regexp.MustCompile(`name="proof" value="([^"]+)"`).FindStringSubmatch(body)
-		if proof == nil || !strings.Contains(body, name+" · other · version 3") {
+		if !strings.Contains(body, name+`" · other · version 3`) {
 			t.Fatal("wrong credential in review")
 		}
-		form(t, http.DefaultClient, strings.Replace(link, "/approve/", "/decide/", 1), url.Values{"proof": {proof[1]}, "decision": {"disclose"}}, 200)
 	})
 	if err != nil || !strings.HasPrefix(out, fmt.Sprintf("%x", sha256.Sum256([]byte(other)))) {
 		t.Fatal("workload did not receive the selected field")
@@ -184,4 +184,44 @@ func TestVaultLifecycle(t *testing.T) {
 	cli("", false, "resources", "bind", "worker", name, "other", "--disclose")
 	cli("", true, "secrets", "restore", name)
 	cli("", true, "resources", "bind", "worker", name, "other", "--disclose")
+
+	worker.stop()
+	d.stop()
+	database, err := sql.Open("sqlite", db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Restoring the same plaintext in version 3 must not make version 1's
+	// ciphertext valid there. A second secret also has its own identity.
+	for range 3 {
+		put("other", second)
+	}
+	for _, source := range []struct {
+		path    string
+		version int
+	}{{name, 1}, {"other", 3}} {
+		if _, err := database.Exec(`UPDATE versions SET ciphertext=(SELECT ciphertext FROM versions JOIN secrets ON secrets.id=versions.secret WHERE secrets.path=? AND versions.version=?) WHERE secret=(SELECT id FROM secrets WHERE path=?) AND version=3`, source.path, source.version, name); err != nil {
+			t.Fatal(err)
+		}
+		if out := cli("", false, "secrets", "rollback", name, "3"); !strings.Contains(out, "credential authentication failed") {
+			t.Fatal("wrong version or secret accepted")
+		}
+	}
+	if _, err := database.Exec(`PRAGMA user_version=999; DROP TABLE sessions`); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(cli("", false, "resources", "list"), "unsupported or unreadable vault schema") {
+		t.Fatal("expected schema rejection")
+	}
+	after, err := os.ReadFile(db)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("opening an unsupported vault modified it")
+	}
 }

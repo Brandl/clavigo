@@ -13,27 +13,37 @@ import (
 	"time"
 )
 
-func Serve(socket, name string, target []string) error {
-	b, err := newBroker(name, target)
+func Serve(socket string, args []string) error {
+	b, err := newBroker(args)
 	if err != nil {
 		return err
 	}
-	if b.binding != nil {
-		defer b.binding.Close()
+	defer b.binding.Close()
+	var listener net.Listener
+	local := os.Getenv("CLAVIGO_OPERATOR_FILE")
+	if (local == "") == (os.Getenv("CLAVIGO_OIDC_ISSUER") == "") {
+		return errors.New("set exactly one of CLAVIGO_OPERATOR_FILE or CLAVIGO_OIDC_ISSUER")
 	}
-	addr := os.Getenv("CLAVIGO_LISTEN")
-	if addr == "" {
-		addr = "127.0.0.1:8787"
+	if local != "" {
+		listener, err = localListener(local)
+		if err != nil {
+			return err
+		}
+	} else {
+		addr := os.Getenv("CLAVIGO_LISTEN")
+		if addr == "" {
+			addr = "127.0.0.1:8787"
+		}
+		if host, _, err := net.SplitHostPort(addr); err != nil || host != "127.0.0.1" {
+			return errors.New("CLAVIGO_LISTEN must be 127.0.0.1:PORT")
+		}
+		listener, err = net.Listen("tcp4", addr)
+		if err != nil {
+			return err
+		}
+		b.origin = "http://" + listener.Addr().String()
 	}
-	if host, _, err := net.SplitHostPort(addr); err != nil || host != "127.0.0.1" {
-		return errors.New("CLAVIGO_LISTEN must be 127.0.0.1:PORT")
-	}
-	browser, err := net.Listen("tcp4", addr)
-	if err != nil {
-		return err
-	}
-	defer browser.Close()
-	b.origin = "http://" + browser.Addr().String()
+	defer listener.Close()
 	operator, err := b.operatorUI()
 	if err != nil {
 		return err
@@ -65,7 +75,7 @@ func Serve(socket, name string, target []string) error {
 		context.AfterFunc(ctx, func() { s.Close() })
 		go func() { errs <- s.Serve(l) }()
 	}
-	start(browser, operator)
+	start(listener, operator)
 	start(client, b.clientAPI())
 	if proxy != nil {
 		call := b.authenticated(b.call)

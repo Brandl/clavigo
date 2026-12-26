@@ -13,22 +13,10 @@ import (
 	"github.com/Brandl/clavigo/internal/scope"
 )
 
-// Separate from one-shot grants: an API grant cannot be redeemed for a fixed
-// request or disclosure. Install additively for databases predating API access.
-const accessSchema = `CREATE TABLE IF NOT EXISTS api_grants (
- id TEXT PRIMARY KEY, proof BLOB NOT NULL,
- revision TEXT NOT NULL REFERENCES resources(revision) ON DELETE CASCADE,
- client TEXT NOT NULL, rules TEXT NOT NULL,
- version INTEGER NOT NULL, expires INTEGER NOT NULL,
- remaining INTEGER NOT NULL CHECK(remaining >= -1)
-) STRICT;` + sessionSchema
-
-func (r *Binding) API() bool { return strings.HasPrefix(r.target, "api+") }
-
 // Browser approvals stay bound to the authenticated client or its child session.
 // Only the host administrator can create shared grants (the @ namespace).
-func (r *Binding) Grant(id string, c scope.Context, token string, version int, p scope.Proposal, follow bool) error {
-	return r.grant(id, c, c.Recipient(), token, version, p, follow)
+func (r *Binding) Grant(id string, c scope.Context, token string, version int, p scope.Proposal, follow bool, reviewDeadline time.Time) (scope.Permission, error) {
+	return r.grant(id, c, c.Recipient(), token, version, p, follow, reviewDeadline)
 }
 
 func (v *vault) addGrant(resource, subject string, args []string) error {
@@ -52,27 +40,32 @@ func (v *vault) addGrant(resource, subject string, args []string) error {
 	if err != nil {
 		return err
 	}
-	return r.grant(rand.Text(), scope.Context{Client: "operator"}, "@"+subject, "", version, *p, false)
+	_, err = r.grant(rand.Text(), scope.Context{Client: "operator"}, "@"+subject, "", version, *p, false, time.Time{})
+	return err
 }
 
-func (r *Binding) grant(id string, c scope.Context, subject, token string, version int, p scope.Proposal, follow bool) error {
+func (r *Binding) grant(id string, c scope.Context, subject, token string, version int, p scope.Proposal, follow bool, reviewDeadline time.Time) (scope.Permission, error) {
+	var receipt scope.Permission
 	d, n, err := p.Limits()
 	if err != nil {
-		return err
+		return receipt, err
 	}
-	if !r.API() {
-		return errors.New("not an API binding")
+	if !r.Accepts(p) || r.fixed != "" && (follow || subject != c.Recipient() || reviewDeadline.IsZero()) {
+		return receipt, errors.New("binding does not allow this grant")
 	}
 	if n == 0 {
 		n = -1
 	}
-	return r.write(func(tx *sql.Tx) error {
+	err = r.write(func(tx *sql.Tx) error {
 		if err := active(tx, c); err != nil {
 			return err
 		}
 		var expiry int64
 		if d != 0 {
 			expiry = time.Now().Add(d).UnixNano()
+		}
+		if r.fixed != "" {
+			expiry = min(expiry, reviewDeadline.UnixNano())
 		}
 		if c.Session != "" && (expiry == 0 || expiry > c.Expires) {
 			expiry = c.Expires
@@ -86,26 +79,22 @@ func (r *Binding) grant(id string, c scope.Context, subject, token string, versi
 		if count, err := result.RowsAffected(); err != nil || count != 1 {
 			return errors.New("credential changed")
 		}
+		receipt = scope.Permission{Resource: r.name, ID: id, Subject: subject, Rules: strings.Join(p.Rules, "\n"), Remaining: n, Expires: expiry, Follow: follow}
+		if subject == c.Client {
+			receipt.Subject = "identity:" + c.Client
+		}
 		return event(tx, "grant", r.name+"/"+id, c.Client)
 	})
-}
-
-type permission struct {
-	Resource  string `json:"resource"`
-	ID        string `json:"id"`
-	Subject   string `json:"subject"`
-	Rules     string `json:"scope"`
-	Remaining int    `json:"remaining"`
-	Expires   int64  `json:"expires"`
+	return receipt, err
 }
 
 // Pick one complete grant, never a union of rule fragments. Prefer session,
 // then personal, then shared authority. Within a tier, spend earliest expiry first.
-func (r *Binding) eligible(tx *sql.Tx, c scope.Context, token string, visit func(permission, int) bool) error {
+func (r *Binding) eligible(tx *sql.Tx, c scope.Context, token string, visit func(scope.Permission, int) bool) error {
 	if err := active(tx, c); err != nil {
 		return err
 	}
-	rows, err := tx.Query(`SELECT a.id,a.client,a.proof,a.rules,a.remaining,a.expires,s.version
+	rows, err := tx.Query(`SELECT a.id,a.client,a.proof,a.rules,a.remaining,a.expires,s.version,a.version=0
  FROM api_grants a JOIN resources r ON r.revision=a.revision JOIN secrets s ON s.id=r.secret
  WHERE a.revision=? AND a.remaining!=0 AND (a.expires=0 OR a.expires>?) AND (a.version=0 OR a.version=s.version) AND s.deleted=0
  AND (a.client=? OR a.client=? OR a.client LIKE '@%')
@@ -115,11 +104,15 @@ func (r *Binding) eligible(tx *sql.Tx, c scope.Context, token string, visit func
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var p permission
+		var p scope.Permission
 		var proof []byte
 		var version int
-		if err := rows.Scan(&p.ID, &p.Subject, &proof, &p.Rules, &p.Remaining, &p.Expires, &version); err != nil {
+		if err := rows.Scan(&p.ID, &p.Subject, &proof, &p.Rules, &p.Remaining, &p.Expires, &version, &p.Follow); err != nil {
 			return err
+		}
+		// Fixed GET approvals are personal, version-pinned and never inherited.
+		if r.fixed != "" && (p.Subject != c.Recipient() || p.Rules != r.fixed || p.Remaining != 1 || p.Follow || p.Expires == 0) {
+			continue
 		}
 		if subject, shared := strings.CutPrefix(p.Subject, "@"); shared {
 			if !c.Matches(subject) {
@@ -145,10 +138,10 @@ func (r *Binding) eligible(tx *sql.Tx, c scope.Context, token string, visit func
 }
 
 func (r *Binding) List(w io.Writer, bindings []*Binding, c scope.Context, token string) error {
-	permissions := []permission{}
+	permissions := []scope.Permission{}
 	err := r.write(func(tx *sql.Tx) error {
 		for _, binding := range bindings {
-			err := binding.eligible(tx, c, token, func(p permission, _ int) bool {
+			err := binding.eligible(tx, c, token, func(p scope.Permission, _ int) bool {
 				p.Resource = binding.name
 				permissions = append(permissions, p)
 				return false
@@ -164,10 +157,7 @@ func (r *Binding) List(w io.Writer, bindings []*Binding, c scope.Context, token 
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(struct {
-		Context scope.Context `json:"context"`
-		Grants  []permission  `json:"grants"`
-	}{c, permissions})
+	return enc.Encode(scope.Access{Context: c, Grants: permissions})
 }
 
 var ErrAmbiguous = errors.New("multiple eligible API bindings; use a resource alias")
@@ -188,7 +178,7 @@ func Use(candidates []*Binding, c scope.Context, token, method, path string) (*B
 				return errors.New("invalid API route")
 			}
 			matched := false
-			err := candidate.eligible(tx, c, token, func(p permission, v int) bool {
+			err := candidate.eligible(tx, c, token, func(p scope.Permission, v int) bool {
 				if !scope.Allows(p.Rules, method, path) {
 					return false
 				}

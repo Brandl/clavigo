@@ -1,0 +1,51 @@
+# Confidentiality and cryptography review
+
+[Documentation](README.md) · [Trust boundaries](SECURITY.md) · [Recovery](VAULT.md#recover-without-reviving-access)
+
+**Decision: use disposable credentials only.** This is a source review of the prototype and its local integration tests, not an independent audit. It covers the storage, approval and delivery paths in this tree. It does not certify the OS, dependencies, identity provider, browser or upstream services.
+
+## What a copy reveals
+
+| Someone obtains… | What they can see or do |
+| --- | --- |
+| Live SQLite database | Names, paths, descriptions, field names, destinations, permissions, session metadata and audit history. Values are encrypted. The database is not an encrypted filesystem. |
+| Standalone database, `vault.key` and `operator.json` | The same metadata plus material for offline password guessing. Use a unique high-entropy passphrase. The operator file can impersonate the review server but does not contain the operator signing key or vault key. |
+| Explicit unattended key and database | Full credential access. File permissions and independent custody are the protection in this mode. |
+| Encrypted snapshot | The snapshot contents require the matching key. A wrapped key also requires the password. A snapshot can restore an obsolete disclosure binding. |
+| Client or session bearer | All operations that bearer can authorize, not just the URL configured in one application. A parent can enter assigned projects. |
+| Broker host administration | Access to unlocked process memory and the ability to replace code, alter policy or capture later passwords. A local shell is not containment. |
+| An approved disclosure or a successful response containing a secret | A copy Clavigo cannot recall. Revoke at the provider if trust is lost. |
+
+## Key and data handling
+
+- **Initialization.** [Standalone setup](../standalone.go) generates a random 32-byte vault key. [Key wrapping](../internal/vault/key.go) derives a separate 32-byte key with Argon2id (64 MiB, three passes, four lanes). The salt includes a versioned label and 16 random bytes. AES-256-GCM protects the vault key and authenticates the header. The [operator identity](../internal/broker/local.go) uses a separate random salt and label. Explicit `vault init` writes a raw key instead. Neither mode provides password recovery.
+- **Local review.** [The terminal](../internal/broker/terminal.go) derives an Ed25519 signing key using Argon2id with the same cost parameters, a distinct operator label and independent 16-byte salt. The broker has a random Ed25519 identity. TLS 1.3 authenticates both peers with locally provisioned certificates over an owner-only Unix socket. No password is sent; no system roots or session tickets are used. Certificates expire after ten years. Reprovision the pair before expiry. This protects operator review only, not the application proxy or client bearer tokens.
+- **Values.** [Secret storage](../internal/vault/secrets.go) seals the named fields together with Go's random-nonce GCM API. Authenticated data includes the stable secret ID and version. Moving a path preserves access; rotation and rollback append versions. Deletion does not erase historical ciphertext. A database write is a privileged operation: encryption does not authenticate the entire policy or prevent rollback of a complete database.
+- **Backup.** The same vault key protects the [encrypted snapshot](../internal/vault/backup.go) under a distinct authenticated label. The temporary SQLite copy contains readable metadata and sealed values. Grant and session rows are deleted before sealing; this is not forensic erasure of SQLite free pages. Restore clears authority and requires review. Never copy a live database as a substitute.
+- **Authorization.** Client tokens are bearer credentials. Session records store a SHA-256 digest of a random child token and a parent configuration fingerprint. These digests and [grant proofs](../internal/vault/binding.go) rely on high-entropy tokens, not human passwords. Manually configured tokens need independent random generation. Do not reuse a provider key as a client token.
+- **Dispatch.** The [broker](../internal/broker/api.go) authorizes before dispatch. The [relay](../internal/relay/https.go) constructs a fresh HTTPS request and does not forward upstream error bodies, cookies or redirects. A successful body can contain secrets. Endpoint selection, the upstream account and its ability to issue new credentials all matter. Fixed GETs are exact, one-use and pinned; a general POST rule does not review the JSON payload.
+- **Process memory.** Some temporary buffers are cleared. Go strings, copies, decoded values, process memory, dumps and swap are not guaranteed to be erased. Environment injection exposes the value to the process and possibly descendants. Linux tmpfs can swap. See [workload delivery](WORKLOADS.md).
+
+## Findings and release gates
+
+| Priority | Finding | Action before relying on it |
+| --- | --- | --- |
+| High | A compromised terminal, operator account or executable can still capture the password. Mutual TLS authenticates keys, not human presence. | Use a trusted operator environment separate from the requester. Require an independent factor for elevated operations before trusting shared endpoints. |
+| High | Database and configuration integrity are trusted. A host administrator can change the recipient, policy or destination. Local audit events are mutable. | Separate administrator and requester accounts. Verify ownership and mount boundaries in each deployment. Require independently retained audit records where accountability matters. |
+| High | Approved HTTP operations can return sensitive data or mint credentials; a request count does not bound monetary cost. | Restrict provider-side permissions and billing. Review permitted routes, including wildcard expansion, with the upstream owner. |
+| Medium | Secret input, metadata and diagnostics have different confidentiality guarantees. Command arguments, paths, reasons and application logs can persist outside Clavigo. | Keep values out of metadata and arguments. Use hidden prompts or dedicated input streams. Check logs, crash reports, journal files and backup staging on the target OS. |
+| Medium | Losing the password or key makes a protected snapshot unusable. Restoring an old live database can restore access. | Rehearse a clean-host restore with separately held key material and current policy. Same-host tests do not satisfy this gate. |
+
+**Addressed in this review:** removing `CLAVIGO_*` variables is not the same as closing inherited descriptors. Client commands now refuse a configured `CLAVIGO_PASSWORD_FD` rather than launching a child with it. This is not a general descriptor sandbox. Supply the descriptor only to trusted administration and broker processes.
+
+## Verification and limits
+
+| Evidence | What it checks |
+| --- | --- |
+| [Review identities](../internal/broker/local_test.go) and [terminal](../integration/review_test.go) | Unrelated broker and operator identities, missing certificate, socket permissions and non-echoing password entry. |
+| [Standalone](../integration/standalone_test.go) | Wrong password, altered wrapped key, refusal of raw standalone keys, recovery password, and rejection of an administrator descriptor on the client path. |
+| [Vault lifecycle](../integration/vault_test.go) | Known disposable values and their base64 forms in selected outputs, database and snapshot; wrong key, version and secret-ID binding, rotation and restore gating. |
+| [HTTP clients](../integration/proxy_test.go) and [approval boundaries](../integration/integration_test.go) | Header separation, ambiguity, fixed-scope rejection, lost responses, single-use races, redirects and withheld upstream errors. |
+| [Sessions](../integration/session_test.go) and [workloads](../integration/workload_linux_test.go) | Context isolation, expiry, revocation, exact delivery and mount boundaries. The rootless container check requires the opt-in image. |
+
+These checks are positive evidence for the tested paths, not proof of absence of leaks. Repeat after changing the schema, key format, operator authentication, logging or any credential delivery path. Independent review, dependency assessment, clean-host recovery and platform-specific forensic checks remain open.

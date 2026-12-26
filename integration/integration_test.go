@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -49,9 +48,29 @@ func build(t *testing.T) string {
 	return binary
 }
 
+func vaultCommand(t *testing.T, binary string, env []string, input string, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), binary, args...)
+	cmd.Env = env
+	cmd.Stdin = strings.NewReader(input)
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("vault setup %s: %v", args[0], err)
+	}
+}
+
+func fixedVault(t *testing.T, binary, name, target, key string) []string {
+	t.Helper()
+	env := []string{"CLAVIGO_VAULT=" + filepath.Join(t.TempDir(), "vault.db"), "CLAVIGO_KEY_FILE=" + filepath.Join(t.TempDir(), "vault.key")}
+	vaultCommand(t, binary, env, "", "vault", "init")
+	vaultCommand(t, binary, env, key, "secrets", "put", name)
+	vaultCommand(t, binary, env, "", "resources", "bind", name, name, "value", target)
+	return env
+}
+
 func start(t *testing.T, binary, endpoint, key string, env ...string) deployment {
 	t.Helper()
-	return startBroker(t, binary, key, []string{"openai-models", endpoint}, append(env, "CLAVIGO_UPSTREAM_TOKEN="+key)...)
+	settings := fixedVault(t, binary, "openai-models", endpoint, key)
+	return startBroker(t, binary, key, []string{"openai-models"}, append(settings, env...)...)
 }
 
 func startBroker(t *testing.T, binary, key string, args []string, env ...string) deployment {
@@ -61,7 +80,7 @@ func startBroker(t *testing.T, binary, key string, args []string, env ...string)
 	cmd.Env = append([]string{"CLAVIGO_SOCKET=" + socket, "CLAVIGO_LISTEN=127.0.0.1:0",
 		`CLAVIGO_CLIENTS={"build-helper":"local-test-client","reviewer":"second-client"}`}, env...)
 	if !strings.Contains(strings.Join(env, "\n"), "CLAVIGO_OIDC_ISSUER=") {
-		file := filepath.Join(t.TempDir(), "operator.json")
+		file := filepath.Join(filepath.Dir(socket), "operator.json")
 		init := exec.Command(binary, "init", file)
 		init.Stdin = strings.NewReader(password + "\n")
 		if out, err := init.CombinedOutput(); err != nil {
@@ -119,9 +138,24 @@ func (d deployment) request(t *testing.T, decide func(string), failure string) s
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, d.binary, "request", "openai-models", "--reason", "Check <models>")
+	cmd := exec.CommandContext(ctx, d.binary, "access", "request", "openai-models", "--allow", "GET /v1/models", "--reason", "Check <models>")
 	cmd.Env = []string{"CLAVIGO_SOCKET=" + d.socket, "CLAVIGO_CLIENT_TOKEN=" + clientToken}
 	out, diagnostic, err := d.approvedCommand(t, cmd, decide)
+	if err == nil {
+		if !strings.Contains(out, "Remaining: 1") || !strings.Contains(out, "GET /v1/models") {
+			t.Fatal("incorrect fixed grant receipt")
+		}
+		call := exec.CommandContext(ctx, d.binary, "curl", "https://openai-models/v1/models")
+		call.Env = cmd.Env
+		data, callErr := call.Output()
+		out, err = string(data), callErr
+		if exit, ok := err.(*exec.ExitError); ok {
+			diagnostic = string(exit.Stderr)
+		}
+		if strings.Contains(out+diagnostic, d.key) {
+			t.Fatal("credential in API result")
+		}
+	}
 	if (failure == "") != (err == nil) || !strings.Contains(diagnostic, failure) || (err != nil && len(out) != 0) {
 		t.Fatalf("expected %q, got %v: %s", failure, err, diagnostic)
 	}
@@ -191,9 +225,7 @@ func review(t *testing.T, client *http.Client, link, decision string) {
 		t.Fatal("expected a login page without request details")
 	}
 	credentials := url.Values{}
-	if client.Jar == nil {
-		credentials.Set("password", password)
-	} else if bytes.Contains(landing, []byte(`type="password"`)) {
+	if bytes.Contains(landing, []byte(`type="password"`)) {
 		t.Fatal("local login offered in OIDC mode")
 	}
 	login := strings.Replace(link, "/approve/", "/login/", 1)
@@ -218,6 +250,28 @@ func tlsFixture(t *testing.T, handler http.HandlerFunc) (string, string) {
 	return s.URL + "/v1/models", "SSL_CERT_FILE=" + ca
 }
 
+func TestAgentGuide(t *testing.T) {
+	binary := build(t)
+	want, err := os.ReadFile("../docs/AGENT-GUIDE.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), binary, "help", "agents")
+	cmd.Dir, cmd.Env = t.TempDir(), []string{}
+	if out, err := cmd.CombinedOutput(); err != nil || !bytes.Equal(out, want) {
+		t.Fatal("offline guide unavailable or stale")
+	}
+	for _, args := range [][]string{{"access", "list"}, {"vault", "audit"}, {"unknown"}} {
+		cmd := exec.CommandContext(t.Context(), binary, args...)
+		cmd.Env = []string{}
+		out, err := cmd.Output()
+		exit, ok := err.(*exec.ExitError)
+		if !ok || len(out) != 0 || !bytes.HasSuffix(exit.Stderr, []byte("Agent guide: clavigo help agents\n")) {
+			t.Fatalf("expected error and agent hint only on stderr for %v", args)
+		}
+	}
+}
+
 func TestRelay(t *testing.T) {
 	var calls, redirected atomic.Int32
 	endpoint, ca := tlsFixture(t, func(w http.ResponseWriter, r *http.Request) {
@@ -239,13 +293,13 @@ func TestRelay(t *testing.T) {
 	})
 	binary := build(t)
 	d := start(t, binary, endpoint, bearer, ca)
-	d.request(t, func(link string) { review(t, http.DefaultClient, link, "deny") }, "denied")
+	d.request(t, func(link string) { d.review(t, link, "deny") }, "denied")
 	short := start(t, binary, endpoint, bearer, ca, "CLAVIGO_APPROVAL_TTL=400ms")
 	short.request(t, nil, "expired")
 	if calls.Load() != 0 {
 		t.Fatal("denied or expired request reached upstream")
 	}
-	approve := func(link string) { review(t, http.DefaultClient, link, "approve") }
+	approve := func(link string) { d.review(t, link, "approve") }
 	if d.request(t, approve, "") != models {
 		t.Fatal("model list changed in transit")
 	}
@@ -265,7 +319,7 @@ func TestOpenAI(t *testing.T) {
 		t.Fatal("set CLAVIGO_TEST_OPENAI_KEY to a restricted project key")
 	}
 	d := start(t, build(t), "https://api.openai.com/v1/models", key)
-	body := d.request(t, func(link string) { review(t, http.DefaultClient, link, "approve") }, "")
+	body := d.request(t, func(link string) { d.review(t, link, "approve") }, "")
 	var result struct {
 		Object string
 		Data   []struct{ ID string }
@@ -279,11 +333,13 @@ func TestLostResponse(t *testing.T) {
 	var calls atomic.Int32
 	endpoint, ca := tlsFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); panic(http.ErrAbortHandler) })
 	binary := build(t)
-	d := start(t, binary, endpoint, bearer, ca)
-	post := func(socket, target, token string) *http.Response {
+	env := append(fixedVault(t, binary, "openai-models", endpoint, bearer), ca, "CLAVIGO_PROXY_LISTEN=127.0.0.1:0")
+	vaultCommand(t, binary, env, "", "resources", "api", "other", "openai-models", strings.TrimSuffix(endpoint, "/v1/models"))
+	d := startBroker(t, binary, bearer, []string{"openai-models", "other"}, env...)
+	send := func(socket, method, target, token, body string) *http.Response {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, "POST", "http://clavigo"+target, strings.NewReader("Check <models>"))
+		req, _ := http.NewRequestWithContext(ctx, method, "http://clavigo"+target, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err := unixTransport(socket).RoundTrip(req)
 		if err != nil {
@@ -293,36 +349,75 @@ func TestLostResponse(t *testing.T) {
 		resp.Body.Close()
 		return resp
 	}
-	if post(d.socket, "/disclosures/openai-models", clientToken).StatusCode != 404 {
+	if send(d.socket, "POST", "/disclosures/openai-models", clientToken, "").StatusCode != 404 {
 		t.Fatal("relay resource offered disclosure")
 	}
-	const create = "/requests/openai-models"
-	if post(d.socket, create, "wrong-token").StatusCode != 401 {
+	const create = "/access/openai-models"
+	const proposal = "5m\n1\nCheck <models>\nGET /v1/models"
+	const route = "/broker/openai-models/v1/models"
+	if send(d.socket, "POST", create, "wrong-token", proposal).StatusCode != 401 {
 		t.Fatal("bad client token accepted")
 	}
-	link := post(d.socket, create, clientToken).Header.Get("Location")
-	review(t, http.DefaultClient, link, "approve")
-	redeem := "/redeem/" + path.Base(link)
-	if post(d.socket, redeem, "second-client").StatusCode != 404 {
-		t.Fatal("grant transferred")
+	for _, bad := range []string{"5m\n2\ncheck\nGET /v1/models", "permanent\n1\ncheck\nGET /v1/models", "5m\n1\ncheck\nGET /v1/*", "5m\n1\ncheck\nPOST /v1/models", proposal + "\nGET /extra"} {
+		if send(d.socket, "POST", create, clientToken, bad).StatusCode != 403 {
+			t.Fatal("broader fixed GET proposal accepted")
+		}
+	}
+	// A wrong password cannot inspect or approve a request.
+	link := send(d.socket, "POST", create, clientToken, proposal).Header.Get("Location")
+	if text, err := d.terminal(t, link, "wrong password", "approve"); err == nil || strings.Contains(text, "Check <models>") {
+		t.Fatal("wrong operator authenticated")
+	}
+	if send(d.socket, "GET", route, clientToken, "").StatusCode != 403 {
+		t.Fatal("wrong operator granted access")
+	}
+	approve := func() {
+		link := send(d.socket, "POST", create, clientToken, proposal).Header.Get("Location")
+		text := d.review(t, link, "approve")
+		if !strings.Contains(text, "Check <models>") || strings.Contains(text, "Follow future") {
+			t.Fatal("wrong fixed review")
+		}
+		if _, err := d.terminal(t, link, password, "approve"); err == nil {
+			t.Fatal("review replayed")
+		}
+	}
+	approve()
+	if send(d.socket, "GET", route, "second-client", "").StatusCode != 403 || send(d.socket, "GET", route+"/other", clientToken, "").StatusCode != 403 {
+		t.Fatal("grant transferred or broadened")
+	}
+	child := exec.CommandContext(t.Context(), binary, "session", "run", "--", binary, "curl", "https://openai-models/v1/models")
+	child.Env = []string{"CLAVIGO_SOCKET=" + d.socket, "CLAVIGO_CLIENT_TOKEN=" + clientToken}
+	if out, err := child.CombinedOutput(); err == nil || !bytes.Contains(out, []byte("403")) {
+		t.Fatal("fixed grant inherited by child")
 	}
 	results := make(chan int, 2)
-	for range 2 {
-		go func() { results <- post(d.socket, redeem, clientToken).StatusCode }()
+	go func() { results <- send(d.socket, "GET", route, clientToken, "").StatusCode }()
+	// The application listener races the Unix socket for the same fixed use.
+	req, err := http.NewRequestWithContext(t.Context(), "GET", d.proxy+strings.TrimPrefix(endpoint, "https://"), nil)
+	if err != nil {
+		t.Fatal(err)
 	}
+	req.Header.Set("Authorization", "Bearer "+clientToken)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	results <- resp.StatusCode
 	codes := map[int]int{}
 	for range 2 {
 		codes[<-results]++
 	}
-	if calls.Load() != 1 || codes[502] != 1 || codes[404]+codes[409] != 1 {
+	if calls.Load() != 1 || codes[502] != 1 || codes[403] != 1 {
 		t.Fatalf("calls %d, redemptions %v", calls.Load(), codes)
 	}
 
-	unused := post(d.socket, create, clientToken).Header.Get("Location")
-	review(t, http.DefaultClient, unused, "approve")
+	approve()
 	d.stop()
-	changed := start(t, binary, endpoint+"/changed", bearer, ca)
-	if post(changed.socket, "/redeem/"+path.Base(unused), clientToken).StatusCode != 404 || calls.Load() != 1 {
+	vaultCommand(t, binary, env, "", "resources", "unbind", "openai-models")
+	vaultCommand(t, binary, env, "", "resources", "bind", "openai-models", "openai-models", "value", endpoint+"/changed")
+	changed := startBroker(t, binary, bearer, []string{"openai-models"}, env...)
+	if send(changed.socket, "GET", route, clientToken, "").StatusCode != 403 || calls.Load() != 1 {
 		t.Fatal("unused approval survived reconfiguration")
 	}
 }

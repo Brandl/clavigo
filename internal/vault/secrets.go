@@ -65,6 +65,7 @@ func (v *vault) readVersion(tx *sql.Tx, id string, n int) (fields, error) {
 		return nil, err
 	}
 	plain, err := v.box.Open(nil, nil, sealed, versionLabel(id, n))
+	defer clear(plain)
 	var values fields
 	if err != nil || json.Unmarshal(plain, &values) != nil {
 		return nil, errors.New("credential authentication failed")
@@ -103,6 +104,7 @@ func (v *vault) put(path string, values fields, description *string, rollback in
 			return err
 		}
 		sealed := v.box.Seal(nil, nil, plain, versionLabel(id, n))
+		clear(plain)
 		names, _ := json.Marshal(slices.Sorted(maps.Keys(values)))
 		if _, err = tx.Exec(`INSERT INTO versions(secret,version,fields,ciphertext) VALUES(?,?,?,?)`, id, n, string(names), sealed); err != nil {
 			return err

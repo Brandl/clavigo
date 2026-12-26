@@ -33,9 +33,6 @@ func registerAPIs(first *vault.Binding, others []string) (*apiRoutes, error) {
 		origins:  make(map[*vault.Binding]*url.URL),
 	}
 	for _, name := range others {
-		if !credential.ValidName(name) {
-			return nil, errors.New("invalid API resource name")
-		}
 		binding, err := first.Sibling(name)
 		if err != nil {
 			return nil, err
@@ -46,7 +43,7 @@ func registerAPIs(first *vault.Binding, others []string) (*apiRoutes, error) {
 		if !binding.API() || routes.names[binding.Name()] != nil {
 			return nil, errors.New("multi-resource mode requires distinct API resources")
 		}
-		origin, err := credential.HTTPS(strings.TrimPrefix(binding.Target(), "api+"))
+		origin, err := credential.HTTPS(binding.Target())
 		if err != nil {
 			return nil, err
 		}
@@ -80,15 +77,12 @@ func (b *broker) call(w http.ResponseWriter, r *http.Request, actor scope.Contex
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	target, proxy := strings.CutPrefix(r.URL.Path, "/broker/")
-	if !proxy {
-		target = strings.TrimPrefix(r.URL.Path, "/api/")
-	}
+	target := strings.TrimPrefix(r.URL.Path, "/broker/")
 	name, tail, ok := strings.Cut(target, "/")
 	candidates := b.routes.hosts[name]
 	if binding := b.routes.names[name]; binding != nil {
 		candidates = []*vault.Binding{binding}
-	} else if !proxy || len(candidates) == 0 {
+	} else if len(candidates) == 0 {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -114,9 +108,13 @@ func (b *broker) call(w http.ResponseWriter, r *http.Request, actor scope.Contex
 			return
 		}
 	}
-	binding, value, err := vault.Use(b.allowed(candidates, actor), actor, b.identities[actor.Client], r.Method, path)
+	candidates = b.allowed(candidates, actor)
+	binding, value, err := vault.Use(candidates, actor, b.identities[actor.Client], r.Method, path)
 	switch err {
 	case sql.ErrNoRows:
+		if len(candidates) == 1 && (candidates[0].FixedRule() == "" || candidates[0].FixedRule() == r.Method+" "+path) {
+			w.Header().Set("Clavigo-Resource", candidates[0].Name())
+		}
 		w.WriteHeader(http.StatusForbidden)
 		return
 	case vault.ErrAmbiguous:
@@ -127,7 +125,8 @@ func (b *broker) call(w http.ResponseWriter, r *http.Request, actor scope.Contex
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Clavigo-Use", "committed")
 	endpoint := *b.routes.origins[binding]
 	endpoint.Path = path
-	relay.API(&endpoint, w, r, string(value), body)
+	relay.API(&endpoint, w, r, string(value), body, binding.FixedRule() != "")
 }

@@ -4,19 +4,19 @@
 
 A bakery maintains two projects on the same workstation: `bakery` takes online orders and `stock` tracks ingredients. Order confirmation emails stopped arriving after a deployment. An assistant needs to check the build service, read the bakery’s deployment history and inspect one diagnostic report. It doesn't need the CI token or access to every project on the workstation.
 
-A **session** is the context in which a process runs. A **grant** is permission to perform an operation. The same grant can serve many sessions, and a session can use several grants. The caller names the resource, not the grant.
+A **session** is the context in which a process runs. A **grant** is permission to perform an operation. The same grant can serve many sessions, and a session can use several grants. Callers supply the service URL or resource name, never a grant ID.
 
 ![The bakery and stock sessions inherit the workstation’s service status permission. Only bakery can read bakery builds. An isolated session inherits neither and can receive its own temporary diagnostic permission.](figures/session-contexts.svg)
 
-These examples apply to **vault-backed API resources**. Fixed GET and disclosure resources still require individual client approvals. Machine and workload names are operator assignments to client tokens, not hardware or process attestation.
+These examples apply to **scoped API resources**. Fixed GETs use the same HTTP interface but require individual approvals that never pass to child sessions. Disclosure requires a separate handoff. Machine and workload names are operator assignments to client tokens, not hardware or process attestation.
 
 ## Broker host: establish membership
 
-In a fresh shell, follow [Try it locally](README.md#try-it-locally) **through Broker settings only**. Use the fresh vault so earlier approvals don’t affect the comparison. Register a fictional API and assign the `build-helper` client to both projects. Set membership on the broker, never in the checkout.
+In a fresh shell, build the binary and follow [Broker settings](README.md#broker-settings) for a disposable explicit configuration instead of standalone setup. Use the fresh vault so earlier approvals don’t affect the comparison. Register a fictional API and assign the `build-helper` client to both projects. Set membership on the broker, never in the checkout.
 
 ```bash
 printf %s 'disposable-example' | clavigo secrets put website/ci
-clavigo resources api builds website/ci value https://ci.example.com
+clavigo resources api builds website/ci https://ci.example.com
 export CLAVIGO_CONTEXTS='{
   "build-helper": {
     "machine": "dev-box",
@@ -33,7 +33,7 @@ This says which projects the client may enter. It grants no API operations by it
 ```bash
 clavigo grants add builds machine:dev-box permanent unlimited 'GET /status'
 clavigo grants add builds project:bakery permanent unlimited 'GET /bakery/runs'
-clavigo server --vault builds &
+clavigo server builds &
 broker=$!
 ```
 
@@ -55,37 +55,37 @@ Multiple grants provide alternatives. Adding a narrower grant does not restrict 
 After `Listening`, start a shell for the inventory project. The launcher needs only the socket and the `build-helper` token. It gives the shell `CLAVIGO_SOCKET` and a temporary `CLAVIGO_CLIENT_TOKEN`. It does not configure the application’s base URL.
 
 ```bash
-clavigo session run --project stock --duration 30m -- sh
+clavigo shell --project stock --duration 30m
 ```
 
-Inside that shell, check the permissions and try reading the **other** project’s builds with curl:
+Inside the shell, check what the inventory project can do, then try to read the other project’s builds:
 
 ```bash
 clavigo access list
-printf 'Authorization: Bearer %s\n' "$CLAVIGO_CLIENT_TOKEN" | \
-  curl --noproxy '*' --unix-socket "$CLAVIGO_SOCKET" -i -H @- \
-    http://clavigo/broker/builds/bakery/runs
+clavigo curl https://ci.example.com/bakery/runs
 exit
 ```
 
-Expect only `GET /status` and a local `403`. The broker never contacts the fictional CI service. Back in the parent shell, compare the online store:
+Expect only `GET /status` and a local `403 Forbidden`. `clavigo curl` automatically uses the shell’s session token. Back in the parent shell, compare the online store:
 
 ```bash
-clavigo session run --project bakery --duration 30m -- sh
+clavigo shell --project bakery --duration 30m
 ```
 
-Run `clavigo access list` inside this shell. Both `GET /status` and `GET /bakery/runs` should appear. Type `exit`. Don’t repeat the curl request here: it would now attempt upstream delivery. For successful calls, use the [application proxy with a service you control](ACCESS.md#connect-an-ordinary-http-client).
+Run `clavigo access list` inside this shell. Both `GET /status` and `GET /bakery/runs` should appear. Type `exit`. Don’t repeat the read here: this project is authorized, so the broker would try to contact the fictional CI service.
 
-`clavigo access list` reports the current identity, context and matching grants for the API broker on `CLAVIGO_SOCKET`. `remaining: -1` means unlimited. Expiry values are Unix nanoseconds; `0` means no grant deadline. Switching directories inside a running session does not switch projects. Exit the shell to end the session.
+For everyday work, launch the application directly instead of opening a shell. For example, with the [reporting script and its services configured](ACCESS.md#connect-an-ordinary-http-client), run `clavigo session run --project bakery -- python report.py`. The script needs its own matching permissions; the two grants above are just for comparing projects.
+
+`clavigo access list` reports the current identity, context and matching grants for the API broker on `CLAVIGO_SOCKET`. Interactive sessions print identity, project and expiry to stderr. `clavigo shell` uses the absolute path in `SHELL`, defaulting to `/bin/sh`. For automation, `clavigo access list --json` reports `remaining: -1` for unlimited uses and Unix nanoseconds for expiry; `0` means no grant deadline. Switching directories inside a running session does not switch projects. Exit the shell to end the session.
 
 ### Discover a project from a folder
 
-Optional: if both checkouts live under `/home/demo/projects`, map their canonical absolute paths in the parent environment. Substitute your own paths. Only `session run` performs discovery, not `cd`, `access list` or an HTTP request.
+Optional: if both checkouts live under `/home/demo/projects`, map their canonical absolute paths in the parent environment. Substitute your own paths. Only `shell` and `session run` perform discovery, not `cd`, `access list` or an HTTP request.
 
 ```bash
 export CLAVIGO_PROJECTS='{"/home/demo/projects/bakery":"bakery","/home/demo/projects/stock":"stock"}'
 cd /home/demo/projects/bakery/src
-clavigo session run -- sh
+clavigo shell
 clavigo access list
 exit
 ```
@@ -99,7 +99,7 @@ Clavigo does not read repository configuration or verify checkout contents. A re
 For the diagnostic report, launch a separate shell from the parent environment:
 
 ```bash
-clavigo session run --isolated --duration 15m -- sh
+clavigo shell --isolated --duration 15m
 ```
 
 Inside it, `clavigo access list` initially shows no grants. Even `/status` is unavailable. Request only the report:
@@ -111,9 +111,9 @@ clavigo access list
 exit
 ```
 
-Approve the request in the browser. The list should now show just the report, with one use remaining. Exiting discards that unused permission. Back in the parent shell, run `clavigo access list`: only the machine grant applies.
+In a separate operator terminal, run the printed `clavigo review ID` command and grant the requested read. The list should now show just the report, with one use remaining. Exiting discards that unused permission. Back in the parent shell, run `clavigo access list`: only the machine grant applies.
 
-The operator sees the session as the recipient. Approvals requested inside **any** session stay with that session and never outlive it. Outside a session, a browser approval belongs to the original client name and token and can be inherited by its non-isolated sessions. Only a vault administrator can grant access to a whole project or machine.
+The operator sees the session as the recipient. Approvals requested inside **any** session stay with that session and never outlive it. Outside a session, a scoped approval belongs to the original client name and token and can be inherited by its non-isolated sessions. Only a vault administrator can grant access to a whole project or machine.
 
 ## End or revoke access
 
@@ -124,6 +124,6 @@ The operator sees the session as the recipient. Approvals requested inside **any
 
 **A session is not an OS sandbox.** The launcher replaces `CLAVIGO_*` settings with a socket and a short-lived session token. Other environment variables, files, mounts and same-user process access can still expose credentials. A child token cannot create another session, but a process that obtains the parent token can. Run untrusted agents under separate OS controls.
 
-Stop the example broker from the parent shell with `kill "$broker"; wait "$broker"`. Remove the two disposable directories from the quickstart. For [plaintext delivery](WORKLOADS.md), `clavigo run --secret` is a separate command: it gives the application the upstream credential, not a session token.
+Stop the example broker from the parent shell with `kill "$broker"; wait "$broker"`. Remove the two disposable directories from Broker settings. For [plaintext delivery](WORKLOADS.md), `clavigo run --secret` is a separate command: it gives the application the upstream credential, not a session token.
 
 To verify these boundaries locally, run `CGO_ENABLED=0 GOPROXY=off go test -count=1 -run '^TestSessionAccess$' ./integration` after `go mod download`.

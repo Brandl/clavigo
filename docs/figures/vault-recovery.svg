@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 395" role="img" aria-labelledby="title desc">
 <title id="title">What comes back when you restore a vault?</title>
-<desc id="desc">A separate key unlocks a backup. Versions and bindings return, but grants do not. An administrator reviews the bindings before activating the restored vault.</desc>
+<desc id="desc">A separate key file unlocks a backup. Protected keys also require the master password. Versions and bindings return, but grants do not. An administrator reviews the bindings before activating the restored vault.</desc>
 <style>text{font-family:Inter,Arial,sans-serif;fill:#192931}path,circle,rect{stroke-linecap:round;stroke-linejoin:round}</style>
 <defs>
 <marker id="a216958" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#216958" stroke-width="1.4" fill="none"/></marker>
@@ -25,8 +25,8 @@
 <circle cx="-9" cy="0" r="7" stroke="#30579a" stroke-width="1.6" fill="white"/>
 <path d="M-2 0H17V6M10 0V5" stroke="#30579a" stroke-width="2" fill="none"/>
 </g>
-<text x="83" y="266" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Separate key</text>
-<text x="83" y="290" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Original 32 bytes</text>
+<text x="83" y="266" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Key file</text>
+<text x="83" y="290" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Password if wrapped</text>
 <path d="M267 156H278Q290 156 290 168V257Q290 269 278 269H267" stroke="#30579a" stroke-width="1.6" fill="none"/>
 <path d="M290 212H329" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
 <rect x="338" y="114" width="315" height="201" rx="8" fill="#eef3fc" stroke="none" stroke-width="1.5"/>
