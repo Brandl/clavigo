@@ -40,6 +40,7 @@ Review one milestone at a time. Checked entries describe work at the referenced 
   - [x] ~~Rotate a credential and verify the next approved request uses the new value.~~ (9f89415)
   - [x] ~~Restart between approval and redemption. Confirm single-use accounting survives a second restart.~~ (9f89415)
 - [ ] Restore an older encrypted backup on a separately provisioned clean host. Verify the review gate, remove a stale binding and demonstrate that no old session or grant works after activation.
+  - [x] ~~Rehearse recovery in fresh offline containers on one host. Verify that only a new grant permits a returning client to reach the HTTPS service.~~ (01f17fc)
 - [x] ~~Check database files, backups, logs and audit exports for a known disposable secret before using production credentials.~~ (9f89415)
 - [x] ~~Protect standalone vault keys with Argon2id and authenticated encryption. Check incorrect passwords, tampering and restoration without changing the unattended key mode.~~ (1f3734c)
 
