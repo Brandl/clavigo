@@ -4,6 +4,12 @@
 
 Review one milestone at a time. Checked entries describe work at the referenced commit, not necessarily today’s interface. Use the [current walkthrough](README.md#try-it-locally) for commands. Record each completed item in the next commit with the resolving short hash.
 
+## First alpha release
+
+- [x] ~~Report the Go module version offline and prepare a tag-triggered GitHub Actions workflow for Linux and macOS on AMD64 and ARM64.~~ (a1fa70d)
+- [ ] Run the [release workflow](RELEASES.md#cut-an-alpha-maintainers) for `v0.1.0-alpha.1` and confirm all four native smoke tests pass.
+  - [ ] Review the release notes, checksums and downloaded binaries before publishing the draft as a prerelease.
+
 ## 0. Define what the operator approves
 
 - [x] ~~Distinguish permission to perform an operation from the session in which it runs.~~ (b92678f)
