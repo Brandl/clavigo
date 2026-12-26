@@ -1,4 +1,4 @@
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 
 CREATE TABLE vault (
     id INTEGER PRIMARY KEY CHECK(id=1),
@@ -67,8 +67,10 @@ CREATE TRIGGER end_session AFTER DELETE ON sessions BEGIN
 END;
 
 CREATE TABLE events (
-    at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    seq INTEGER PRIMARY KEY,
+    at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     action TEXT NOT NULL,
     object TEXT NOT NULL,
-    actor TEXT NOT NULL
+    actor TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(detail))
 ) STRICT;

@@ -304,8 +304,15 @@ func TestRelay(t *testing.T) {
 		}
 	})
 	binary := build(t)
-	d := start(t, binary, endpoint, bearer, ca)
+	settings := fixedVault(t, binary, "openai-models", endpoint, bearer)
+	d := startBroker(t, binary, bearer, []string{"openai-models"}, append(settings, ca)...)
 	d.request(t, func(link string) { d.review(t, link, "deny") }, "denied")
+	audit := exec.CommandContext(t.Context(), binary, "vault", "audit", "--action", "deny", "--json")
+	audit.Env = settings
+	line, err := audit.Output()
+	if err != nil || !bytes.Contains(line, []byte(`"mode":"broker"`)) || !bytes.Contains(line, []byte(`"actor":"build-helper"`)) || bytes.Contains(line, []byte(bearer)) || bytes.Contains(line, []byte(clientToken)) {
+		t.Fatal("missing or unsafe denial record")
+	}
 	short := start(t, binary, endpoint, bearer, ca, "CLAVIGO_APPROVAL_TTL=400ms")
 	short.request(t, nil, "expired")
 	if calls.Load() != 0 {

@@ -71,7 +71,7 @@ func TestScopedAPI(t *testing.T) {
 				rotation = "y"
 			}
 			body := d.review(t, link, strings.Join([]string{"1,2", duration, uses, rotation, "grant"}, "\n"))
-			if !strings.Contains(body, "GET /build/*/jobs") || !strings.Contains(body, "Grant API access") || strings.Contains(body, key) {
+			if !strings.Contains(body, "GET /build/*/jobs") || !strings.Contains(body, "Broker API access") || strings.Contains(body, key) {
 				t.Fatal("wrong API review")
 			}
 		})

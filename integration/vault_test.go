@@ -189,6 +189,29 @@ func TestVaultLifecycle(t *testing.T) {
 	if err != nil || !strings.HasPrefix(out, fmt.Sprintf("%x", sha256.Sum256([]byte(other)))) {
 		t.Fatal("workload did not receive the selected field")
 	}
+	var handoff string
+	for _, action := range []string{"authorize", "spend"} {
+		var entry struct {
+			Action, Object, Actor string
+			Detail                struct {
+				Mode          string
+				Version, Uses int
+				Expires       string
+			}
+		}
+		line := cli("", true, "vault", "audit", "--action", action, "--json")
+		if json.Unmarshal([]byte(line), &entry) != nil || entry.Action != action || entry.Actor != "build-helper" || !strings.HasPrefix(entry.Object, "worker/") || entry.Detail.Mode != "borrow" || entry.Detail.Version != 3 {
+			t.Fatal("missing or incorrect handoff event")
+		}
+		if action == "authorize" {
+			if entry.Detail.Uses != 1 || entry.Detail.Expires == "" {
+				t.Fatal("missing handoff limits")
+			}
+			handoff = entry.Object
+		} else if entry.Object != handoff {
+			t.Fatal("handoff did not match approval")
+		}
+	}
 	cli("", true, "resources", "unbind", "worker")
 	cli("", true, "resources", "unbind", "openai-models")
 	cli("", true, "secrets", "delete", name)
@@ -228,7 +251,7 @@ func TestVaultLifecycle(t *testing.T) {
 			t.Fatal("wrong version or secret accepted")
 		}
 	}
-	if _, err := database.Exec(`PRAGMA user_version=999; DROP TABLE sessions`); err != nil {
+	if _, err := database.Exec(`PRAGMA user_version=1; DROP TABLE sessions`); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Close(); err != nil {

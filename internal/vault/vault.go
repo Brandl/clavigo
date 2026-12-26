@@ -136,7 +136,7 @@ func openDB(path string, box cipher.AEAD) (*vault, error) {
 		return nil, err
 	}
 	var version int
-	if err := v.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 1 {
+	if err := v.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 2 {
 		v.db.Close()
 		return nil, errors.New("unsupported or unreadable vault schema")
 	}
@@ -164,9 +164,4 @@ func (v *vault) write(fn func(*sql.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
-}
-
-func event(tx *sql.Tx, action, object, actor string) error {
-	_, err := tx.Exec(`INSERT INTO events(action,object,actor) VALUES(?,?,?)`, action, object, actor)
-	return err
 }

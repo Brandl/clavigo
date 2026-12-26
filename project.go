@@ -1,13 +1,13 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Brandl/clavigo/internal/client"
@@ -192,16 +192,12 @@ func runProject(args []string) error {
 	if profile != "" {
 		fmt.Fprintln(tty, "Profile:", profile)
 	}
-	values, err := vault.DiscloseProject(refs, func(review []vault.ProjectSecret) error {
+	values, err := vault.DiscloseProject(refs, func(review []vault.ProjectSecret, until time.Time) (bool, error) {
+		fmt.Fprintf(tty, "One launch. Decide before: %s\n", until.UTC().Format(time.RFC3339))
 		for _, s := range review {
 			fmt.Fprintf(tty, "  %s <- %+q (version %d)\n", s.Name, s.Path, s.Version)
 		}
-		fmt.Fprint(tty, "This program and its children can copy these plaintext values. Type disclose or deny: ")
-		decision, err := bufio.NewReader(tty).ReadString('\n')
-		if err != nil || decision != "disclose\n" {
-			return errors.New("disclosure cancelled")
-		}
-		return nil
+		return credential.ConfirmDisclosure(tty, until)
 	})
 	if err != nil {
 		return err

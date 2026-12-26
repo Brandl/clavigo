@@ -183,7 +183,7 @@ func terminalDecision(tty io.ReadWriter, v reviewDetails) (url.Values, error) {
 	action := "approve"
 	if p := v.Proposal; p != nil {
 		action = "grant"
-		fmt.Fprintf(tty, "Grant API access at %q\n", v.Endpoint)
+		fmt.Fprintf(tty, "Broker API access at %q (no credential disclosure)\n", v.Endpoint)
 		if v.Actor.Session == "" {
 			fmt.Fprintln(tty, "Applies to this client and its non-isolated sessions.")
 		}
@@ -247,10 +247,22 @@ func terminalDecision(tty io.ReadWriter, v reviewDetails) (url.Values, error) {
 		}
 		fmt.Fprintf(tty, "Grant %s for %s. Total calls: %s. Follow rotation: %s\n", strings.Join(approved.Rules, ", "), duration, uses, follow)
 	} else if v.Endpoint != "" {
-		fmt.Fprintf(tty, "Allow one GET %q for this recipient only.\n", v.Endpoint)
+		fmt.Fprintf(tty, "Broker one GET %q for this recipient only.\n", v.Endpoint)
 	} else {
-		action = "disclose"
-		fmt.Fprintln(tty, "Release the plaintext credential? The recipient can retain and reuse it after expiry.")
+		until, err := time.Parse(time.RFC3339, v.DecideBy)
+		if err != nil {
+			return nil, err
+		}
+		allow, err := credential.ConfirmDisclosure(tty, until)
+		if err != nil {
+			return nil, err
+		}
+		if allow {
+			fields.Set("decision", "disclose")
+		} else {
+			fields.Set("decision", "deny")
+		}
+		return fields, nil
 	}
 	choice := ask("Type "+action+" or deny: ", "")
 	if choice != action && choice != "deny" {

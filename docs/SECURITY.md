@@ -87,7 +87,10 @@ The [decision handler](../internal/broker/decision.go) limits how long an authen
 | Request | Decide within | If time runs out |
 | --- | --- | --- |
 | Fixed GET or scoped API access | 2 minutes | Review the same pending request again. |
-| Plaintext disclosure | 1 minute | Review again and explicitly choose disclosure. |
+| Broker disclosure | 1 minute | Review again and explicitly choose disclosure. |
+| Personal `run` | 1 minute | Start the command again and authenticate. |
+
+Personal launches use the same terminal disclosure prompt but no broker proof. The vault checks the deadline inside the release transaction and records the reviewed versions together in the [audit log](VAULT.md#review-access-history). A decision permits one launch, not one use of a copied key.
 
 Only the local mutually authenticated operator interface can list pending requests. Listing does not issue proofs. With just one request, `review` opens it directly, but still requires an explicit decision. The original request deadline (five minutes by default) always caps the decision window. A new review replaces the previous proof. A stale proof cannot approve **or deny** a request. Run `clavigo review ID` again or reopen the original OIDC link. This does not extend the request, session or grant. A decision cannot be replayed. The [deadline test](../internal/broker/freshness_test.go) advances a test clock to the exact cutoff and checks rejection, renewed review and replay.
 

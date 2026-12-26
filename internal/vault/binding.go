@@ -160,7 +160,8 @@ func (r *Binding) AuthorizeDisclosure(id, client, token string, version int, exp
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
 			return errors.New("credential changed")
 		}
-		return event(tx, "authorize", r.name, client)
+		detail := auditDetail{Mode: "borrow", Version: version, Uses: 1, Expires: auditExpiry(expires)}
+		return detail.record(tx, "authorize", r.name+"/"+id, client)
 	})
 }
 
@@ -185,7 +186,8 @@ func (r *Binding) Spend(id, client, token string) ([]byte, error) {
 		if !compatible(value, r.target) {
 			return errors.New("credential unavailable")
 		}
-		return event(tx, "spend", r.name, client)
+		detail := auditDetail{Mode: "borrow", Version: n}
+		return detail.record(tx, "spend", r.name+"/"+id, client)
 	})
 	if err != nil {
 		return nil, err

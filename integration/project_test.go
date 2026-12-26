@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,7 +105,7 @@ echo delivered`)
 		}
 	}
 	out := terminal("disclose", true, "run", "--", "sh", "shipping.sh")
-	if !strings.Contains(out, "delivered") || !strings.Contains(out, shipping) || !strings.Contains(out, "version 1") {
+	if !strings.Contains(out, "One launch. Decide before:") || !strings.Contains(out, "delivered") || !strings.Contains(out, shipping) || !strings.Contains(out, "version 1") {
 		t.Fatal("missing delivery or review")
 	}
 	admin("disposable-two", "secrets", "put", shipping)
@@ -114,8 +115,33 @@ echo delivered`)
 	if !strings.Contains(out, "version 2") {
 		t.Fatal("shared path did not follow rotation")
 	}
-	if strings.Count(admin("", "vault", "audit"), "disclose") != 3 {
-		t.Fatal("wrong disclosure audit count")
+	text := admin("", "vault", "audit")
+	if !strings.Contains(text, "TIME (UTC)") || strings.Count(text, "disclose") != 3 || strings.Count(text, "deny") != 1 {
+		t.Fatal("wrong disclosure or denial audit count")
+	}
+	log := admin("", "vault", "audit", "--action", "disclose", "--json")
+	if strings.Contains(log, "disposable-") || strings.Contains(log, "shipping.sh") || strings.Contains(log, home) {
+		t.Fatal("audit leaked launch input")
+	}
+	launches := map[string]int{}
+	var last int
+	for line := range strings.Lines(log) {
+		var e struct {
+			Seq    int
+			Action string
+			Detail struct {
+				Mode, Launch string
+				Version      int
+			}
+		}
+		if json.Unmarshal([]byte(line), &e) != nil || e.Action != "disclose" || e.Seq <= last || e.Detail.Mode != "borrow" || e.Detail.Launch == "" || e.Detail.Version < 1 {
+			t.Fatal("invalid disclosure event")
+		}
+		last = e.Seq
+		launches[e.Detail.Launch]++
+	}
+	if len(launches) != 2 || strings.Count(log, "\n") != 3 {
+		t.Fatal("lost launch grouping")
 	}
 	for _, setting := range []string{"CLAVIGO_SOCKET=/no-socket", "CLAVIGO_CLIENT_TOKEN=wrong", "CLAVIGO_PASSWORD_FD=3"} {
 		cmd := exec.Command(binary, "run", "--profile", "test", "--", "true")

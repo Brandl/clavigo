@@ -54,13 +54,13 @@ SHIPPING_TOKEN = "store/SHIPPING_API_KEY"
 
 When the provider issues a replacement, run `clavigo secrets put store/SHIPPING_API_KEY` once. Restart both applications, verify that each works, then revoke the old key at the provider. Running processes keep their old copy.
 
-[Consolidate projects](docs/VAULT.md#consolidate-existing-projects) · [Inspect versions](docs/VAULT.md#check-what-is-in-the-vault) · [Back up the vault](docs/VAULT.md#recover-without-reviving-access)
+[Consolidate projects](docs/VAULT.md#consolidate-existing-projects) · [Inspect versions](docs/VAULT.md#check-what-is-in-the-vault) · [Review access history](docs/VAULT.md#review-access-history) · [Back up the vault](docs/VAULT.md#recover-without-reviving-access)
 
 ## Brokering and borrowing
 
 The label printer needs to authenticate directly. An agent investigating a failed build may only need the job results. Who should send the key to the provider?
 
-- **Borrowing:** the application receives the key. It can keep a copy. One approval means one handoff, not one use.
+- **Borrowing:** the application receives the key. You have one minute to approve a handoff. The application can keep a copy. One handoff does not mean one use.
 - **Brokering:** Clavigo checks each operation, sends the key to the registered service and returns the result. You can limit the operations, duration and number of calls.
 
 ![Clavigo sends the key on a brokered GET. After disclosure, the application holds the key and can call the provider directly.](docs/figures/credential-paths.svg)

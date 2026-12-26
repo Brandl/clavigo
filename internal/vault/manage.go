@@ -16,7 +16,8 @@ import (
 	"golang.org/x/term"
 )
 
-const Usage = `usage: clavigo vault init | backup FILE | restore FILE | activate --reviewed | audit
+const Usage = `usage: clavigo vault init | backup FILE | restore FILE | activate --reviewed
+       clavigo vault audit [--action ACTION] [--json]
        clavigo secrets list [PREFIX] [--json]
        clavigo secrets inspect PATH [--json]
        clavigo secrets history PATH [--json]
@@ -64,6 +65,9 @@ func Manage(args []string) error {
 			return errors.New("unknown secrets command; see clavigo secrets --help")
 		}
 	}
+	if group == "vault" && action == "audit" {
+		return audit(rest)
+	}
 	v, err := openVault()
 	if err != nil {
 		return err
@@ -91,8 +95,6 @@ func (v *vault) command(group, action string, args []string) error {
 			return v.backup(args[0])
 		case action == "activate" && n == 1 && args[0] == "--reviewed":
 			return v.activate()
-		case action == "audit" && n == 0:
-			return v.printRows(`SELECT json_object('at',at,'action',action,'object',object,'actor',actor) FROM events ORDER BY rowid`)
 		}
 	case "sessions":
 		if action == "list" && n == 0 {

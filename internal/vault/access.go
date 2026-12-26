@@ -83,7 +83,11 @@ func (r *Binding) grant(id string, c scope.Context, subject, token string, versi
 		if subject == c.Client {
 			receipt.Subject = "identity:" + c.Client
 		}
-		return event(tx, "grant", r.name+"/"+id, c.Client)
+		detail := auditDetail{Mode: "broker", Version: version, Subject: receipt.Subject, Uses: n, Follow: follow}
+		if expiry != 0 {
+			detail.Expires = auditExpiry(time.Unix(0, expiry))
+		}
+		return detail.record(tx, "grant", r.name+"/"+id, c.Recipient())
 	})
 	return receipt, err
 }
@@ -210,7 +214,8 @@ func Use(candidates []*Binding, c scope.Context, token, method, path string) (*B
 		if _, err = tx.Exec(`UPDATE api_grants SET remaining=remaining-1 WHERE id=? AND remaining>0`, id); err != nil {
 			return err
 		}
-		return event(tx, "use", r.name+"/"+id, c.Recipient())
+		detail := auditDetail{Mode: "broker", Method: method, Version: version}
+		return detail.record(tx, "use", r.name+"/"+id, c.Recipient())
 	})
 	if err != nil {
 		return nil, nil, err

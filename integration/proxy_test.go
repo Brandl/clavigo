@@ -184,15 +184,21 @@ func TestApplicationProxy(t *testing.T) {
 	send(route, "POST", clientToken, payload, 403, "")
 	var grant string
 	uses := 0
-	for line := range strings.Lines(admin("", "vault", "audit")) {
-		var event struct{ Action, Object, Actor string }
+	for line := range strings.Lines(admin("", "vault", "audit", "--action", "use", "--json")) {
+		var event struct {
+			Action, Object, Actor string
+			Detail                struct {
+				Method  string
+				Version int
+			}
+		}
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
 			t.Fatal(err)
 		}
 		if event.Action != "use" || !strings.HasPrefix(event.Object, "reports/") {
 			continue
 		}
-		if event.Actor != "worker" || grant != "" && grant != event.Object {
+		if event.Detail.Method != "POST" || event.Detail.Version != 1 || event.Actor != "worker" || grant != "" && grant != event.Object {
 			t.Fatal("different audit identity or grant")
 		}
 		grant = event.Object

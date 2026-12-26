@@ -5,6 +5,7 @@
 | I want to… | Start here |
 | --- | --- |
 | Choose a release archive and check its version | [Alpha builds](RELEASES.md) |
+| Trace a disclosure, denial or grant use | [Review access history](VAULT.md#review-access-history) |
 | Replace a `.env` file and launch an existing application | [Import, project mappings and profiles](VAULT.md#replace-a-dotenv-file) |
 | Share one credential across existing projects | [Consolidate existing projects](VAULT.md#consolidate-existing-projects) |
 | List secrets or check older versions | [Inspect vault metadata](VAULT.md#check-what-is-in-the-vault) |

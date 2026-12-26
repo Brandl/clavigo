@@ -2,6 +2,7 @@ package vault
 
 import (
 	"bytes"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
 	"github.com/pelletier/go-toml/v2"
@@ -93,7 +95,7 @@ type ProjectSecret struct {
 
 // Personal disclosure uses master authentication, not a requester token. Do not
 // hold a write lock at the prompt or silently follow a change during review.
-func DiscloseProject(refs map[string]string, confirm func([]ProjectSecret) error) (map[string][]byte, error) {
+func DiscloseProject(refs map[string]string, confirm func([]ProjectSecret, time.Time) (bool, error)) (map[string][]byte, error) {
 	v, err := openProjectVault()
 	if err != nil {
 		return nil, err
@@ -102,7 +104,7 @@ func DiscloseProject(refs map[string]string, confirm func([]ProjectSecret) error
 	return v.discloseProject(refs, confirm)
 }
 
-func (v *vault) discloseProject(refs map[string]string, confirm func([]ProjectSecret) error) (map[string][]byte, error) {
+func (v *vault) discloseProject(refs map[string]string, confirm func([]ProjectSecret, time.Time) (bool, error)) (map[string][]byte, error) {
 	const current = `SELECT secrets.id,secrets.version FROM secrets,vault WHERE path=? AND deleted=0 AND needs_review=0`
 	var review []ProjectSecret
 	for _, name := range slices.Sorted(maps.Keys(refs)) {
@@ -115,11 +117,23 @@ func (v *vault) discloseProject(refs map[string]string, confirm func([]ProjectSe
 		}
 		review = append(review, s)
 	}
-	if err := confirm(slices.Clone(review)); err != nil {
+	until := time.Now().Add(credential.DisclosureReviewWindow)
+	approved, err := confirm(slices.Clone(review), until)
+	if err != nil && time.Now().Before(until) {
 		return nil, err
 	}
+	detail := auditDetail{Mode: "borrow", Launch: rand.Text(), ReviewUntil: auditExpiry(until)}
 	out := make(map[string][]byte)
-	err := v.write(func(tx *sql.Tx) error {
+	var rejected error
+	err = v.write(func(tx *sql.Tx) error {
+		if !time.Now().Before(until) {
+			rejected = errors.New("disclosure review expired; run again")
+			return detail.record(tx, "expired", "launch", "operator")
+		}
+		if !approved {
+			rejected = errors.New("disclosure cancelled")
+			return detail.record(tx, "deny", "launch", "operator")
+		}
 		for _, s := range review {
 			var id string
 			var n int
@@ -135,7 +149,8 @@ func (v *vault) discloseProject(refs map[string]string, confirm func([]ProjectSe
 				return fmt.Errorf("%s requires a nonempty value field without NUL", s.Name)
 			}
 			out[s.Name] = value
-			if err := event(tx, "disclose", fmt.Sprintf("%s@%d", id, n), "operator"); err != nil {
+			detail.Version = n
+			if err := detail.record(tx, "disclose", fmt.Sprintf("%s@%d", id, n), "operator"); err != nil {
 				return err
 			}
 		}
@@ -146,6 +161,9 @@ func (v *vault) discloseProject(refs map[string]string, confirm func([]ProjectSe
 			clear(b)
 		}
 		return nil, err
+	}
+	if rejected != nil {
+		return nil, rejected
 	}
 	return out, nil
 }

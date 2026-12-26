@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/Brandl/clavigo/internal/credential"
 	"github.com/Brandl/clavigo/internal/scope"
 )
 
@@ -21,7 +22,7 @@ type decision struct {
 
 var (
 	errInvalidReview  = errors.New("review is invalid or expired")
-	errRecordApproval = errors.New("could not record approval")
+	errRecordApproval = errors.New("could not record decision")
 )
 
 type reviewDetails struct {
@@ -71,7 +72,7 @@ func (a *approval) reviewable() bool {
 func (a *approval) reviewDeadline() time.Time {
 	window := 2 * time.Minute
 	if a.proposal == nil {
-		window = time.Minute
+		window = credential.DisclosureReviewWindow
 	}
 	until := time.Now().Add(window)
 	if a.expires.Before(until) {
@@ -130,7 +131,7 @@ func (b *broker) applyDecision(id string, d decision) error {
 	case "disclose":
 		err = a.binding.AuthorizeDisclosure(id, a.actor.Client, b.identities[a.actor.Client], a.version, a.expires)
 	case "deny":
-		// No authority to persist.
+		err = a.binding.Deny(id, a.actor.Recipient(), a.version)
 	default:
 		return errors.New("unknown decision")
 	}

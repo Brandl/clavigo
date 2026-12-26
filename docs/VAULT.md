@@ -52,7 +52,7 @@ SHIPPING_API_KEY = "store/test/shipping"
 
 `clavigo run -- npm run dev` selects `[env]`. `clavigo run --profile test -- npm test` selects **only** `[profiles.test]`. Create the referenced test secrets first. Add separate named tables for other environments. Clavigo never guesses from the branch or `NODE_ENV`. Missing profiles and unavailable secrets stop launch.
 
-The nearest `clavigo.toml` in the current directory or its parents wins. A broken or symlinked manifest stops discovery. Run from a trusted checkout. Check the displayed manifest, executable, names, paths and versions before typing `disclose`. Enter alone cancels. A rotation during review cancels the entire launch. Each launch requires a master password and a decision in the same terminal. This uses the vault directly, even when the standalone broker is locked. It does not work inside a connected session or with `CLAVIGO_PASSWORD_FD`.
+The nearest `clavigo.toml` in the current directory or its parents wins. A broken or symlinked manifest stops discovery. Run from a trusted checkout. Check the displayed manifest, executable, names, paths and versions. Type `disclose` within one minute to authorize one launch, or `deny` to record a refusal. Enter alone cancels. The deadline limits the decision, not the process lifetime or the provider credential. A rotation during review cancels the entire launch. Each launch requires a master password and a decision in the same terminal. This uses the vault directly, even when the standalone broker is locked. It does not work inside a connected session or with `CLAVIGO_PASSWORD_FD`.
 
 The program inherits your shell environment except for `CLAVIGO_*` and the variables replaced by the selected mappings. **Profiles do not scrub unrelated shell secrets.** The application and its children can read, log and retain the delivered values. Use a separate account and [brokered access](ACCESS.md) for untrusted agents.
 
@@ -162,4 +162,25 @@ To rehearse this scenario on Linux, run `GOPROXY=off sh integration/recovery.sh`
 
 Setting the two explicit recovery paths does not switch the default standalone vault. Keep them set for administration of the restored database. Never replace a live database with an old copy: that can replay consumed grants.
 
-`clavigo vault audit` emits local management, approval and grant consumption events as JSON lines. A scoped grant has one budget across both interfaces. Match the `object` field (`RESOURCE/GRANT_ID`) to see uses of the same grant. A `spend` (plaintext handoff) or `use` (fixed or scoped HTTP) event records authorization before dispatch, not evidence that a provider completed the operation.
+## Review access history
+
+```bash
+clavigo vault audit
+clavigo vault audit --action deny
+clavigo vault audit --action use --json
+```
+
+Events are ordered by local sequence number, with UTC timestamps. `--json` emits one object per line. `--action` matches one exact event type.
+
+| Question | What to match |
+| --- | --- |
+| Which credentials went together? | Personal `disclose` rows with the same `detail.launch`. Match `object` (`SECRET_ID@VERSION`) to the ID from `secrets inspect PATH --json`. |
+| Was an approved handoff consumed? | `authorize` and `spend` with the same `RESOURCE/REQUEST_ID`. |
+| What used a grant? | `grant`, `use` and `revoke` share `RESOURCE/GRANT_ID`. Each `use` records the method and actual credential version. `uses: -1` means unlimited. |
+| Was access refused? | `deny` records explicit decisions. `expired` records a personal review that timed out. Cancellation, wrong passwords, automatic policy rejections and abandoned broker requests are not logged as operator decisions. |
+
+`actor` identifies the recipient of a broker decision or the local operator for administrative actions, not a verified human approver. `review_until` bounds a decision; `expires` bounds permission. Neither expires a copied credential. A committed event precedes dispatch or release: it does not prove a program started or a provider completed an operation.
+
+The local audit log is readable and mutable. It omits command arguments, request reasons, HTTP paths, payloads and credential values. Protect exports. Sequence numbers are local to one database history; restoring a backup also restores its history.
+
+This alpha uses vault schema 2. Schema 1 vaults and snapshots are rejected, not upgraded. Keep the matching older binary and key for old data; never overwrite an existing vault.

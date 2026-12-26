@@ -15,7 +15,12 @@ import (
 )
 
 func TestDecisionBoundary(t *testing.T) {
-	binding := new(vault.Binding)
+	setupBuilds(t, "https://ci.example.com")
+	binding, err := vault.OpenBinding("builds")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer binding.Close()
 	p := &scope.Proposal{Duration: "5m", Uses: "1", Rules: []string{"GET /runs"}}
 	a := &approval{expires: time.Now().Add(time.Minute), binding: binding, proposal: p, decided: make(chan struct{})}
 	b := broker{pending: map[string]*approval{"runs": a}, routes: &apiRoutes{origins: map[*vault.Binding]*url.URL{binding: {Scheme: "https", Host: "ci.example.com"}}}}
@@ -48,9 +53,18 @@ func TestDecisionBoundary(t *testing.T) {
 }
 
 func TestReviewFreshness(t *testing.T) {
+	setupBuilds(t, "https://ci.example.com")
+	if err := vault.Manage([]string{"resources", "bind", "sdk", "bakery/ci", "value", "--disclose"}); err != nil {
+		t.Fatal(err)
+	}
 	synctest.Test(t, func(t *testing.T) {
+		binding, err := vault.OpenBinding("sdk")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer binding.Close()
 		expires := time.Now().Add(5 * time.Minute)
-		a := &approval{expires: expires, binding: new(vault.Binding), decided: make(chan struct{})}
+		a := &approval{expires: expires, binding: binding, decided: make(chan struct{})}
 		b := &broker{pending: map[string]*approval{"example": a}}
 		api := &approval{expires: expires, proposal: new(scope.Proposal)}
 		if time.Until(api.reviewDeadline()) != 2*time.Minute {
