@@ -87,13 +87,22 @@ Review one milestone at a time. Checked entries describe work at the referenced 
   - [x] ~~Distinguish concurrent requests by operation and shorten the decision for one exact, short-lived, version-pinned GET.~~ (7be9594)
 - [ ] Consolidate listeners only after proving equivalent caller isolation and authenticated review.
 
-## 3c. Run a local agent
+## 3c. Replace `.env` files for trusted local applications
+
+- [x] ~~Import literal assignments into separate encrypted secrets. Generate a reference-only manifest without replacing an existing file or secret.~~ (02c1463)
+- [x] ~~Discover the nearest manifest and select the default environment or an explicit profile. Share paths between projects and pick up rotations on the next launch.~~ (02c1463)
+- [x] ~~Require master authentication and a terminal disclosure decision for each launch. Reject connected requesters, inactive vaults and changes during review.~~ (02c1463)
+  - [x] ~~Exercise an unchanged curl client against local HTTPS in a fresh container after removing the project’s `.env` file.~~ (02c1463)
+- [x] ~~Start the README with the existing application, then show when a broker can replace plaintext delivery.~~ (02c1463)
+- [ ] Observe a developer replace a disposable project’s `.env` without assistance. Check how they verify the app no longer reads the file and what they expect a profile to inherit.
+
+## 3d. Run a local agent
 
 - [ ] Extend the existing session launcher with a local agent that configures applications without exposing parent tokens. Keep resource decisions in the broker.
   - [ ] Run agent and broker together for standalone use without duplicating authorization logic.
   - [ ] Supply endpoint and session settings through application profiles. Verify a client can run without grant IDs or upstream keys.
 
-## 3d. Extend scoped API access
+## 3e. Extend scoped API access
 
 - [ ] Generalize the existing fixed GET restriction to administrator-defined method and path ceilings for scoped APIs. Apply them to administrator grants and operator approvals.
   - [ ] Automatically approve proposals within explicit policy and require review for exceptions within the ceiling.
