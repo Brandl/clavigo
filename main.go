@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/Brandl/clavigo/internal/broker"
 	"github.com/Brandl/clavigo/internal/client"
@@ -20,7 +21,7 @@ var agentGuide string
 
 const usage = `usage: clavigo help agents
        clavigo init [OPERATOR_FILE]
-       clavigo import [--prefix PATH] FILE
+       ` + importUsage + `
        clavigo run [--profile NAME] -- COMMAND [ARG...]   (personal plaintext delivery)
        clavigo unlock [NAME ...]       (select resources, 30 minutes)
        clavigo status [--json]
@@ -86,6 +87,15 @@ func run(args []string) error {
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
+	if args[0] == "import" {
+		if len(args) == 2 && args[1] == "--help" {
+			fmt.Println(importHelp)
+			return nil
+		}
+		if len(args) != 3 || strings.HasPrefix(args[1], "-") || strings.HasPrefix(args[2], "-") || args[1] == "" || args[2] == "" {
+			return errors.New(importHelp)
+		}
+	}
 	if len(args) == 1 {
 		switch args[0] {
 		case "shell", "status", "lock", "unlock", "review":
@@ -101,7 +111,7 @@ func run(args []string) error {
 			return err
 		}
 		if args[0] == "import" {
-			return importProject(args[1:])
+			return importProject(args[1], args[2])
 		}
 		return runProject(args[1:])
 	}

@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/Brandl/clavigo/internal/client"
@@ -31,6 +30,13 @@ func projectFile(path string) ([]byte, error) {
 	return credential.Read(f)
 }
 
+const importUsage = "clavigo import PROJECTNAME FILE"
+const importHelp = `usage: ` + importUsage + `
+
+Example: clavigo import store .env
+Stores POSTGRES_Password as store/POSTGRES_Password and writes references
+in a new clavigo.toml in the current directory. The source file stays unchanged.`
+
 // Dotenv dialects disagree about expansion and escapes. Accept only literals;
 // never interpret a file as shell code or echo an invalid line into diagnostics.
 func dotenv(data []byte) (map[string][]byte, error) {
@@ -43,20 +49,44 @@ func dotenv(data []byte) (map[string][]byte, error) {
 		key, v, ok := bytes.Cut(line, []byte("="))
 		name := string(bytes.TrimSpace(key))
 		v = bytes.TrimSpace(v)
-		invalid := fmt.Errorf("invalid .env line %d: expected a unique NAME and nonempty literal value (no expansion or escapes)", i+1)
-		if !ok || !credential.ValidVariable(name) || values[name] != nil || len(v) == 0 || !utf8.Valid(v) || bytes.ContainsAny(v, "\x00\r") {
-			return nil, invalid
+		invalid := func(reason string) error { return fmt.Errorf("line %d: %s", i+1, reason) }
+		switch {
+		case !ok:
+			return nil, invalid("expected NAME=value")
+		case !credential.ValidVariable(name):
+			return nil, invalid("use a variable name with letters, digits and underscores, not a leading digit or CLAVIGO_ prefix")
+		case values[name] != nil:
+			return nil, invalid("duplicate variable name")
+		case !utf8.Valid(v) || bytes.ContainsAny(v, "\x00\r"):
+			return nil, invalid("expected a single line of UTF-8 text without NUL")
 		}
-		if quote := v[0]; quote == '\'' || quote == '"' {
-			if len(v) < 3 || v[len(v)-1] != quote {
-				return nil, invalid
+		if len(v) > 0 && (v[0] == '\'' || v[0] == '"') {
+			quote := v[0]
+			end := bytes.IndexByte(v[1:], quote) + 1
+			if end == 0 {
+				return nil, invalid("missing closing quote on this line")
 			}
-			v = v[1 : len(v)-1]
-			if bytes.IndexByte(v, quote) >= 0 || quote == '"' && bytes.ContainsAny(v, "$\\`") {
-				return nil, invalid
+			tail := v[end+1:]
+			if len(tail) != 0 && !dotenvComment(tail) {
+				return nil, invalid("unexpected text after quoted value")
 			}
-		} else if bytes.ContainsAny(v, "#'\"`$\\") {
-			return nil, invalid
+			v = v[1:end]
+			if quote == '"' && bytes.ContainsAny(v, "$\\`") {
+				return nil, invalid("expansion and escapes are unsupported; use single quotes for literal text")
+			}
+		} else {
+			if hash := bytes.IndexByte(v, '#'); hash >= 0 {
+				if hash == 0 || !dotenvComment(v[hash-1:]) {
+					return nil, invalid("quote a literal # or separate a comment with whitespace")
+				}
+				v = bytes.TrimSpace(v[:hash])
+			}
+			if bytes.ContainsAny(v, "'\"`$\\") {
+				return nil, invalid("use a quoted literal; expansion and escapes are unsupported")
+			}
+		}
+		if len(v) == 0 {
+			return nil, invalid("empty value; supply a value or leave this variable out of the import")
 		}
 		values[name] = v
 	}
@@ -66,30 +96,23 @@ func dotenv(data []byte) (map[string][]byte, error) {
 	return values, nil
 }
 
-func importProject(args []string) error {
-	cwd, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-	prefix := filepath.Base(cwd)
-	if len(args) == 3 && args[0] == "--prefix" {
-		prefix = args[1]
-		args = args[2:]
-	}
-	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
-		return errors.New("usage: clavigo import [--prefix PATH] FILE")
-	}
+func dotenvComment(tail []byte) bool {
+	trimmed := bytes.TrimLeft(tail, " \t")
+	return len(trimmed) < len(tail) && bytes.HasPrefix(trimmed, []byte("#"))
+}
+
+func importProject(prefix, file string) error {
 	if _, err := os.Lstat(vault.Manifest); !os.IsNotExist(err) {
-		return errors.New("cannot create clavigo.toml here; import never replaces a manifest")
+		return errors.New("cannot create clavigo.toml here; import never replaces a manifest. Add secrets with clavigo secrets put PATH and edit the existing mappings")
 	}
-	data, err := projectFile(args[0])
+	data, err := projectFile(file)
 	if err != nil {
 		return err
 	}
 	defer clear(data)
 	values, err := dotenv(data)
 	if err != nil {
-		return err
+		return fmt.Errorf("%+q: %w", file, err)
 	}
 	if err := vault.ImportProject(prefix, values); err != nil {
 		return err
@@ -113,7 +136,7 @@ func projectRefs(profile string) (string, map[string]string, error) {
 		if os.IsNotExist(err) {
 			parent := filepath.Dir(dir)
 			if parent == dir {
-				return "", nil, errors.New("no clavigo.toml found; run clavigo import .env in the project directory")
+				return "", nil, errors.New("no clavigo.toml found; run clavigo import PROJECTNAME .env in the project directory")
 			}
 			dir = parent
 			continue

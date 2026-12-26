@@ -12,11 +12,11 @@ Clavigo stores the key once in an encrypted vault. Both applications keep readin
 
 ```bash
 clavigo init
-clavigo import .env
+clavigo import store .env
 clavigo run -- npm run dev
 ```
 
-In a directory named `store`, import creates a `clavigo.toml` like this:
+You choose the project name. `clavigo import store .env` puts each variable under `store/` in the vault and creates `clavigo.toml` in the current directory:
 
 ```toml
 [env]
@@ -181,7 +181,7 @@ In the same shell, run `clavigo init` unless you already have a standalone vault
   demo=$(mktemp -d)
   cd "$demo"
   printf '%s\n' 'SHIPPING_API_KEY=disposable-example' > .env
-  clavigo import .env
+  clavigo import demo .env
   mv .env .env.saved
   unset SHIPPING_API_KEY
   clavigo run -- sh -c 'test -n "$SHIPPING_API_KEY" && echo "Shipping key received"'

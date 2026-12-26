@@ -19,20 +19,20 @@ For explicit administration, set `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` to absol
 For an application you trust with plaintext, run these commands from its directory after [standalone setup](README.md#standalone-setup). Use disposable values for evaluation.
 
 ```bash
-clavigo import .env
-clavigo secrets list
+clavigo import store .env
+clavigo secrets list store
 clavigo run -- npm run dev
 ```
 
-Import creates a secret for **every** assignment, including nonsecret settings. In `store/`, `DATABASE_URL` becomes `store/DATABASE_URL` with a single field named `value`. Use `clavigo import --prefix bakery/store .env.local` instead to choose a different prefix or source. Import never sources the file, deletes it or creates broker access.
+`clavigo import PROJECTNAME FILE` creates one secret per assignment, including nonsecret settings. The project name is required and sets the vault prefix regardless of the directory name. Spelling and case are preserved: `POSTGRES_Password` becomes `store/POSTGRES_Password` with a single field named `value`. For a nested prefix, use `clavigo import bakery/store .env.local`. Import never sources the file, deletes it or creates broker access.
 
 The new `clavigo.toml` contains paths, not values. Review its metadata before committing it. An existing manifest or secret path (even a deleted one) stops import. All secret writes commit together. The manifest and database are separate files: if interrupted after publication, check `clavigo secrets list` before using the manifest.
 
 ### What can I import?
 
-Use a regular file up to 64 KiB with one `NAME=value` per line. Blank lines and full-line `#` comments are ignored. Names use ASCII letters, digits and underscores, cannot start with a digit and cannot start with `CLAVIGO_`. Surrounding whitespace is trimmed. Quote spaces you want to keep. Single quotes preserve literal `$`, `#` and backslashes. Double quotes allow `#` but no expansion or escapes.
+Use a regular file up to 64 KiB with one `NAME=value` per line. Blank lines and full-line `#` comments are ignored. Separate inline comments from values with a space or tab (`REGION=west # local`). Quote a literal `#`. Names use ASCII letters, digits and underscores, cannot start with a digit and cannot start with `CLAVIGO_`. Surrounding whitespace is trimmed. Quote spaces you want to keep. Single quotes preserve literal `$`, `#` and backslashes. Double quotes allow `#` but no expansion or escapes.
 
-Duplicate names, empty values, inline comments, `export`, multiline strings, substitutions and escape syntax are rejected. An error identifies the line without printing the value. For unsupported files, use `clavigo secrets put PATH` for each required value and write the mappings yourself.
+Duplicate names, empty values, `export`, multiline strings, substitutions and escape syntax are rejected. An error identifies the line without printing the value. For unsupported files, use `clavigo secrets put PATH` for each required value and write the mappings yourself.
 
 ### Choose which values to deliver
 
