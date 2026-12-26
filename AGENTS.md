@@ -11,4 +11,13 @@
 - Share decisions across protocols. Keep enforcement where the protocol is understood. Add an abstraction when a second use shows what belongs in it.
 - Treat agents as first-class CLI users. Keep `clavigo help agents` and `docs/AGENT-GUIDE.md` in sync through embedding. Point Clavigo errors to that guide on stderr. Preserve machine-readable output, exit status and the distinction between denial and uncertain dispatch.
 - Test the promise at the boundary. Run the client, broker and a real local upstream. Check what each party observed, especially after denial or revocation. Mocking the decision proves little.
+## Authority and safe defaults
+
+- Never change broker, vault or identity because a connection failed, a session expired or a directory changed. Reject missing or conflicting authority. Never bypass certificate verification.
+- Keep unlocking, authenticating and authorizing separate. Check current authority on every operation. An administrator confirming intent is not independent approval. Never imply same-account execution isolates an agent.
+- Never auto-approve, auto-elevate or retry uncertain dispatch. Plaintext release always requires a distinct disclosure decision. Never overwrite an existing vault or cache an unlocked key on disk for convenience.
+- Keep policy and accounting independent of transports. Test denial and ambiguity before dispatch, including what was charged and what reached the upstream.
+
+## Milestones
+
 - Keep each change small enough to review in one sitting. Separate unrelated cleanup. Report what you ran, what remains unproven and which decision comes next. Pause between milestones for review.

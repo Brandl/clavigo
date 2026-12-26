@@ -30,6 +30,14 @@ The Unix socket also carries **control operations** such as issuing a child sess
 
 The administrator is deliberately outside the client authorization model. A user who controls the database and unlock key can read the credentials or change their destinations. Running both sides under the same unrestricted OS account is useful for evaluation, not a way to contain an untrusted agent.
 
+## Execution model: design decisions
+
+Standalone means **no external service required**, not unrestricted direct vault access for applications. Today the operator starts the broker explicitly. The target is on-demand local startup with explicit unlocking and locking. Keeping the key in a broker lets multiple commands use grants without repeatedly exposing the master password. Same-account operation remains a convenience for trusted users, not isolation from an agent.
+
+For protected local use, the broker should run under a separate OS identity. For remote use, the target is an explicitly enrolled HTTPS broker. Neither deployment is automatic today. An unavailable broker must never trigger direct vault access, a change of identity or routing to a different broker.
+
+All deployments should share one decision and execution path. Transport adapters authenticate peers, parse inputs and render results. The broker owns review proofs, grant selection and authorization; the vault commits spending before dispatch. Keep the current review and application interfaces separate until a replacement preserves those boundaries. See [server security](SECURITY.md#server-security-authenticate-separately-authorize-every-operation).
+
 ## What an approval means
 
 A resource, a grant and a session answer different questions. Consider the bakery’s CI account:

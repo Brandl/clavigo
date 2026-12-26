@@ -42,7 +42,7 @@ Review one milestone at a time. After a change lands, check and strike the compl
 - [ ] Restore an older backup on a clean host. Require policy review and fresh grants before serving requests.
 - [x] ~~Check database files, backups, logs and audit exports for a known disposable secret before using production credentials.~~ (9f89415)
 
-- [ ] Protect standalone vault keys with Argon2id and authenticated encryption. Check incorrect passwords, tampering and restoration without changing the unattended key mode.
+- [x] ~~Protect standalone vault keys with Argon2id and authenticated encryption. Check incorrect passwords, tampering and restoration without changing the unattended key mode.~~ (1f3734c)
 
 ## 3a. Resolve access from the caller’s context
 
@@ -58,21 +58,29 @@ Review one milestone at a time. After a change lands, check and strike the compl
 
 ### Simplify the public interface
 
-- [ ] Route `clavigo curl` and ordinary HTTP clients through `/broker/`. Verify identical permissions, shared budgets and audit records.
-- [ ] Serve only registered vault resources with `clavigo server NAME [NAME ...]`. Create the entire schema at initialization and reject incompatible databases without upgrading them.
+- [x] ~~Route `clavigo curl` and ordinary HTTP clients through `/broker/`. Verify identical permissions, shared budgets and audit records.~~ (1f3734c)
+- [x] ~~Serve only registered vault resources with `clavigo server NAME [NAME ...]`. Create the entire schema at initialization and reject incompatible databases without upgrading them.~~ (1f3734c)
 
 ### Make local use straightforward for developers and agents
 
-- [ ] Point every Clavigo CLI error to an embedded agent guide. Keep diagnostics off stdout and preserve child exit status.
+- [x] ~~Point every Clavigo CLI error to an embedded agent guide. Keep diagnostics off stdout and preserve child exit status.~~ (1f3734c)
 - [ ] Get from a fresh install to an approved local API call in under two minutes. Provide standalone defaults without weakening the boundary between administrator and client.
-- [ ] Explain missing permissions and suggest a minimal access request when safe. Let clients resolve permitted resource names without vault access. Never prompt automatically on application retries.
-- [ ] Show the scope actually granted, including removed rules, shared uses and expiry. Offer readable terminal output and stable JSON for automation.
-- [ ] Distinguish broker rejection from upstream failure. Report consumption when known and warn against unsafe retries when dispatch is uncertain.
-- [ ] Use `clavigo shell` for interactive work and `session run` for a single command. Show the selected project, identity and expiry. Keep discovery separate from authorization.
-- [ ] Use one HTTP approval, grant and dispatch path for fixed GETs and scoped APIs. Enforce the fixed rule, single use, recipient, expiry and credential version independently of the client.
-- [ ] Document the confidentiality and cryptography review, regression checks and outstanding release gates.
+- [x] ~~Explain missing permissions and suggest a minimal access request when safe. Let clients resolve permitted resource names without vault access. Never prompt automatically on application retries.~~ (1f3734c)
+- [x] ~~Show the scope actually granted, including removed rules, shared uses and expiry. Offer readable terminal output and stable JSON for automation.~~ (1f3734c)
+- [x] ~~Distinguish broker rejection from upstream failure. Report consumption when known and warn against unsafe retries when dispatch is uncertain.~~ (1f3734c)
+- [x] ~~Use `clavigo shell` for interactive work and `session run` for a single command. Show the selected project, identity and expiry. Keep discovery separate from authorization.~~ (1f3734c)
+- [x] ~~Use one HTTP approval, grant and dispatch path for fixed GETs and scoped APIs. Enforce the fixed rule, single use, recipient, expiry and credential version independently of the client.~~ (1f3734c)
+- [x] ~~Document the confidentiality and cryptography review, regression checks and outstanding release gates.~~ (1f3734c)
   - [ ] Obtain independent security review and assess dependencies before trusting production secrets.
 - [ ] Exercise the whole flow with a human and an unattended agent in fresh containers, including narrowing, denial and budget exhaustion.
+
+### Separate execution from transport
+
+- [ ] Separate authenticated review and decision handling from HTTP parsing and rendering.
+- [ ] Extract operation authorization and dispatch without duplicating grant selection, spending or audit.
+- [ ] Support local on-demand startup with explicit unlock and lock. Never persist an unlocked key for convenience.
+- [ ] Show broker, identity, session and isolation boundaries in `clavigo status` and `--json`. Test unavailable brokers, expired sessions and conflicting configuration.
+- [ ] Consolidate listeners only after proving equivalent caller isolation and authenticated review.
 
 ## 3c. Run a local agent
 
@@ -101,7 +109,7 @@ Review one milestone at a time. After a change lands, check and strike the compl
 - [ ] Enroll a headless client by device code. Deliver approval links through an optional notification webhook.
 - [ ] Replace bootstrap bearer tokens with cryptographic machine enrollment and verified workload identities.
   - [ ] Disable a machine and verify its active sessions close and outstanding grants fail.
-- [ ] Authenticate local terminal reviews over a separate mTLS socket. Keep the master password off the wire and reserve browser review for OIDC.
+- [x] ~~Authenticate local terminal reviews over a separate mTLS socket. Keep the master password off the wire and reserve browser review for OIDC.~~ (1f3734c)
   - [ ] Plan operator certificate renewal, revocation and expiry diagnostics.
 - [ ] Require fresh human authentication for elevated profiles. Evaluate WebAuthn and local PAM without silently downgrading stronger policies.
 - [ ] Enforce concurrency limits across clients. Show remaining access on the dashboard.
