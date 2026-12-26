@@ -34,7 +34,7 @@ Choose a published prerelease from [GitHub Releases](https://github.com/Brandl/c
 | macOS, Intel | `darwin_amd64.tar.gz` |
 | macOS, Apple silicon | `darwin_arm64.tar.gz` |
 
-Windows is not supported. `clavigo materialize` requires Linux tmpfs. The macOS builds are not signed with an Apple Developer ID or notarized. If Gatekeeper blocks a build, build from reviewed source rather than disabling platform protections.
+Windows is not supported. `clavigo secrets materialize` requires Linux tmpfs. The macOS builds are not signed with an Apple Developer ID or notarized. If Gatekeeper blocks a build, build from reviewed source rather than disabling platform protections.
 
 ## Verify before running
 

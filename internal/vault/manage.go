@@ -16,7 +16,10 @@ import (
 	"golang.org/x/term"
 )
 
-const Usage = `usage: clavigo vault init | backup FILE | restore FILE | activate --reviewed
+const Usage = `usage: clavigo vault backup FILE
+       clavigo vault check
+       clavigo vault restore FILE
+       clavigo vault activate --reviewed
        ` + auditUsage + `
        clavigo secrets list [PREFIX] [--json]
        clavigo secrets inspect PATH [--json | --within DIRECTORY]
@@ -26,16 +29,22 @@ const Usage = `usage: clavigo vault init | backup FILE | restore FILE | activate
        clavigo secrets rollback PATH VERSION
        clavigo secrets delete PATH
        clavigo secrets restore PATH
-       clavigo resources bind NAME PATH FIELD HTTPS_URL|--disclose
-       clavigo resources api NAME HTTPS_ORIGIN [--unlock]   (create a new secret named NAME)
-       clavigo resources api NAME PATH [FIELD] HTTPS_ORIGIN  (use an existing secret)
-       clavigo resources list | unbind NAME
-       clavigo grants add NAME SUBJECT DURATION USES 'METHOD /path' [...]
-       clavigo machines enroll NAME PUBLIC_CERT [--manage PREFIX] [--audit]
-       clavigo machines list | revoke NAME
-       clavigo grants borrow NAME DIRECTORY [--session ID] [--profile NAME] [--duration TIME] [--uses N] [--follow-rotation] VARIABLE=PATH ...
-       clavigo grants list | revoke ID
-       clavigo sessions list | end ID`
+       clavigo server resources add NAME HTTPS_ORIGIN [--unlock]   (create a new secret named NAME)
+       clavigo server resources add NAME PATH [FIELD] HTTPS_ORIGIN
+       clavigo server resources add --get NAME PATH FIELD HTTPS_URL
+       clavigo server resources add NAME PATH FIELD --disclose
+       clavigo server resources list
+       clavigo server resources inspect NAME
+       clavigo server resources remove NAME
+       clavigo server machines enroll NAME PUBLIC_CERT [--manage PREFIX] [--audit]
+       clavigo server machines list
+       clavigo server machines revoke NAME
+       clavigo access grant NAME SUBJECT --allow 'METHOD /path' [--duration TIME] [--uses N] [--follow-rotation]
+       clavigo access grant --borrow MACHINE DIRECTORY [--session ID] [--profile NAME] [--duration TIME] [--uses N] [--follow-rotation] VARIABLE=PATH ...
+       clavigo access list --all
+       clavigo access revoke ID
+       clavigo access sessions list
+       clavigo access sessions end ID`
 
 func Manage(args []string) error {
 	if len(args) < 2 {
@@ -91,6 +100,12 @@ func (v *vault) command(group, action string, args []string) error {
 	switch group {
 	case "vault":
 		switch {
+		case action == "check" && n == 0:
+			if err := verifyLayout(v.db, currentSchema); err != nil {
+				return err
+			}
+			_, err := fmt.Println("Vault key, schema, SQLite integrity and foreign keys verified.")
+			return err
 		case action == "backup" && n == 1:
 			return v.backup(args[0])
 		case action == "activate" && n == 1 && args[0] == "--reviewed":
@@ -106,10 +121,10 @@ func (v *vault) command(group, action string, args []string) error {
 	case "machines":
 		return v.machines(action, args)
 	case "grants":
-		if action == "borrow" && n >= 3 {
-			return v.approveProject(args)
+		if action == "grant" && n >= 4 && args[0] == "--borrow" {
+			return v.approveProject(args[1:])
 		}
-		if action == "add" && n >= 5 {
+		if action == "grant" && n >= 3 {
 			return v.addGrant(args[0], args[1], args[2:])
 		}
 		if action == "list" && n == 0 {
@@ -119,16 +134,26 @@ func (v *vault) command(group, action string, args []string) error {
 			return v.revoke(args[0])
 		}
 	case "resources":
+		const resources = `SELECT json_object('name',r.name,'path',s.path,'field',r.field,'target',r.target,'version',s.version) FROM resources r JOIN secrets s ON s.id=r.secret`
 		switch {
 		case action == "list" && n == 0:
-			return v.printRows(`SELECT json_object('name',r.name,'path',s.path,'field',r.field,'target',r.target,'version',s.version) FROM resources r JOIN secrets s ON s.id=r.secret ORDER BY r.name`)
-		case action == "api" && n == 2:
+			return v.printRows(resources + ` ORDER BY r.name`)
+		case action == "inspect" && n == 1:
+			var line string
+			if err := v.db.QueryRow(resources+` WHERE r.name=?`, args[0]).Scan(&line); err != nil {
+				return err
+			}
+			_, err := fmt.Println(line)
+			return err
+		case action == "add" && n == 5 && args[0] == "--get" && args[4] != "--disclose":
+			return v.bind(args[1], args[2], args[3], args[4], false)
+		case action == "add" && n == 2:
 			return v.createAPI(args[0], args[1])
-		case action == "api" && n == 3:
+		case action == "add" && n == 3:
 			return v.bind(args[0], args[1], "value", args[2], true)
-		case (action == "bind" || action == "api") && n == 4:
-			return v.bind(args[0], args[1], args[2], args[3], action == "api")
-		case action == "unbind" && n == 1:
+		case action == "add" && n == 4:
+			return v.bind(args[0], args[1], args[2], args[3], args[3] != "--disclose")
+		case action == "remove" && n == 1:
 			return v.unbind(args[0])
 		}
 

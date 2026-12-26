@@ -41,7 +41,7 @@ clavigo access request builds --json --allow 'GET /runs/42/jobs' --uses 1 --dura
   --reason 'Identify the failed checkout step in build 42'
 ```
 
-Keep the command running. Review instructions and the request ID or OIDC link appear on stderr. Pass them privately to the operator. Never run `clavigo review` yourself or handle an operator password. Stop on denial.
+Keep the command running. Review instructions and the request ID or OIDC link appear on stderr. Pass them privately to the operator. Never run `clavigo access review` yourself or handle an operator password. Stop on denial.
 
 Read the receipt on stdout only on success. Use the actual rules and limits in `grants`; `removed` lists omitted rules. Approval does not make the API call. If the receipt is lost, check `clavigo access list --json` before requesting again. The grant may already exist.
 
@@ -50,9 +50,9 @@ Read the receipt on stdout only on success. Use the actual rules and limits in `
 - Certificate failure: stop. Never disable verification, remove the machine file setting or retry with just a bearer. A remote operator reviews on the broker host, not in your shell.
 - Missing socket, client token or 401: ask the launcher to restore the client configuration or renew the session. Do not initialize a new vault.
 - 400: check method, path and JSON. GET and DELETE take no body. POST, PUT and PATCH require JSON, at most 1 MiB. Queries and encoded paths are unsupported.
-- Broker 403: check project, expiry and budget. The suggested request, when present, is not permission. If the resource name is unclear, ask the operator. Do not use administrative `resources list` or loop on approvals.
+- Broker 403: check project, expiry and budget. The suggested request, when present, is not permission. If the resource name is unclear, ask the operator. Do not use administrative `server resources list` or loop on approvals.
 - `upstream:` or `dispatch failed:`: a use was consumed. Do not treat this as a missing grant, even for 403 or 404. Check the outcome before retrying.
 - Broker 404 or 409: confirm the registered host, account and path. For ambiguous hosts, use the confirmed alias, e.g. `https://builds/runs/42/jobs`. Do not guess an account.
 - Timeout, lost response, incomplete stdout or unexpected failure: stop before retrying. A status alone may not distinguish local rejection from an upstream failure. A use may already be spent and a write may have succeeded. Check the provider's state or ask the operator to investigate.
 
-A fixed GET uses the same `access request` and `curl` commands. Request the exact path and one use only. Approval does not send the HTTP request. `run --secret` and `materialize` release plaintext; never switch to them to work around an API denial. Do not opt into `--report-command` without explicit operator direction. It can send original arguments to the broker, including secrets Clavigo does not know.
+A fixed GET uses the same `access request` and `curl` commands. Request the exact path and one use only. Approval does not send the HTTP request. `run --secret` and `secrets materialize` release plaintext; never switch to them to work around an API denial. Do not opt into `--report-command` without explicit operator direction. It can send original arguments to the broker, including secrets Clavigo does not know.

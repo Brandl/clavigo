@@ -75,26 +75,10 @@ func clientToken() (string, error) {
 
 func (e Endpoint) Access(name string, args []string) error {
 	flags := flag.NewFlagSet("access request", flag.ContinueOnError)
-	duration := flags.String("duration", "5m", "grant lifetime or permanent")
-	uses := flags.String("uses", "1", "total calls or unlimited")
 	reason := flags.String("reason", "", "reason for access")
 	asJSON := flags.Bool("json", false, "print the approved grant as JSON")
-	var rules []string
-	flags.Func("allow", "METHOD /path", func(rule string) error { rules = append(rules, rule); return nil })
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if flags.NArg() != 0 || len(rules) == 0 {
-		return errors.New("specify each permission with --allow 'METHOD /path'")
-	}
-	args = append([]string{*duration, *uses, *reason}, rules...)
-	for _, arg := range args {
-		if strings.Contains(arg, "\n") {
-			return errors.New("expected one line per argument")
-		}
-	}
-	text := strings.Join(args, "\n")
-	if _, err := scope.Parse(text); err != nil {
+	_, text, err := scope.Options(flags, args, reason)
+	if err != nil {
 		return err
 	}
 	return e.exchange("/access/"+name, "/decision/", text, nil, func(body io.Reader) error { return showAccess(body, *asJSON, true) })
@@ -126,7 +110,7 @@ func (e Endpoint) exchange(create, redeem, reason string, args []string, consume
 		return err
 	}
 	if strings.HasPrefix(created.Header.Get("Location"), "/approve/") {
-		fmt.Fprintln(os.Stderr, "Waiting for approval: clavigo review")
+		fmt.Fprintln(os.Stderr, "Waiting for approval: clavigo access review")
 		fmt.Fprintln(os.Stderr, "Request ID:", path.Base(link.Path))
 	} else {
 		fmt.Fprintln(os.Stderr, "Waiting for approval:", link)

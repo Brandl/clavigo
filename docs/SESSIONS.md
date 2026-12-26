@@ -15,7 +15,7 @@ These examples apply to **scoped API resources**. Fixed GETs use the same HTTP i
 In a fresh shell, build the binary and follow [Broker settings](README.md#broker-settings) for a disposable explicit configuration instead of standalone setup. Use the fresh vault so earlier approvals don’t affect the comparison. Register a fictional API and assign the `build-helper` client to both projects. Set membership on the broker, never in the checkout.
 
 ```bash
-printf %s 'disposable-example' | clavigo resources api builds https://ci.example.com
+printf %s 'disposable-example' | clavigo server resources add builds https://ci.example.com
 export CLAVIGO_CONTEXTS='{
   "build-helper": {
     "machine": "dev-box",
@@ -30,14 +30,14 @@ This says which projects the client may enter. It grants no API operations by it
 ### Set standing permissions
 
 ```bash
-clavigo grants add builds machine:dev-box permanent unlimited 'GET /status'
-clavigo grants add builds project:bakery permanent unlimited 'GET /bakery/runs'
-clavigo server builds &
+clavigo access grant builds machine:dev-box --duration permanent --uses unlimited --allow 'GET /status'
+clavigo access grant builds project:bakery --duration permanent --uses unlimited --allow 'GET /bakery/runs'
+clavigo server start builds &
 broker=$!
-printf 'Operator terminal: CLAVIGO_OPERATOR_FILE=%q ./clavigo review\n' "$CLAVIGO_OPERATOR_FILE"
+printf 'Operator terminal: CLAVIGO_OPERATOR_FILE=%q ./clavigo access review\n' "$CLAVIGO_OPERATOR_FILE"
 ```
 
-`grants add RESOURCE SUBJECT DURATION USES RULE...` is a host administration command. Each rule is a quoted method and path. These grants pin the current secret version. `permanent` removes the time limit; it does not override rotation, unbinding or revocation.
+`access grant RESOURCE SUBJECT --allow RULE` is a host administration command. Repeat `--allow` for additional rules. Grants default to one use in five minutes and pin the current version unless you specify `--follow-rotation`. `permanent` removes the time limit; it does not override rotation, unbinding or revocation.
 
 | Subject | Who can use it outside isolation? |
 | --- | --- |
@@ -77,13 +77,13 @@ clavigo shell --project bakery --duration 30m
 
 Run `clavigo access list` inside this shell. Both `GET /status` and `GET /bakery/runs` should appear. Type `exit`. Don’t repeat the read here: this project is authorized, so the broker would try to contact the fictional CI service.
 
-For everyday work, launch the application directly instead of opening a shell. For example, with the [reporting script and its services configured](ACCESS.md#connect-an-ordinary-http-client), run `clavigo session run --project bakery -- python report.py`. The script needs its own matching permissions; the two grants above are just for comparing projects.
+For everyday work, launch the application directly instead of opening a shell. For example, with the [reporting script and its services configured](ACCESS.md#connect-an-ordinary-http-client), run `clavigo run --session --project bakery -- python report.py`. The script needs its own matching permissions; the two grants above are just for comparing projects.
 
 `clavigo access list` reports the current identity, context and matching grants for the API broker on `CLAVIGO_SOCKET` or [the HTTPS gateway](ARCHITECTURE.md#remote-api-clients) selected by `CLAVIGO_BROKER`. The child keeps that endpoint, not the parent token. Interactive sessions print identity, project and expiry to stderr. `clavigo shell` uses the absolute path in `SHELL`, defaulting to `/bin/sh`. For automation, `clavigo access list --json` reports `remaining: -1` for unlimited uses and Unix nanoseconds for expiry; `0` means no grant deadline. Switching directories inside a running session does not switch projects. Exit the shell to end the session.
 
 ### Discover a project from a folder
 
-Optional: if both checkouts live under `/home/demo/projects`, map their canonical absolute paths in the parent environment. Substitute your own paths. Only `shell` and `session run` perform discovery, not `cd`, `access list` or an HTTP request.
+Optional: if both checkouts live under `/home/demo/projects`, map their canonical absolute paths in the parent environment. Substitute your own paths. Only `shell` and `run --session` perform discovery, not `cd`, `access list` or an HTTP request.
 
 ```bash
 export CLAVIGO_PROJECTS='{"/home/demo/projects/bakery":"bakery","/home/demo/projects/stock":"stock"}'
@@ -118,8 +118,8 @@ The operator sees the session as the recipient. Approvals requested inside **any
 
 ## End or revoke access
 
-- `clavigo sessions list` and `clavigo sessions end ID` inspect and end sessions on the vault host. Ending one removes its own grants without consuming or revoking shared permissions.
-- `clavigo grants list` and `clavigo grants revoke ID` manage grants. The next call rechecks access, including in an already running process. A different matching grant may still authorize it.
+- `clavigo access sessions list` and `clavigo access sessions end ID` inspect and end sessions on the vault host. Ending one removes its own grants without consuming or revoking shared permissions.
+- `clavigo access list --all` and `clavigo access revoke ID` manage grants. The next call rechecks access, including in an already running process. A different matching grant may still authorize it.
 - Sessions default to one hour, with a minimum of one second and a maximum of 24 hours. Normal launcher exit requests cleanup. A crashed launcher can leave a session usable until expiry or administrative termination. A restart preserves sessions subject to the original parent configuration; backup recovery does not. In standalone mode the broker’s 30-minute lifetime is independent of the session. A one-hour session cannot make calls while the broker is locked.
 - Expiry and revocation block new calls. They do not kill processes, cancel calls already dispatched or recall data.
 

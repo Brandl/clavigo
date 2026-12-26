@@ -61,9 +61,13 @@ func vaultCommand(t *testing.T, binary string, env []string, input string, args 
 func fixedVault(t *testing.T, binary, name, target, key string) []string {
 	t.Helper()
 	env := []string{"CLAVIGO_VAULT=" + filepath.Join(t.TempDir(), "vault.db"), "CLAVIGO_KEY_FILE=" + filepath.Join(t.TempDir(), "vault.key")}
-	vaultCommand(t, binary, env, "", "vault", "init")
+	vaultCommand(t, binary, env, "", "server", "init")
 	vaultCommand(t, binary, env, key, "secrets", "put", name)
-	vaultCommand(t, binary, env, "", "resources", "bind", name, name, "value", target)
+	args := []string{"server", "resources", "add"}
+	if target != "--disclose" {
+		args = append(args, "--get")
+	}
+	vaultCommand(t, binary, env, "", append(args, name, name, "value", target)...)
 	return env
 }
 
@@ -76,12 +80,12 @@ func start(t *testing.T, binary, endpoint, key string, env ...string) deployment
 func startBroker(t *testing.T, binary, key string, args []string, env ...string) deployment {
 	t.Helper()
 	socket := filepath.Join(t.TempDir(), "broker.sock")
-	cmd := exec.Command(binary, append([]string{"server"}, args...)...)
+	cmd := exec.Command(binary, append([]string{"server", "start"}, args...)...)
 	cmd.Env = append([]string{"CLAVIGO_SOCKET=" + socket, "CLAVIGO_LISTEN=127.0.0.1:0",
 		`CLAVIGO_CLIENTS={"build-helper":"local-test-client","reviewer":"second-client"}`}, env...)
 	if !strings.Contains(strings.Join(env, "\n"), "CLAVIGO_OIDC_ISSUER=") {
 		file := filepath.Join(filepath.Dir(socket), "operator.json")
-		init := exec.Command(binary, "init", file)
+		init := exec.Command(binary, "server", "init", "--operator", file)
 		init.Env = []string{"HOME=" + filepath.Dir(socket)}
 		init.Stdin = strings.NewReader(password + "\n")
 		if out, err := init.CombinedOutput(); err != nil {
@@ -183,7 +187,7 @@ func (d deployment) approvedCommand(t *testing.T, cmd *exec.Cmd, decide func(str
 	if !ok {
 		t.Fatal("invalid prompt")
 	}
-	if link == "clavigo review" {
+	if link == "clavigo access review" {
 		id, err := r.ReadString('\n')
 		if err != nil || !strings.HasPrefix(id, "Request ID: ") {
 			t.Fatal("missing request ID")
@@ -274,7 +278,14 @@ func TestOfflineCommands(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil || !bytes.Equal(out, want) {
 		t.Fatal("offline guide unavailable or stale")
 	}
-	for _, args := range [][]string{{"access", "list"}, {"vault", "audit"}, {"unknown"}} {
+	for _, args := range [][]string{{"--help"}, {"access", "grant", "--help"}, {"access", "sessions", "end", "--help"}, {"server", "resources", "add", "--help"}, {"secrets", "consolidate", "--help"}, {"update", "--help"}} {
+		cmd := exec.CommandContext(t.Context(), binary, args...)
+		cmd.Env = []string{}
+		if out, err := cmd.Output(); err != nil || !bytes.Contains(out, []byte("clavigo ")) {
+			t.Fatalf("offline help failed: %v", args)
+		}
+	}
+	for _, args := range [][]string{{"access", "list"}, {"vault", "audit"}, {"unknown"}, {"grants", "list"}, {"review"}, {"session", "run", "--", "true"}, {"import", "prefix", ".env"}, {"vault", "init"}, {"server", "builds"}} {
 		cmd := exec.CommandContext(t.Context(), binary, args...)
 		cmd.Env = []string{}
 		out, err := cmd.Output()
@@ -354,7 +365,7 @@ func TestLostResponse(t *testing.T) {
 	endpoint, ca := tlsFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); panic(http.ErrAbortHandler) })
 	binary := build(t)
 	env := append(fixedVault(t, binary, "openai-models", endpoint, bearer), ca, "CLAVIGO_PROXY_LISTEN=127.0.0.1:0")
-	vaultCommand(t, binary, env, "", "resources", "api", "other", "openai-models", strings.TrimSuffix(endpoint, "/v1/models"))
+	vaultCommand(t, binary, env, "", "server", "resources", "add", "other", "openai-models", strings.TrimSuffix(endpoint, "/v1/models"))
 	d := startBroker(t, binary, bearer, []string{"openai-models", "other"}, env...)
 	send := func(socket, method, target, token, body string) *http.Response {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -405,7 +416,7 @@ func TestLostResponse(t *testing.T) {
 	if send(d.socket, "GET", route, "second-client", "").StatusCode != 403 || send(d.socket, "GET", route+"/other", clientToken, "").StatusCode != 403 {
 		t.Fatal("grant transferred or broadened")
 	}
-	child := exec.CommandContext(t.Context(), binary, "session", "run", "--", binary, "curl", "https://openai-models/v1/models")
+	child := exec.CommandContext(t.Context(), binary, "run", "--session", "--", binary, "curl", "https://openai-models/v1/models")
 	child.Env = []string{"CLAVIGO_SOCKET=" + d.socket, "CLAVIGO_CLIENT_TOKEN=" + clientToken}
 	if out, err := child.CombinedOutput(); err == nil || !bytes.Contains(out, []byte("403")) {
 		t.Fatal("fixed grant inherited by child")
@@ -438,8 +449,8 @@ func TestLostResponse(t *testing.T) {
 
 	approve()
 	d.stop()
-	vaultCommand(t, binary, env, "", "resources", "unbind", "openai-models")
-	vaultCommand(t, binary, env, "", "resources", "bind", "openai-models", "openai-models", "value", endpoint+"/changed")
+	vaultCommand(t, binary, env, "", "server", "resources", "remove", "openai-models")
+	vaultCommand(t, binary, env, "", "server", "resources", "add", "--get", "openai-models", "openai-models", "value", endpoint+"/changed")
 	changed := startBroker(t, binary, bearer, []string{"openai-models"}, env...)
 	if send(changed.socket, "GET", route, clientToken, "").StatusCode != 403 || calls.Load() != 1 {
 		t.Fatal("unused approval survived reconfiguration")

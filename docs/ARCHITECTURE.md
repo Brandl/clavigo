@@ -12,7 +12,7 @@ This guide follows that request through the working broker. The CLI can use a lo
 
 ## Standalone or server
 
-Choose **standalone** for your own projects. Choose **server** when a service manager should control the broker’s lifetime or clients need separate identities. Both use the same local Unix socket protocol and approval rules. `server` does not expose a remote endpoint or isolate a client by itself.
+Choose **standalone** for your own projects. Choose **server** when a service manager should control the broker’s lifetime or clients need separate identities. Both support the same Unix socket protocol and approval rules. `server start` needs explicit TLS settings to listen on the network. A separate process alone does not isolate a client.
 
 The examples below are alternatives. Start with `clavigo` on your `PATH` and no `CLAVIGO_*` settings. They use a fictional CI service and stop before sending an upstream request.
 
@@ -21,7 +21,7 @@ The examples below are alternatives. Start with `clavigo` on your `PATH` and no 
 Run `clavigo init` once. It creates a password-protected vault, operator identity and client `local` under `~/.clavigo`. [Importing a `.env` file and launching a trusted app](VAULT.md#replace-a-dotenv-file) require no broker. For API access, register a disposable credential and start the broker:
 
 ```bash
-printf %s 'disposable-example' | clavigo resources api builds https://ci.example.com --unlock
+printf %s 'disposable-example' | clavigo server resources add builds https://ci.example.com --unlock
 clavigo status
 ```
 
@@ -34,9 +34,9 @@ Check that `builds` is listed. The broker runs in the background for at most 30 
 In that same shell, register the resource, print the temporary directory path (not the token) and start the foreground process:
 
 ```bash
-printf %s 'disposable-example' | clavigo resources api builds https://ci.example.com
+printf %s 'disposable-example' | clavigo server resources add builds https://ci.example.com
 printf 'Demo directory: %s\n' "$work"
-clavigo server builds
+clavigo server start builds
 ```
 
 **Client terminal.** For this exercise, open a clean terminal under the same trusted account. Enter the printed directory path when prompted. The client needs only its own token file and the broker socket:
@@ -59,7 +59,7 @@ read -r work
 export CLAVIGO_OPERATOR_FILE="$work/operator.json"
 ```
 
-After [verifying access](#verify-access), press Ctrl-C in the broker terminal. To restart, rerun `clavigo server builds` there. For a managed installation, use persistent private paths and have the service manager start and stop that foreground command, not `unlock` or `lock`. Keep the vault, key, client map and operator files outside the client’s reach. [Separate the client’s mounts](WORKLOADS.md#start-a-process) before testing an untrusted workload.
+After [verifying access](#verify-access), press Ctrl-C in the broker terminal. To restart, rerun `clavigo server start builds` there. For a managed installation, use persistent private paths and have the service manager start and stop that foreground command, not `unlock` or `lock`. Keep the vault, key, client map and operator files outside the client’s reach. [Separate the client’s mounts](WORKLOADS.md#start-a-process) before testing an untrusted workload.
 
 ### Direct vault clients
 
@@ -85,9 +85,9 @@ clavigo access list --json
 
 For an explicitly managed process, set `CLAVIGO_BROKER` and `CLAVIGO_CLIENT_TOKEN_FILE` together instead. Explicit broker, socket, client, operator or vault settings ignore all saved defaults, even when incomplete. Setting both a broker and socket is an error. A broken saved connection, missing token or unreachable broker never selects a standalone vault.
 
-Check `broker` and `identity` before [requesting access](#verify-access). The operator still reviews on the broker host. `clavigo curl` takes the **provider URL**, not the gateway URL. `session run` and `shell` pass the selected gateway and a temporary token to the child. No proxy environment variables, redirects or fallback broker are used.
+Check `broker` and `identity` before [requesting access](#verify-access). The operator still reviews on the broker host. `clavigo curl` takes the **provider URL**, not the gateway URL. `run --session` and `shell` pass the selected gateway and a temporary token to the child. No proxy environment variables, redirects or fallback broker are used.
 
-This connection supports API operations only. It cannot import a project, administer the vault, approve requests or deliver plaintext via `run --secret` or `materialize`. Closing a shell does not remove a saved connection. To forget it, remove only `~/.clavigo/connection.toml` and use `rmdir ~/.clavigo` if empty. This neither deletes the token file nor revokes the token or standing grants.
+This connection supports API operations only. It cannot import a project, administer the vault, approve requests or deliver plaintext via `run --secret` or `secrets materialize`. Closing a shell does not remove a saved connection. To forget it, remove only `~/.clavigo/connection.toml` and use `rmdir ~/.clavigo` if empty. This neither deletes the token file nor revokes the token or standing grants.
 
 ### Enroll a client at the gateway
 
@@ -114,7 +114,7 @@ In the client terminal (your ordinary shell for standalone), request one read:
 clavigo access request builds --allow 'GET /runs/42/jobs'
 ```
 
-While it waits, run `clavigo review` in the operator terminal (a second trusted shell for standalone). Check the recipient, CI origin, path and one-use limit before typing `grant`. Back in the client terminal, run `clavigo access list`. Expect one remaining read. Listing it does not contact the fictional provider or spend the use.
+While it waits, run `clavigo access review` in the operator terminal (a second trusted shell for standalone). Check the recipient, CI origin, path and one-use limit before typing `grant`. Back in the client terminal, run `clavigo access list`. Expect one remaining read. Listing it does not contact the fictional provider or spend the use.
 
 Starting a broker grants no access. Stopping it does not revoke grants or reset budgets. [Grant deadlines keep running](#what-survives-a-restart-or-restore).
 
@@ -132,7 +132,7 @@ Both setups serve only named vault bindings: any combination of fixed and scoped
 | --- | --- | --- |
 | Private Unix socket, `CLAVIGO_SOCKET` | Authenticated clients | Check identity with `GET /status`. In API mode, request access, manage the current session, inspect grants and make calls. In disclosure mode, request and collect a handoff. |
 | Optional loopback HTTP, `CLAVIGO_PROXY_LISTEN` | Applications with a client or session token | Call `/broker/…` only. No session creation, approval forms or vault administration. |
-| Private review socket beside `CLAVIGO_OPERATOR_FILE` | Local operator | List pending requests, inspect one and decide. `clavigo review [ID]` authenticates both peers with TLS 1.3. No password crosses this socket. |
+| Private review socket beside `CLAVIGO_OPERATOR_FILE` | Local operator | List pending requests, inspect one and decide. `clavigo access review [ID]` authenticates both peers with TLS 1.3. No password crosses this socket. |
 | Loopback review UI, `CLAVIGO_LISTEN` | OIDC operator only | Authenticate through the identity provider and decide one request. The review link is not a bearer credential. |
 | Host CLI with database and key files | The vault administrator | Manage secrets and bindings, issue shared grants, revoke access and recover the vault. These operations do not require operator approval. |
 
@@ -197,7 +197,7 @@ An unmatched API call returns a refusal rather than generating a review prompt. 
 
 The broker maps an authenticated client token to a name. The operator may assign that name a machine, workload, eligible projects and resource denials through `CLAVIGO_CONTEXTS`. These are assertions about the token holder, **not proof of physical location, hardware or executable identity**.
 
-`clavigo shell` and `clavigo session run` use the same launcher. Both can select an explicit project or discover one from the nearest mapped ancestor of the resolved working directory. `CLAVIGO_PROJECTS` is a launcher preference. The broker checks membership independently. Moving to another folder after launch cannot change the active project, and the repository cannot grant itself access.
+`clavigo shell` and `clavigo run --session` use the same launcher. Both can select an explicit project or discover one from the nearest mapped ancestor of the resolved working directory. `CLAVIGO_PROJECTS` is a launcher preference. The broker checks membership independently. Moving to another folder after launch cannot change the active project, and the repository cannot grant itself access.
 
 The launcher passes the child a fresh session token and the same socket or gateway instead of the parent’s `CLAVIGO_*` settings. The vault stores a digest of the random token, the session context and a fingerprint of the issuing client configuration. On each call the broker checks the session against its current configuration. A session token cannot start another session.
 

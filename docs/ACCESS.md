@@ -11,16 +11,16 @@ An administrator binds a credential to an HTTPS origin. A client proposes the op
 Start with [standalone setup](README.md#standalone-setup) or an explicitly configured [vault](VAULT.md). Substitute a trusted CI service for the example origin. If you finished the account-free walkthrough, run `clavigo lock` and choose a different name for the real service. Unbinding a resource does not remove its secret. Use a distinct random token for each client. To share access across clients or restrict it to a project, configure [sessions and membership](SESSIONS.md).
 
 ```bash
-clavigo resources api builds https://ci.example.com --unlock
+clavigo server resources add builds https://ci.example.com --unlock
 ```
 
-Enter a new bearer token at the hidden prompt. This stores it at `builds` and creates the API in the same transaction. An existing resource or secret, including a deleted secret, blocks creation. To reuse an existing credential instead, run `clavigo resources api builds projects/website/ci https://ci.example.com` then `clavigo unlock builds`. Add a field name before the URL if the value is not in `value`.
+Enter a new bearer token at the hidden prompt. This stores it at `builds` and creates the API in the same transaction. An existing resource or secret, including a deleted secret, blocks creation. To reuse an existing credential instead, run `clavigo server resources add builds projects/website/ci https://ci.example.com` then `clavigo unlock builds`. Add a field name before the URL if the value is not in `value`.
 
-These examples use standalone mode. Run `clavigo lock` before changing the served resource list. For [explicit deployments](README.md#broker-settings) omit `--unlock` when registering. Use `clavigo server NAME [NAME ...]` instead of `unlock`.
+These examples use standalone mode. Run `clavigo lock` before changing the served resource list. For [explicit deployments](README.md#broker-settings) omit `--unlock` when registering. Use `clavigo server start NAME [NAME ...]` instead of `unlock`.
 
 An origin is `https://host[:port]` with **no trailing slash, path, query or fragment**. The field must contain a valid bearer token. Registration grants nothing. A client can now [propose rules](#let-the-agent-propose-a-scope) for that origin.
 
-For one read, run `clavigo access request builds --allow 'GET /runs/42/jobs'`. In a separate trusted terminal, run `clavigo review`. For a single exact GET with one use and a duration of at most five minutes, `grant` accepts the displayed limits and pins the credential version. `edit` opens the full review. This shortcut does not prevent the client from asking for a different operation later.
+For one read, run `clavigo access request builds --allow 'GET /runs/42/jobs'`. In a separate trusted terminal, run `clavigo access review`. For a single exact GET with one use and a duration of at most five minutes, `grant` accepts the displayed limits and pins the credential version. `edit` opens the full review. This shortcut does not prevent the client from asking for a different operation later.
 
 ### Restrict a resource to one exact GET
 
@@ -28,11 +28,11 @@ If the client must **only** be able to request service health, use a fixed bindi
 
 ```bash
 clavigo lock
-clavigo resources bind health builds value https://ci.example.com/status
+clavigo server resources add --get health builds value https://ci.example.com/status
 clavigo unlock health
 ```
 
-Request the exact operation. In the operator terminal use `clavigo review` and type `approve` for the fixed GET. The requester can then make the call:
+Request the exact operation. In the operator terminal use `clavigo access review` and type `approve` for the fixed GET. The requester can then make the call:
 
 ```bash
 clavigo access request health --allow 'GET /status'
@@ -74,7 +74,7 @@ Suppose a script needs to read CI runs and publish reports. With `builds` alread
 
 ```bash
 clavigo lock
-clavigo resources api publishing https://reports.example.com
+clavigo server resources add publishing https://reports.example.com
 CLAVIGO_PROXY_LISTEN=127.0.0.1:8788 clavigo unlock builds publishing
 ```
 
@@ -118,7 +118,7 @@ with requests.Session() as client:
 Run the report before the approvals expire:
 
 ```bash
-clavigo session run -- python report.py
+clavigo run --session -- python report.py
 ```
 
 The session inherits eligible scoped grants, not fixed GET approvals. Run `clavigo lock` when finished. Each default approval covers one call. For recurring reports, choose a [longer lifetime and budget](#choose-the-lifetime-and-budget). Clients with Unix socket support can use `CLAVIGO_SOCKET` instead of enabling TCP. Both transports enforce the same grants.
@@ -178,7 +178,7 @@ The scoped grant clock starts at approval, separately from the pending request a
 
 ## Inspect and revoke
 
-On the broker host, `clavigo grants list` shows current API grants, including IDs, recipients, rules, remaining uses and expiry (UTC). `clavigo grants revoke ID` stops new calls under that grant. Unbinding the resource revokes all its grants. Neither cancels calls already dispatched.
+On the broker host, `clavigo access list --all` shows current API grants, including IDs, recipients, rules, remaining uses and expiry (UTC). `clavigo access revoke ID` stops new calls under that grant. Unbinding the resource revokes all its grants. Neither cancels calls already dispatched.
 
 By default, grants pin the reviewed secret version. The operator may explicitly allow a grant to follow replacements, including rollback. Use this only when **every replacement represents the same upstream identity and authority**. Clavigo cannot verify that property of an opaque token. To change accounts, unbind first and request fresh access.
 

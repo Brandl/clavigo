@@ -8,23 +8,23 @@ Use disposable credentials. This requires schema 4 on a fresh installation. It i
 
 ```text
 store ─────── TLS 1.3, store certificate + store token ──────┐
-                                                           ├─ clavigo server ─ vault
+                                                           ├─ clavigo server start ─ vault
 inventory ── TLS 1.3, inventory certificate + own token ────┘                    ↑
                                                                     host operator
 ```
 
 Unlike the [API gateway](ARCHITECTURE.md#remote-api-clients), this listener terminates TLS inside Clavigo. Do not give the server key to a reverse proxy. Restrict connectivity to trusted clients on a private network. The server requires both a registered certificate and the corresponding bearer. A certificate proves key possession, not the identity of a process or physical computer.
 
-1. On a fresh host, configure `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` as distinct absolute paths in private directories. Run `clavigo vault init`. The host account can read the unattended key. Protect it separately from snapshots.
+1. On a fresh host, configure `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` as distinct absolute paths in private directories. Run `clavigo server init`. The host account can read the unattended key. Protect it separately from snapshots.
 2. Provision a separate TLS leaf and key on each participant. Use a server DNS SAN matching the broker hostname and `serverAuth` on the host; use `clientAuth` on each workstation. Use non-CA leaves with explicit usages. Keep each certificate and its private key together in an owner-only PEM file. Exchange **only public leaf certificates**, verifying fingerprints independently. Protect the pinned files against replacement.
 3. Provision `CLAVIGO_CLIENTS` on the host as a JSON object mapping `store` and `inventory` to distinct random bearer tokens using a service secret. Deliver each token separately to its machine in a private file. Never reuse gateway credentials. Configure the host as follows, without `CLAVIGO_SOCKET`, a proxy listener or operator listener:
 
 ```sh
-clavigo machines enroll store /keys/store.crt --manage shared/shipping
-clavigo machines enroll inventory /keys/inventory.crt
+clavigo server machines enroll store /keys/store.crt --manage shared/shipping
+clavigo server machines enroll inventory /keys/inventory.crt
 export CLAVIGO_TLS_LISTEN=10.10.0.5:8443
 export CLAVIGO_TLS_FILE=/keys/server.pem
-clavigo server
+clavigo server start
 ```
 
 With no resource names the broker serves projects only. To serve registered APIs too, supply their names and configure [operator review](ARCHITECTURE.md#server). Machine enrollment alone gives no management or project borrowing rights. Check existing API policies before enrollment: matching global and contextual API grants still apply.
@@ -54,9 +54,9 @@ clavigo secrets inspect shared/shipping/SHIPPING_KEY
 On the host, use a trusted terminal to review each exact mapping. Enter `disclose` only after verifying the recipient, variables, versions and limits. The default is **one launch within five minutes**, pinned to the reviewed versions. Here both machines receive ten launches within an hour:
 
 ```sh
-clavigo grants borrow store /work/store --duration 1h --uses 10 --follow-rotation \
+clavigo access grant --borrow store /work/store --duration 1h --uses 10 --follow-rotation \
   SHIPPING_KEY=shared/shipping/SHIPPING_KEY
-clavigo grants borrow inventory /work/inventory --duration 1h --uses 10 --follow-rotation \
+clavigo access grant --borrow inventory /work/inventory --duration 1h --uses 10 --follow-rotation \
   SHIPPING_KEY=shared/shipping/SHIPPING_KEY
 ```
 
@@ -69,7 +69,7 @@ On each workstation run `clavigo access list` then `clavigo run -- npm start`. R
 
 ## Investigate and revoke
 
-Use `clavigo grants list` and `clavigo grants revoke ID` on the host. `clavigo machines revoke inventory` blocks subsequent authentication and removes its sessions and project grants. A retired name and certificate cannot be enrolled again in that vault. Provision a new identity before certificate expiry. Rotate provider credentials if a recipient may have retained them.
+Use `clavigo access list --all` and `clavigo access revoke ID` on the host. `clavigo server machines revoke inventory` blocks subsequent authentication and removes its sessions and project grants. A retired name and certificate cannot be enrolled again in that vault. Provision a new identity before certificate expiry. Rotate provider credentials if a recipient may have retained them.
 
 ```sh
 clavigo vault audit --identity inventory --action disclose --since 24h --json

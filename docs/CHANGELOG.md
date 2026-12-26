@@ -4,9 +4,16 @@
 
 ## Unreleased
 
+### Command changes
+
+- `access review`, `access grant`, `access revoke` and `access list --all` replace separate review and grant commands. Use `access grant --borrow` for project launches. API grants and requests now share `--allow`, `--uses` and `--duration`, defaulting to one call in five minutes. Manage sessions with `access sessions list` and `access sessions end`.
+- Use `run --session -- COMMAND` for a single broker session without loading manifest values. Use `secrets materialize` for explicit file delivery.
+- Broker setup, startup, machine enrollment and resource administration now live under `server`. Use `server init --operator FILE` for an operator identity and `server start` in service definitions. Check local storage with `vault check`.
+- No legacy command aliases. See `clavigo --help` and each group's `--help` before updating scripts.
+
 ### Find and consolidate credentials
 
-- [Scan selected directories](VAULT.md#consolidate-existing-projects) offline for duplicate values, conflicting names and manifest references. Compare against a standalone vault with `secrets check`. Use `secrets inspect PATH --within DIRECTORY` to find local consumers.
+- [Scan selected directories](VAULT.md#consolidate-existing-projects) offline for duplicate values, conflicting names and manifest references. Compare against a standalone vault with `secrets check`. Use `secrets inspect PATH --within DIRECTORY` to find local references, see the last recorded project disclosure and count grants affected by rotation.
 - Preview `secrets consolidate` before sharing a new path across applications. Keep other credentials separate and original files intact.
 - **CLI change:** `secrets import` replaces top-level `import`. Preview mappings with `--preview` or append a new named profile with `--profile NAME`.
 

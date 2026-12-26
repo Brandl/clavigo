@@ -126,7 +126,7 @@ func discover() (string, error) {
 }
 
 func (e Endpoint) Session(args []string, shell bool) error {
-	flags := flag.NewFlagSet("session run", flag.ContinueOnError)
+	flags := flag.NewFlagSet("run --session", flag.ContinueOnError)
 	project := flags.String("project", "", "authorized project")
 	isolated := flags.Bool("isolated", false, "suppress all inherited grants")
 	duration := flags.Duration("duration", time.Hour, "session lifetime (1s to 24h)")
@@ -139,7 +139,7 @@ func (e Endpoint) Session(args []string, shell bool) error {
 	command := flags.Args()
 	if shell {
 		if len(command) != 0 {
-			return errors.New("use session run -- COMMAND to launch a program")
+			return errors.New("use run --session -- COMMAND to launch a program")
 		}
 		program := os.Getenv("SHELL")
 		if program == "" {
@@ -150,7 +150,7 @@ func (e Endpoint) Session(args []string, shell bool) error {
 		}
 		command = []string{program}
 	} else if len(command) == 0 {
-		return errors.New("expected session run -- COMMAND")
+		return errors.New("expected run --session -- COMMAND")
 	}
 	token, err := clientToken()
 	if err != nil {

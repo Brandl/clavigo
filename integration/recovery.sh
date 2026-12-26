@@ -43,10 +43,10 @@ export CLAVIGO_VAULT=/tmp/vault.db CLAVIGO_KEY_FILE=/keys/vault.key
 export CLAVIGO_OPERATOR_FILE=/tmp/operator.json CLAVIGO_SOCKET=/tmp/broker.sock
 export CLAVIGO_CLIENT_TOKEN_FILE=/client/identity SSL_CERT_FILE=/fixture/cert
 export CLAVIGO_CLIENTS="{\"bakery\":\"$(cat /client/identity)\"}"
-head -c 32 /dev/urandom | sha256sum | clavigo init "$CLAVIGO_OPERATOR_FILE"
+head -c 32 /dev/urandom | sha256sum | clavigo server init --operator "$CLAVIGO_OPERATOR_FILE"
 nginx -c /fixture/nginx.conf
 start() {
-    clavigo server builds &
+    clavigo server start builds &
     broker=$!
     for i in $(seq 1 100); do
         if clavigo status >/dev/null 2>&1; then return; fi
@@ -61,13 +61,13 @@ reject() {
     grep -Fq "$expected" result || { cat result >&2; exit 1; }
 }
 if [ "$1" = backup ]; then
-    clavigo vault init
-    tr -d '\n' </fixture/bearer | clavigo resources api builds https://127.0.0.1:8443
-    clavigo resources bind sdk builds value --disclose
-    clavigo grants add builds identity:bakery permanent unlimited 'GET /runs'
+    clavigo server init
+    tr -d '\n' </fixture/bearer | clavigo server resources add builds https://127.0.0.1:8443
+    clavigo server resources add sdk builds value --disclose
+    clavigo access grant builds identity:bakery --duration permanent --uses unlimited --allow 'GET /runs'
     start
     # Keep the session live across the snapshot, not merely in the audit history.
-    clavigo session run -- sh -eu -c '
+    clavigo run --session -- sh -eu -c '
         printf %s "$CLAVIGO_CLIENT_TOKEN" >/client/session
         test "$(clavigo curl https://builds/runs)" = builds-ok
         touch /tmp/ready
@@ -80,34 +80,34 @@ if [ "$1" = backup ]; then
         sleep 0.05
     done
     test -f ready
-    clavigo sessions list >sessions
-    clavigo grants list >grants
+    clavigo access sessions list >sessions
+    clavigo access list --all >grants
     test -s sessions && test -s grants || exit 1
     clavigo vault backup /archive/monday
     CLAVIGO_CLIENT_TOKEN_FILE=/client/session clavigo status >/dev/null
-    clavigo resources unbind sdk
+    clavigo server resources remove sdk
     touch done
     wait "$launcher"
     echo 'Snapshot taken with a live session and standing grant; disclosure removed later.'
 else
     test ! -e "$CLAVIGO_VAULT"
     clavigo vault restore /archive/monday
-    reject 'restore review' clavigo server builds
-    clavigo resources list >bindings
+    reject 'restore review' clavigo server start builds
+    clavigo server resources list >bindings
     grep -q '"name":"sdk"' bindings
-    clavigo resources unbind sdk
+    clavigo server resources remove sdk
     clavigo vault activate --reviewed
-    clavigo resources list >bindings
+    clavigo server resources list >bindings
     if grep -q '"name":"sdk"' bindings; then exit 1; fi
-    clavigo sessions list >sessions
-    clavigo grants list >grants
+    clavigo access sessions list >sessions
+    clavigo access list --all >grants
     test ! -s sessions
     test ! -s grants
     start
     reject '401 Unauthorized' env CLAVIGO_CLIENT_TOKEN_FILE=/client/session clavigo status
     reject '403 Forbidden' clavigo curl https://builds/runs
     test ! -s calls
-    clavigo grants add builds identity:bakery 5m 1 'GET /runs'
+    clavigo access grant builds identity:bakery --allow 'GET /runs'
     test "$(clavigo curl https://builds/runs)" = builds-ok
     reject '403 Forbidden' clavigo curl https://builds/runs
     echo 'Review enforced; stale binding removed, old session and grant rejected, fresh read succeeded.'

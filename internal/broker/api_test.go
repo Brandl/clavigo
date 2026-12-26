@@ -44,7 +44,7 @@ func setupBuilds(t *testing.T, origin string) {
 		defer func() { os.Stdin = old }()
 		admin("secrets", "put", "bakery/ci")
 	}()
-	admin("resources", "api", "builds", "bakery/ci", "value", origin)
+	admin("resources", "add", "builds", "bakery/ci", "value", origin)
 }
 
 // Exercise the operation boundary without constructing an inbound HTTP request.
@@ -57,7 +57,7 @@ func TestExecute(t *testing.T) {
 	}))
 	defer upstream.Close()
 	setupBuilds(t, strings.Replace(upstream.URL, "http:", "https:", 1))
-	if err := vault.Manage([]string{"grants", "add", "builds", "global", "30m", "1", "GET /runs", "POST /runs"}); err != nil {
+	if err := vault.Manage([]string{"grants", "grant", "builds", "global", "--duration", "30m", "--allow", "GET /runs", "--allow", "POST /runs"}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := newBroker([]string{"builds"})

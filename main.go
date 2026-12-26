@@ -23,7 +23,8 @@ var agentGuide string
 const usage = `usage: clavigo --version
        clavigo help agents
        ` + updateUsage + `
-       clavigo init [OPERATOR_FILE]
+       clavigo init   (create a personal vault)
+       clavigo server init [--operator OPERATOR_FILE]
        clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM [SERVER_CERT]]
        ` + importUsage + `
        ` + consolidateUsage + `
@@ -33,20 +34,18 @@ const usage = `usage: clavigo --version
        clavigo unlock [NAME ...]       (select resources, 30 minutes)
        clavigo status [--json]
        clavigo lock
-       clavigo review [ID]             (list pending requests or review one)
-       clavigo server [NAME ...]   (omit names only for a direct project vault)
+       clavigo access review [ID]             (list pending requests or review one)
+       clavigo server start [NAME ...]   (omit names only for a direct project vault)
        clavigo shell [--project NAME | --isolated] [--duration 1h]
-       clavigo session run [--project NAME | --isolated] [--duration 1h] -- COMMAND [ARG...]
+       clavigo run --session [--project NAME | --isolated] [--duration 1h] -- COMMAND [ARG...]
        ` + client.CurlUsage + `
        clavigo access list [--json]
        clavigo access request NAME [--json] --allow 'METHOD /path' [--duration 5m] [--uses 1] [--reason TEXT]
        clavigo run --secret NAME:VARIABLE [--report-command] -- COMMAND [ARG...]
-       clavigo materialize NAME PATH
+       clavigo secrets materialize NAME PATH
 ` + vault.Usage + `
 API clients: set either CLAVIGO_SOCKET or CLAVIGO_BROKER=https://broker.example.com
 and a client token file (CLAVIGO_CLIENT_TOKEN_FILE)`
-
-var errUnknownCommand = errors.New("unknown command; see clavigo --help")
 
 func commandHelp(command string) error {
 	if command == "secrets import" {
@@ -71,7 +70,17 @@ func commandHelp(command string) error {
 	case "connect":
 		fmt.Println("\nUse an HTTPS broker and absolute paths to owner-only files. MACHINE_PEM contains the enrolled certificate and private key. For direct vault access, pin the broker's public leaf with SERVER_CERT. Saves references only. Never replaces an existing setup.")
 	case "secrets":
-		fmt.Println("\nList, inspect and history show metadata only. Use --json for automation.")
+		fmt.Println("\nScan is offline. Check compares with a personal vault. List, inspect and history show metadata only.")
+	case "secrets scan":
+		fmt.Println("\nRead dotenv files and manifest references offline. Report duplicate values, conflicting names and skipped files without showing values.")
+	case "secrets check":
+		fmt.Println("\nCompare a directory with your standalone vault. Requires a master password and reads current secret values locally.")
+	case "secrets consolidate":
+		fmt.Println("\nChoose a new shared path, then one prefix, dotenv file and variable per application. Preview only unless --apply is given.\nExample: clavigo secrets consolidate shared/shipping store store/.env SHIPPING_KEY inventory inventory/.env TOKEN")
+	case "server init":
+		fmt.Println("\nInitialize a vault with explicit vault and key paths. With --operator, create only the local review identity.")
+	case "access":
+		fmt.Println("\nList shows your permissions. List --all, grant, revoke and session administration require local vault administration. Review uses the independent operator identity.")
 	case "run":
 		fmt.Println("\nPersonal runs read clavigo.toml and require your master password and disclosure confirmation. Direct vault runs require an operator-approved mapping.\n--profile selects only that table and a minimal shell environment, not the default mappings.\n--secret requests one credential from a broker instead.\n--report-command permits sending arguments to that broker for redaction and audit. Unrelated secrets may be visible.")
 	case "status":
@@ -98,11 +107,12 @@ func main() {
 
 func run(argv []string) error {
 	if len(argv) == 0 {
-		return errors.New(usage)
+		_, err := fmt.Println(overview)
+		return err
 	}
 	cmd, args := argv[0], argv[1:]
 	n := len(args)
-	var first string
+	first := ""
 	if n > 0 {
 		first = args[0]
 	}
@@ -116,20 +126,26 @@ func run(argv []string) error {
 		fmt.Println("clavigo", version)
 		return nil
 	case n == 0 && (cmd == "help" || cmd == "--help"):
-		fmt.Println(usage)
+		fmt.Println(overview)
 		return nil
 	case n == 1 && cmd == "help" && first == "agents":
 		_, err := fmt.Print(agentGuide)
 		return err
 	case n == 1 && first == "--help":
 		return commandHelp(cmd)
-	case cmd == "secrets" && n == 2 && args[1] == "--help":
-		return commandHelp("secrets " + first)
+	case (cmd == "secrets" || cmd == "server" || cmd == "access" || cmd == "vault") && n >= 2 && n <= 3 && args[n-1] == "--help":
+		return commandHelp(strings.Join(argv[:n], " "))
 	}
-
-	if cmd == "import" {
-		return errUnknownCommand
+	cmd, args, err := operation(cmd, args)
+	if err != nil {
+		return err
 	}
+	n = len(args)
+	first = ""
+	if n > 0 {
+		first = args[0]
+	}
+	argv = append([]string{cmd}, args...)
 	if cmd == "secrets" {
 		switch first {
 		case "scan", "check":
@@ -191,7 +207,7 @@ func run(argv []string) error {
 	switch {
 	case cmd == "init" && n == 0:
 		return standalone(cmd)
-	case cmd == "init" && n == 1:
+	case cmd == "operator":
 		return broker.InitOperator(first)
 	case cmd == "init" || cmd == "run" && n < 2:
 		return errors.New(usage)
@@ -206,7 +222,7 @@ func run(argv []string) error {
 			return err
 		}
 		return runProject(args, "")
-	case cmd == "resources" && n == 4 && first == "api" && args[3] == "--unlock":
+	case cmd == "resources" && n == 4 && first == "add" && args[3] == "--unlock":
 		if args[2] == "" {
 			return errors.New(usage)
 		}
@@ -239,8 +255,8 @@ func run(argv []string) error {
 			invoke = func(e client.Endpoint) error { return e.List(n == 2) }
 		}
 	case "session":
-		if first == "run" && n >= 3 {
-			invoke = func(e client.Endpoint) error { return e.Session(args[1:], false) }
+		if n >= 2 {
+			invoke = func(e client.Endpoint) error { return e.Session(args, false) }
 		}
 	case "shell":
 		invoke = func(e client.Endpoint) error { return e.Session(args, true) }
@@ -302,7 +318,7 @@ func run(argv []string) error {
 		return endpoint.Status(n == 1)
 	}
 	if invoke == nil {
-		return fmt.Errorf("invalid arguments; see clavigo %s --help", cmd)
+		return errors.New("invalid arguments; see clavigo --help")
 	}
 	if local {
 		active, err := running(dir)

@@ -23,7 +23,7 @@ import (
 // never from a requesting program's pipeline. Each invocation authenticates anew.
 func Review(path, id string) error {
 	if path == "" || id != "" && !credential.ValidName(id) {
-		return errors.New("use clavigo review [ID] on the operator host with a local operator file")
+		return errors.New("use clavigo access review [ID] on the operator host with a local operator file")
 	}
 	user, err := readOperator(path)
 	if err != nil {
@@ -129,7 +129,7 @@ func submitDecision(client *http.Client, tty io.Writer, endpoint string, fields 
 	}
 	defer result.Body.Close()
 	if result.StatusCode == http.StatusForbidden {
-		return errors.New("review invalid or expired; run clavigo review to check pending requests")
+		return errors.New("review invalid or expired; run clavigo access review to check pending requests")
 	}
 	if result.StatusCode != 200 {
 		return fmt.Errorf("decision rejected: %s", result.Status)

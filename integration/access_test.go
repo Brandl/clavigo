@@ -52,9 +52,9 @@ func TestScopedAPI(t *testing.T) {
 		}
 		return string(out)
 	}
-	admin("", "vault", "init")
+	admin("", "server", "init")
 	admin(key, "secrets", "put", "builds")
-	admin("", "resources", "api", "ci", "builds", "value", strings.TrimSuffix(endpoint, "/v1/models"))
+	admin("", "server", "resources", "add", "ci", "builds", "value", strings.TrimSuffix(endpoint, "/v1/models"))
 	launch := func() deployment { return startBroker(t, binary, key, []string{"ci"}, append(env, ca)...) }
 	d := launch()
 	command := func(token string, args ...string) *exec.Cmd {
@@ -121,7 +121,7 @@ func TestScopedAPI(t *testing.T) {
 	call("GET", "/build/42/jobs", "", true)
 	d.stop()
 	d = launch()
-	if !strings.Contains(admin("", "grants", "list"), `"remaining":1`) {
+	if !strings.Contains(admin("", "access", "list", "--all"), `"remaining":1`) {
 		t.Fatal("lost budget")
 	}
 	// Two independent brokers share the last use, not just a Go mutex.
@@ -140,7 +140,7 @@ func TestScopedAPI(t *testing.T) {
 	grant("permanent", "unlimited", true)
 	admin(key+"-new", "secrets", "put", "builds")
 	rotated.Store(true)
-	grants := admin("", "grants", "list")
+	grants := admin("", "access", "list", "--all")
 	match := regexp.MustCompile(`"id":"([^"]+)"`).FindStringSubmatch(grants)
 	if match == nil || strings.Count(grants, "\n") != 1 || !strings.Contains(grants, `"version":"follow"`) {
 		t.Fatal("rotation must invalidate pinned grants only")
@@ -149,7 +149,7 @@ func TestScopedAPI(t *testing.T) {
 	call("GET", "/build/42/jobs", "", true)
 	snapshot := filepath.Join(dir, "backup")
 	admin("", "vault", "backup", snapshot)
-	admin("", "grants", "revoke", standing)
+	admin("", "access", "revoke", standing)
 	call("GET", "/build/42/jobs", "", false)
 	grant("1s", "unlimited", false)
 	time.Sleep(time.Second)

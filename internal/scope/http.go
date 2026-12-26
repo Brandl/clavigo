@@ -3,6 +3,8 @@ package scope
 
 import (
 	"errors"
+	"flag"
+	"io"
 	"regexp"
 	"strconv"
 	"strings"
@@ -16,6 +18,34 @@ const MaxBody = 1 << 20
 type Proposal struct {
 	Duration, Uses, Reason string
 	Rules                  []string
+}
+
+func (p *Proposal) LimitFlags(f *flag.FlagSet) {
+	f.SetOutput(io.Discard)
+	f.StringVar(&p.Duration, "duration", "5m", "grant lifetime or permanent")
+	f.StringVar(&p.Uses, "uses", "1", "total uses or unlimited")
+}
+
+// Requesters and operators use the same permission syntax and limits.
+func Options(f *flag.FlagSet, args []string, reason *string) (*Proposal, string, error) {
+	var p Proposal
+	p.LimitFlags(f)
+	f.Func("allow", "METHOD /path", func(rule string) error { p.Rules = append(p.Rules, rule); return nil })
+	if err := f.Parse(args); err != nil {
+		return nil, "", err
+	}
+	if f.NArg() != 0 || len(p.Rules) == 0 {
+		return nil, "", errors.New("specify each permission with --allow 'METHOD /path'")
+	}
+	lines := append([]string{p.Duration, p.Uses, *reason}, p.Rules...)
+	for _, line := range lines {
+		if strings.Contains(line, "\n") {
+			return nil, "", errors.New("expected one line per argument")
+		}
+	}
+	text := strings.Join(lines, "\n")
+	parsed, err := Parse(text)
+	return parsed, text, err
 }
 
 // A line protocol keeps the scope displayed at review identical to the one stored.

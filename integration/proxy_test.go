@@ -86,7 +86,7 @@ func TestRemoteBoundary(t *testing.T) {
 	}
 	env := gatewayEnv(t, edge)
 	fail(append(env, "CLAVIGO_SOCKET="), "choose either", "status")
-	for _, args := range [][]string{{"review"}, {"unlock"}, {"vault", "init"}, {"run", "--secret", "builds:TOKEN", "--", "true"}, {"materialize", "builds", "/tmp/key"}} {
+	for _, args := range [][]string{{"access", "review"}, {"unlock"}, {"server", "init"}, {"run", "--secret", "builds:TOKEN", "--", "true"}, {"secrets", "materialize", "builds", "/tmp/key"}} {
 		fail(env, "API clients only", args...)
 	}
 	fail(env[:1:1], "certificate", "status")
@@ -163,14 +163,14 @@ func TestApplicationProxy(t *testing.T) {
 		}
 		return string(out)
 	}
-	admin("", "vault", "init")
+	admin("", "server", "init")
 	admin(first, "secrets", "put", "builds")
 	admin(second, "secrets", "put", "reports")
-	admin("", "resources", "api", "builds", "builds", "value", buildAPI.URL)
-	admin("", "resources", "api", "alternate", "reports", "value", buildAPI.URL)
-	admin("", "resources", "api", "reports", "reports", "value", report.URL)
-	admin("", "grants", "add", "builds", "identity:worker", "30m", "1", "GET /v1/builds")
-	admin("", "grants", "add", "alternate", "identity:worker", "30m", "1", "GET /v1/builds")
+	admin("", "server", "resources", "add", "builds", "builds", "value", buildAPI.URL)
+	admin("", "server", "resources", "add", "alternate", "reports", "value", buildAPI.URL)
+	admin("", "server", "resources", "add", "reports", "reports", "value", report.URL)
+	admin("", "access", "grant", "builds", "identity:worker", "--duration", "30m", "--allow", "GET /v1/builds")
+	admin("", "access", "grant", "alternate", "identity:worker", "--duration", "30m", "--allow", "GET /v1/builds")
 	d := startBroker(t, binary, "fixture-", []string{"builds", "reports", "alternate"}, append(env, "SSL_CERT_FILE="+ca, "CLAVIGO_PROXY_LISTEN=127.0.0.1:0", `CLAVIGO_CLIENTS={"worker":"local-test-client","observer":"second-client"}`, `CLAVIGO_CONTEXTS={"observer":{"projects":["bakery"]}}`)...)
 	if d.proxy == "" {
 		t.Fatal("missing proxy address")
@@ -274,11 +274,11 @@ func TestApplicationProxy(t *testing.T) {
 	curl(clientToken, "", "broker: 409 Conflict", buildAPI.URL+"/v1/builds")
 	curl("second-client", "", "broker: 403 Forbidden", buildAPI.URL+"/v1/builds")
 	curl(clientToken, "", "broker: 404 Not Found", "https://unregistered.invalid/v1/builds")
-	if builds.Load() != 0 || strings.Count(admin("", "grants", "list"), `"remaining":1`) != 2 {
+	if builds.Load() != 0 || strings.Count(admin("", "access", "list", "--all"), `"remaining":1`) != 2 {
 		t.Fatal("ambiguous route consumed a grant")
 	}
 	// The project sees only one of the two bindings for this same host.
-	admin("", "grants", "add", "builds", "project:bakery", "30m", "1", "GET /v1/builds")
+	admin("", "access", "grant", "builds", "project:bakery", "--duration", "30m", "--allow", "GET /v1/builds")
 	start, _ := http.NewRequestWithContext(t.Context(), "POST", "http://clavigo/sessions", strings.NewReader(`{"project":"bakery","duration":"1m"}`))
 	start.Header.Set("Authorization", "Bearer second-client")
 	session, err := unixTransport(d.socket).RoundTrip(start)
@@ -308,7 +308,7 @@ func TestApplicationProxy(t *testing.T) {
 	curl(clientToken, "", "broker: 400 Bad Request", url, "--json", "not-json")
 	curl(clientToken, "", `{"saved":true}`, url, "-d", payload)
 	send(route, "POST", clientToken, payload, 201, `{"saved":true}`)
-	if !regexp.MustCompile(`"resource":"reports"[^\n]*"remaining":1}`).MatchString(admin("", "grants", "list")) {
+	if !regexp.MustCompile(`"resource":"reports"[^\n]*"remaining":1}`).MatchString(admin("", "access", "list", "--all")) {
 		t.Fatal("expected one remaining use")
 	}
 	clientEnv = remote
@@ -352,16 +352,16 @@ func TestApplicationProxy(t *testing.T) {
 			t.Fatalf("invalid arguments not rejected locally: %v", args)
 		}
 	}
-	admin("", "resources", "unbind", "alternate")
+	admin("", "server", "resources", "remove", "alternate")
 	admin(first+"-rotated", "secrets", "put", "builds")
 	rotated.Store(true)
-	admin("", "grants", "add", "builds", "identity:worker", "30m", "4", "GET /v1/builds", "GET /redirect", "GET /missing")
+	admin("", "access", "grant", "builds", "identity:worker", "--duration", "30m", "--uses", "4", "--allow", "GET /v1/builds", "--allow", "GET /redirect", "--allow", "GET /missing")
 	send(host+"/v1/builds", "GET", clientToken, "", 200, "builds")
 	send("builds/redirect", "GET", clientToken, "", 307, "")
 	curl(clientToken, "", "builds", buildAPI.URL+"/v1/builds")
 	curl(clientToken, "", "upstream: 404 Not Found; use consumed", buildAPI.URL+"/missing")
 	// The child must use the same gateway and a session, not the parent token.
-	child := saved("session", "run", "--", binary, "status", "--json")
+	child := saved("run", "--session", "--", binary, "status", "--json")
 	out, err := child.Output()
 	var state struct{ Broker, Socket, Identity, Session string }
 	if err != nil || json.Unmarshal(out, &state) != nil || state.Broker != edge.URL || state.Socket != "" || state.Identity != "worker" || state.Session == "" {

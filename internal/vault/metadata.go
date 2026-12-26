@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"text/tabwriter"
+	"time"
 )
 
 type summary struct {
@@ -110,16 +111,30 @@ func showSecrets(db reader, out io.Writer, action, path string, asJSON bool) err
 func inspectSecret(db reader, out io.Writer, path string, asJSON bool) error {
 	var s struct {
 		summary
-		ID          string   `json:"id"`
-		Description string   `json:"description"`
-		Fields      []string `json:"fields"`
-		Resources   []string `json:"resources"`
+		ID             string   `json:"id"`
+		Description    string   `json:"description"`
+		Fields         []string `json:"fields"`
+		Resources      []string `json:"resources"`
+		Pinned         int      `json:"pinned_grants"`
+		Following      int      `json:"following_grants"`
+		LastDisclosure string   `json:"last_project_disclosure,omitempty"`
 	}
 	var names, resources []byte
-	err := db.QueryRow(`SELECT s.id,s.path,s.description,s.deleted,s.version,v.fields,
-  (SELECT json_group_array(name ORDER BY name) FROM resources WHERE secret=s.id)
-  FROM secrets s JOIN versions v ON v.secret=s.id AND s.version=v.version WHERE s.path=?`, path).
-		Scan(&s.ID, &s.Path, &s.Description, &s.Deleted, &s.Version, &names, &resources)
+	err := db.QueryRow(`WITH permissions(secret,follow) AS (
+  SELECT r.secret,a.version=0 FROM api_grants a JOIN resources r ON r.revision=a.revision
+  JOIN secrets s ON s.id=r.secret WHERE (a.version=0 OR a.version=s.version)
+    AND a.remaining!=0 AND (a.expires=0 OR a.expires>?2)
+  UNION ALL SELECT r.secret,0 FROM grants g JOIN resources r ON r.revision=g.revision WHERE g.expires>?2
+  UNION ALL SELECT s.id,p.follow FROM project_grants p JOIN secrets s ON s.path=?1
+    WHERE p.remaining!=0 AND (p.expires=0 OR p.expires>?2)
+    AND EXISTS(SELECT 1 FROM json_each(p.mappings) WHERE json_extract(value,'$.id')=s.id)
+ ) SELECT s.id,s.path,s.description,s.deleted,s.version,v.fields,
+  (SELECT json_group_array(name ORDER BY name) FROM resources WHERE secret=s.id),
+  (SELECT count(*) FROM permissions WHERE secret=s.id AND follow=0),
+  (SELECT count(*) FROM permissions WHERE secret=s.id AND follow=1),
+  coalesce((SELECT max(at) FROM events WHERE action='disclose' AND instr(object,s.id||'@')=1),'')
+  FROM secrets s JOIN versions v ON v.secret=s.id AND s.version=v.version WHERE s.path=?1`, path, time.Now().UnixNano()).
+		Scan(&s.ID, &s.Path, &s.Description, &s.Deleted, &s.Version, &names, &resources, &s.Pinned, &s.Following, &s.LastDisclosure)
 	if err != nil {
 		return err
 	}
@@ -140,6 +155,10 @@ func inspectSecret(db reader, out io.Writer, path string, asJSON bool) error {
 	if bindings == "" {
 		bindings = "none"
 	}
-	_, err = fmt.Fprintln(out, "Broker resources:", bindings)
+	fmt.Fprintln(out, "Broker resources:", bindings)
+	if s.LastDisclosure != "" {
+		fmt.Fprintln(out, "Last recorded project disclosure:", s.LastDisclosure)
+	}
+	_, err = fmt.Fprintf(out, "Rotation would invalidate %d pinned grants; %d follow replacements.\n", s.Pinned, s.Following)
 	return err
 }

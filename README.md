@@ -69,7 +69,7 @@ The label printer needs to authenticate directly. An agent investigating a faile
 
 ## Give an agent ten reads in fifteen minutes
 
-A build helper asks to read job results and rerun failed builds. The operator runs `clavigo review` in a trusted terminal, removes the rerun permission and sets a shared budget for both reads.
+A build helper asks to read job results and rerun failed builds. The operator runs `clavigo access review` in a trusted terminal, removes the rerun permission and sets a shared budget for both reads.
 
 ![The agent asks for three operations. The operator grants two reads for fifteen minutes and ten calls. A rerun is denied.](docs/figures/scoped-access.svg)
 

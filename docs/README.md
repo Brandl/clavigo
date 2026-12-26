@@ -67,7 +67,7 @@ The background broker runs for up to 30 minutes. Use does not reset the clock. R
 Register a fictional CI service and a dummy key. Neither registration nor review contacts the service.
 
 ```bash
-printf %s 'disposable-example' | clavigo resources api builds https://ci.example.com --unlock
+printf %s 'disposable-example' | clavigo server resources add builds https://ci.example.com --unlock
 clavigo status
 ```
 
@@ -85,7 +85,7 @@ clavigo access request builds --duration 30m --uses 50 \
   --allow 'GET /runs' --allow 'GET /runs/*/jobs' --allow 'POST /runs/*/rerun'
 ```
 
-**Operator terminal.** Leave the request waiting. In a second trusted terminal on the broker host, run `./clavigo review` from the repository. Enter your master password. If several requests are pending, select the matching one. Check the recipient, destination and credential version.
+**Operator terminal.** Leave the request waiting. In a second trusted terminal on the broker host, run `./clavigo access review` from the repository. Enter your master password. If several requests are pending, select the matching one. Check the recipient, destination and credential version.
 
 | Prompt | Answer | Effect |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ This optional walkthrough uses the standalone setup above. Enter a disposable Op
 
 ```bash
 clavigo secrets put providers/openai/dev
-clavigo resources bind openai-models providers/openai/dev value https://api.openai.com/v1/models
+clavigo server resources add --get openai-models providers/openai/dev value https://api.openai.com/v1/models
 clavigo unlock openai-models
 ```
 
@@ -129,7 +129,7 @@ clavigo access request openai-models --allow 'GET /v1/models' \
   --reason 'Check which models the project can use'
 ```
 
-Run `./clavigo review` in your second terminal. Check the authenticated client (`local`), the exact GET destination, the field `value` and the credential version. The reason is unverified. If asked to `disclose`, deny the request: that would hand the client the key itself.
+Run `./clavigo access review` in your second terminal. Check the authenticated client (`local`), the exact GET destination, the field `value` and the credential version. The reason is unverified. If asked to `disclose`, deny the request: that would hand the client the key itself.
 
 For this fixed GET, type `deny` to stop or `approve` to issue a one-use grant. After approval, make the call in the requester terminal:
 
@@ -155,17 +155,17 @@ export CLAVIGO_OPERATOR_FILE="$work/operator.json"
 export CLAVIGO_CLIENT_TOKEN_FILE="$work/build-helper"
 (umask 077; openssl rand -hex 32 > "$CLAVIGO_CLIENT_TOKEN_FILE")
 export CLAVIGO_CLIENTS="{\"build-helper\":\"$(cat "$CLAVIGO_CLIENT_TOKEN_FILE")\"}"
-clavigo init "$CLAVIGO_OPERATOR_FILE"
-clavigo vault init
+clavigo server init --operator "$CLAVIGO_OPERATOR_FILE"
+clavigo server init
 ```
 
 Keep this shell open. [Start the server and connect a client](ARCHITECTURE.md#server) or continue with the resource in your chosen guide. Never share the entire `$work` directory: it also holds the database and operator identity.
 
 ## Operator authentication
 
-Use standalone defaults or the broker’s `CLAVIGO_OPERATOR_FILE` in a private directory outside workload mounts. Each `clavigo review` authenticates over the adjacent owner-only socket and asks for the operator password. Never give it to the requester or enter it on a web page.
+Use standalone defaults or the broker’s `CLAVIGO_OPERATOR_FILE` in a private directory outside workload mounts. Each `clavigo access review` authenticates over the adjacent owner-only socket and asks for the operator password. Never give it to the requester or enter it on a web page.
 
-Select a pending request, or use `clavigo review ID` directly. Check the client, credential, destination and operation. Nothing is approved by default.
+Select a pending request, or use `clavigo access review ID` directly. Check the client, credential, destination and operation. Nothing is approved by default.
 
 | Request | Positive decision in the terminal |
 | --- | --- |

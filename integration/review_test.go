@@ -25,11 +25,11 @@ func (d deployment) review(t *testing.T, link, input string) string {
 
 func (d deployment) terminal(t *testing.T, link, pass, input string) (string, error) {
 	t.Helper()
-	id := strings.TrimPrefix(strings.TrimPrefix(link, "clavigo review "), "/approve/")
+	id := strings.TrimPrefix(strings.TrimPrefix(link, "clavigo access review "), "/approve/")
 	if id == link && link != "" {
 		t.Fatal("expected terminal review")
 	}
-	args := []string{"review"}
+	args := []string{"access", "review"}
 	if id != "" {
 		args = append(args, id)
 	}

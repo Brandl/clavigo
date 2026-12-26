@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"flag"
 	"io"
 	"strings"
 	"time"
@@ -23,12 +24,10 @@ func (v *vault) addGrant(resource, subject string, args []string) error {
 	if !scope.ValidSubject(subject) {
 		return errors.New("expected global or comma-separated kind:name conditions")
 	}
-	for _, arg := range args {
-		if strings.Contains(arg, "\n") {
-			return errors.New("expected one line per argument")
-		}
-	}
-	p, err := scope.Parse(args[0] + "\n" + args[1] + "\noperator\n" + strings.Join(args[2:], "\n"))
+	f := flag.NewFlagSet("access grant", flag.ContinueOnError)
+	follow := f.Bool("follow-rotation", false, "")
+	reason := "operator"
+	p, _, err := scope.Options(f, args, &reason)
 	if err != nil {
 		return err
 	}
@@ -40,7 +39,7 @@ func (v *vault) addGrant(resource, subject string, args []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = r.grant(rand.Text(), scope.Context{Client: "operator"}, "@"+subject, "", version, *p, false, time.Time{})
+	_, err = r.grant(rand.Text(), scope.Context{Client: "operator"}, "@"+subject, "", version, *p, *follow, time.Time{})
 	return err
 }
 

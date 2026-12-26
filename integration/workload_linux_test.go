@@ -105,7 +105,7 @@ func TestWorkload(t *testing.T) {
 		}
 		defer os.RemoveAll(dir)
 		target := filepath.Join(dir, "credential")
-		cmd := func() *exec.Cmd { return client("materialize", "example", target) }
+		cmd := func() *exec.Cmd { return client("secrets", "materialize", "example", target) }
 		if _, _, err := d.approvedCommand(t, cmd(), decide("disclose")); err != nil {
 			t.Fatal(err)
 		}
@@ -122,7 +122,7 @@ func TestWorkload(t *testing.T) {
 		}
 		var fs unix.Statfs_t
 		if unix.Statfs("/var/tmp", &fs) == nil && fs.Type != unix.TMPFS_MAGIC {
-			if out, err := client("materialize", "example", "/var/tmp/clavigo-test").CombinedOutput(); err == nil || !strings.Contains(string(out), "tmpfs") {
+			if out, err := client("secrets", "materialize", "example", "/var/tmp/clavigo-test").CombinedOutput(); err == nil || !strings.Contains(string(out), "tmpfs") {
 				t.Fatal("accepted disk-backed output")
 			}
 		}

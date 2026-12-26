@@ -108,7 +108,7 @@ func TestStandalone(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(bearer, "secrets", "put", "bakery/ci")
-	run("", "resources", "api", "builds", "bakery/ci", endpoint)
+	run("", "server", "resources", "add", "builds", "bakery/ci", endpoint)
 	backup := filepath.Join(home, "snapshot")
 	run("", "vault", "backup", backup)
 	restored := filepath.Join(home, "restored.db")
@@ -164,10 +164,10 @@ func TestStandalone(t *testing.T) {
 	if unlock(command("unlock", "builds"), password).Run() == nil {
 		t.Fatal("duplicate unlock")
 	}
-	if out, err := command("session", "run", "--", binary, "status", "--json").Output(); err != nil || !strings.Contains(string(out), `"mode":"connected"`) || !strings.Contains(string(out), `"session":`) {
+	if out, err := command("run", "--session", "--", binary, "status", "--json").Output(); err != nil || !strings.Contains(string(out), `"mode":"connected"`) || !strings.Contains(string(out), `"session":`) {
 		t.Fatal("session did not report connected identity")
 	}
-	if command("session", "run", "--", binary, "lock").Run() == nil {
+	if command("run", "--session", "--", binary, "lock").Run() == nil {
 		t.Fatal("session switched to standalone control")
 	}
 	status(true)
@@ -179,7 +179,7 @@ func TestStandalone(t *testing.T) {
 			t.Fatal("mixed explicit and standalone settings")
 		}
 	}
-	if out, err := unlock(command("session", "run", "--", "/bin/true"), password).CombinedOutput(); err == nil || !strings.Contains(string(out), "CLAVIGO_PASSWORD_FD") {
+	if out, err := unlock(command("run", "--session", "--", "/bin/true"), password).CombinedOutput(); err == nil || !strings.Contains(string(out), "CLAVIGO_PASSWORD_FD") {
 		t.Fatal("client accepted an administrator password descriptor")
 	}
 	denied, err := command("curl", endpoint+"/runs").CombinedOutput()
@@ -212,7 +212,7 @@ func TestStandalone(t *testing.T) {
 	stop()
 	// The short form creates both records, or neither. It never rotates a path.
 	register := func(name, value string, serve bool) (string, error) {
-		args := []string{"resources", "api", name, endpoint}
+		args := []string{"server", "resources", "add", name, endpoint}
 		if serve {
 			args = append(args, "--unlock")
 		}
@@ -252,7 +252,7 @@ func TestStandalone(t *testing.T) {
 	if _, err := register("quick", "new-disposable-bearer", true); err == nil {
 		t.Fatal("overwrote API")
 	}
-	run("", "resources", "unbind", "quick")
+	run("", "server", "resources", "remove", "quick")
 	if _, err := register("quick", "new-disposable-bearer", true); err == nil || !strings.Contains(run("", "secrets", "inspect", "quick", "--json"), `"version":1`) {
 		t.Fatal("rotated an existing secret")
 	}

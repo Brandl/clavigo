@@ -55,17 +55,17 @@ func TestDirectVault(t *testing.T) {
 		}
 		return string(out)
 	}
-	run(host, true, "", "vault", "init")
+	run(host, true, "", "server", "init")
 	enroll := func(name string, flags ...string) string {
 		machine, _ := machineFile(t)
 		data, _ := os.ReadFile(machine)
 		block, _ := pem.Decode(data)
-		run(host, true, "", append([]string{"machines", "enroll", name, write(name+".crt", pem.EncodeToMemory(block))}, flags...)...)
+		run(host, true, "", append([]string{"server", "machines", "enroll", name, write(name+".crt", pem.EncodeToMemory(block))}, flags...)...)
 		return machine
 	}
 	a := enroll("store", "--manage", "shared", "--audit")
 	b := enroll("stock")
-	srv := exec.CommandContext(ctx, bin, "server")
+	srv := exec.CommandContext(ctx, bin, "server", "start")
 	srv.Env = append(host, "CLAVIGO_TLS_LISTEN=127.0.0.1:0", "CLAVIGO_TLS_FILE="+pair, `CLAVIGO_CLIENTS={"store":"store-fixture","stock":"stock-fixture"}`)
 	stderr, _ := srv.StderrPipe()
 	if err := srv.Start(); err != nil {
@@ -105,7 +105,7 @@ func TestDirectVault(t *testing.T) {
 	}
 	approve := func(name, decision string, opts ...string) {
 		t.Helper()
-		args := append([]string{"grants", "borrow", name, dir}, opts...)
+		args := append([]string{"access", "grant", "--borrow", name, dir}, opts...)
 		cmd := exec.CommandContext(ctx, bin, append(args, "KEY="+path)...)
 		cmd.Env = host
 		tty, err := pty.Start(cmd)
@@ -138,13 +138,17 @@ func TestDirectVault(t *testing.T) {
 	for _, env := range [][]string{store, stock} {
 		launch(env, true, "sample-old")
 	}
+	metadata := run(store, true, "", "secrets", "inspect", path, "--json")
+	if !strings.Contains(metadata, `"following_grants":2`) || !strings.Contains(metadata, `"pinned_grants":0`) || !strings.Contains(metadata, `"last_project_disclosure"`) {
+		t.Fatal("wrong rotation impact")
+	}
 	run(store, true, "sample-new", "secrets", "put", path)
 	for _, env := range [][]string{store, stock} {
 		launch(env, true, "sample-new")
 	}
 	// A child cannot use the permanent machine grant. Hold it open for a
 	// separate operator decision, then verify end-of-session cleanup.
-	child := exec.CommandContext(ctx, bin, "session", "run", "--isolated", "--", "/bin/sh", "-c", `
+	child := exec.CommandContext(ctx, bin, "run", "--session", "--isolated", "--", "/bin/sh", "-c", `
  "$1" run -- /bin/true && exit 1
  "$1" secrets list && exit 1
  "$1" status --json || exit 1
@@ -168,7 +172,7 @@ func TestDirectVault(t *testing.T) {
 	if err := child.Wait(); err != nil {
 		t.Fatal("session handoff", err)
 	}
-	if strings.Contains(run(host, true, "", "grants", "list"), status.Session) {
+	if strings.Contains(run(host, true, "", "access", "list", "--all"), status.Session) {
 		t.Fatal("session grant survived cleanup")
 	}
 	audit := run(store, true, "", "vault", "audit", "--identity", "stock", "--action", "disclose", "--since", "1h", "--json")
@@ -184,18 +188,18 @@ func TestDirectVault(t *testing.T) {
 	if json.Unmarshal([]byte(run(stock, true, "", "access", "list", "--json")), &access) != nil || len(access.Grants) != 1 {
 		t.Fatal("expected a live project grant")
 	}
-	run(host, true, "", "grants", "revoke", access.Grants[0].ID)
+	run(host, true, "", "access", "revoke", access.Grants[0].ID)
 	launch(stock, false, "sample-new")
 	snapshot := filepath.Join(dir, "snapshot")
 	run(host, true, "", "vault", "backup", snapshot)
 	recovery := []string{"CLAVIGO_VAULT=" + dir + "/restored.db", host[1]}
 	run(recovery, true, "", "vault", "restore", snapshot)
-	for _, group := range []string{"machines", "grants"} {
-		if run(recovery, true, "", group, "list") != "" {
+	for _, group := range [][]string{{"server", "machines", "list"}, {"access", "list", "--all"}} {
+		if run(recovery, true, "", group...) != "" {
 			t.Fatal("authority survived restore")
 		}
 	}
-	run(host, true, "", "machines", "revoke", "stock")
+	run(host, true, "", "server", "machines", "revoke", "stock")
 	run(stock, false, "", "status")
 	launch(stock, false, "sample-new")
 }

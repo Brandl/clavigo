@@ -62,14 +62,14 @@ func TestVaultLifecycle(t *testing.T) {
 		}
 		io.WriteString(w, models)
 	})
-	cli("", true, "vault", "init")
-	cli("", false, "vault", "init")
+	cli("", true, "server", "init")
+	cli("", false, "server", "init")
 	if !strings.Contains(cli("", true, "secrets", "list"), "No secrets yet") || strings.TrimSpace(cli("", true, "secrets", "list", "--json")) != "[]" {
 		t.Fatal("empty vault output")
 	}
 	cli("", false, "secrets", "history", "absent")
 	put("openai", first)
-	cli("", true, "resources", "bind", "openai-models", "openai", "token", endpoint)
+	cli("", true, "server", "resources", "add", "--get", "openai-models", "openai", "token", endpoint)
 	const name = "providers/openai/dev"
 	cli("", true, "secrets", "move", "openai", name)
 	var info struct {
@@ -115,7 +115,7 @@ func TestVaultLifecycle(t *testing.T) {
 		}
 	}
 	d := launch()
-	cli("", false, "grants", "add", "openai-models", "global", "5m", "1", "GET /v1/models")
+	cli("", false, "access", "grant", "openai-models", "global", "--allow", "GET /v1/models")
 	approve(d)
 	d.stop()
 	d = launch()
@@ -160,8 +160,8 @@ func TestVaultLifecycle(t *testing.T) {
 	key = recoveryKey
 	cli("", true, "vault", "restore", backup)
 	cli("", false, "vault", "restore", backup)
-	cli("", true, "resources", "list")
-	blocked := exec.CommandContext(t.Context(), binary, "server", "openai-models")
+	cli("", true, "server", "resources", "list")
+	blocked := exec.CommandContext(t.Context(), binary, "server", "start", "openai-models")
 	blocked.Env = append(env(), "CLAVIGO_SOCKET="+filepath.Join(dir, "blocked.sock"), `CLAVIGO_CLIENTS={"build-helper":"local-test-client"}`)
 	if data, err := blocked.CombinedOutput(); err == nil || !bytes.Contains(data, []byte("restore review")) {
 		t.Fatal("restored broker did not require review")
@@ -175,7 +175,7 @@ func TestVaultLifecycle(t *testing.T) {
 		t.Fatalf("unexpected upstream calls: %d", calls.Load())
 	}
 
-	cli("", true, "resources", "bind", "worker", name, "other", "--disclose")
+	cli("", true, "server", "resources", "add", "worker", name, "other", "--disclose")
 	worker := startBroker(t, binary, other, []string{"worker"}, env()...)
 	cmd := exec.CommandContext(t.Context(), binary, "run", "--secret", "worker:APP_KEY", "--", "/bin/sh", "-c", `printf %s "$APP_KEY" | sha256sum`)
 	cmd.Env = []string{"CLAVIGO_SOCKET=" + worker.socket, "CLAVIGO_CLIENT_TOKEN=" + clientToken, "PATH=/usr/bin:/bin"}
@@ -212,8 +212,8 @@ func TestVaultLifecycle(t *testing.T) {
 			t.Fatal("handoff did not match approval")
 		}
 	}
-	cli("", true, "resources", "unbind", "worker")
-	cli("", true, "resources", "unbind", "openai-models")
+	cli("", true, "server", "resources", "remove", "worker")
+	cli("", true, "server", "resources", "remove", "openai-models")
 	cli("", true, "secrets", "delete", name)
 	if out := cli("", true, "secrets", "list", "providers"); !strings.Contains(out, name) || !strings.Contains(out, "deleted") || !strings.Contains(out, "VERSION") {
 		t.Fatal("deleted secret not visible in list")
@@ -225,9 +225,9 @@ func TestVaultLifecycle(t *testing.T) {
 	if err := json.Unmarshal([]byte(cli("", true, "secrets", "list", "providers", "--json")), &listed); err != nil || len(listed) != 1 || listed[0].Path != name || !listed[0].Deleted {
 		t.Fatal("unexpected JSON list")
 	}
-	cli("", false, "resources", "bind", "worker", name, "other", "--disclose")
+	cli("", false, "server", "resources", "add", "worker", name, "other", "--disclose")
 	cli("", true, "secrets", "restore", name)
-	cli("", true, "resources", "bind", "worker", name, "other", "--disclose")
+	cli("", true, "server", "resources", "add", "worker", name, "other", "--disclose")
 
 	worker.stop()
 	d.stop()
@@ -261,7 +261,7 @@ func TestVaultLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(cli("", false, "resources", "list"), "unsupported or unreadable vault schema") {
+	if !strings.Contains(cli("", false, "server", "resources", "list"), "unsupported or unreadable vault schema") {
 		t.Fatal("expected schema rejection")
 	}
 	after, err := os.ReadFile(db)

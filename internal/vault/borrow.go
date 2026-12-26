@@ -50,13 +50,11 @@ func projectSnapshot(db reader, refs map[string]string) (map[string]projectRef, 
 func (v *vault) approveProject(args []string) error {
 	name, dir := args[0], args[1]
 	f := flag.NewFlagSet("borrow", flag.ContinueOnError)
-	f.SetOutput(io.Discard)
 	profile := f.String("profile", "", "")
 	session := f.String("session", "", "")
 	follow := f.Bool("follow-rotation", false, "")
 	limits := scope.Proposal{}
-	f.StringVar(&limits.Duration, "duration", "5m", "")
-	f.StringVar(&limits.Uses, "uses", "1", "")
+	limits.LimitFlags(f)
 	if f.Parse(args[2:]) != nil || !credential.ValidName(name) || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || strings.ContainsFunc(dir, unicode.IsControl) || *profile != "" && !credential.ValidName(*profile) {
 		return errors.New(Usage)
 	}
