@@ -25,10 +25,11 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
 
 ## v0.4 — Managed keys and signing
 
-- [ ] Generate typed Ed25519 keys inside the vault. Ship the schema migration through `clavigo update`.
-  - [ ] Prevent private-key export through borrowing, materialization, API bindings or type changes. Document the software custody boundary.
-  - [ ] Support versioned public keys, rotation, retirement and revocation without reactivating old signing authority.
-- [ ] Add `crypto sign`, `crypto verify` and `crypto public-key`. Keep permissions and operator review under `access`.
+- [x] ~~Generate typed Ed25519 keys inside the vault and migrate schemas 3 and 4 through `clavigo update`.~~ (1a77f4b)
+  - [x] ~~Exclude managed keys from ordinary disclosure and mutation, and document software custody limits.~~ (1a77f4b)
+  - [x] ~~Support versioned `crypto public-key` export, rotation, retirement and revocation.~~ (1a77f4b)
+  - [ ] Prevent stale recovery snapshots from restoring signing authority. Test reconciliation against independent revocation records.
+- [ ] Add `crypto sign` and `crypto verify`. Keep permissions and operator review under `access`.
   - [ ] Bind each approval to the exact payload, key version, recipient and purpose. Reject substitutions, expired decisions and replay.
   - [ ] Separate generic detached signing from constrained release-manifest signing. Record attributable decisions without storing payloads in audit metadata.
 - [ ] Use Clavigo to sign its own releases only after independent review and recovery testing.
