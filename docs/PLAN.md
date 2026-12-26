@@ -120,6 +120,7 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 
 - [x] ~~Use one explicit terminal disclosure prompt and a one-minute decision window for personal launches and independently approved handoffs.~~ (a916928)
 - [x] ~~Group personal disclosures by launch, connect broker approvals to consumption and record explicit denials. Support human and filtered JSON Lines audit views.~~ (a916928)
+- [x] ~~Record restricted command labels for `run`, distinguish client reports from local observations and warn about supplied credentials in arguments.~~ (23bc1ec)
 - [ ] Allow explicitly scoped reuse within a bounded development session without caching administrative authentication.
   - [ ] Bind borrowing to the reviewed recipient, mappings and versions. Recheck expiry, remaining launches and revocation before every handoff.
   - [ ] Show the active permissions and remaining budgets together. Never imply that ending a session recalls released credentials.
