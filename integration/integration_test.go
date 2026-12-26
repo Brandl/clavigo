@@ -298,9 +298,9 @@ func TestRelay(t *testing.T) {
 		case 1:
 			io.WriteString(w, models)
 		case 2:
-			http.Redirect(w, r, "/elsewhere", 307)
+			http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
 		default:
-			http.Error(w, bearer, 401)
+			http.Error(w, bearer, http.StatusUnauthorized)
 		}
 	})
 	binary := build(t)

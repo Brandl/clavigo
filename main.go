@@ -39,7 +39,7 @@ const usage = `usage: clavigo --version
        clavigo materialize NAME PATH
 ` + vault.Usage
 
-var unknownCommand = errors.New("unknown command; see clavigo --help")
+var errUnknownCommand = errors.New("unknown command; see clavigo --help")
 
 func commandHelp(command string) error {
 	if command == "import" {
@@ -55,14 +55,14 @@ func commandHelp(command string) error {
 		}
 	}
 	if len(lines) == 0 {
-		return unknownCommand
+		return errUnknownCommand
 	}
 	fmt.Println(strings.Join(lines, "\n"))
 	switch command {
 	case "secrets":
 		fmt.Println("\nList, inspect and history show metadata only. Use --json for automation.")
 	case "run":
-		fmt.Println("\nPersonal runs read clavigo.toml and require your master password and disclosure confirmation.\n--secret requests one credential from a broker instead.\n--report-command permits sending arguments to that broker for redaction and audit. Unrelated secrets may be visible.")
+		fmt.Println("\nPersonal runs read clavigo.toml and require your master password and disclosure confirmation.\n--profile selects only that table and a minimal shell environment, not the default mappings.\n--secret requests one credential from a broker instead.\n--report-command permits sending arguments to that broker for redaction and audit. Unrelated secrets may be visible.")
 	case "status":
 		fmt.Println("\nShows broker availability, not permission to read a secret or call an API.")
 	}
@@ -126,7 +126,7 @@ func run(argv []string) error {
 		return errors.New(usage)
 	case cmd == "import" || cmd == "run" && first != "--secret":
 		if cmd == "import" && (n != 2 || first == "" || args[1] == "" || strings.HasPrefix(first, "-") || strings.HasPrefix(args[1], "-")) {
-			return errors.New(importHelp)
+			return errors.New("usage: " + importUsage + "; see clavigo import --help")
 		}
 		if passwordFD {
 			return errors.New("project commands require a trusted terminal, not CLAVIGO_PASSWORD_FD")
@@ -200,7 +200,7 @@ func run(argv []string) error {
 	case "server", "_serve", "lock", "unlock", "status":
 		// Lifecycle commands do not require a live broker.
 	default:
-		return unknownCommand
+		return errUnknownCommand
 	}
 	if passwordFD && cmd != "server" && cmd != "unlock" && cmd != "_serve" {
 		return errors.New("do not supply CLAVIGO_PASSWORD_FD to a client command")

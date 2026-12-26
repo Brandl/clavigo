@@ -40,16 +40,16 @@ func Run(socket, spec string, args []string, report bool) error {
 	if err != nil {
 		return err
 	}
-	return Exec(binary, args, map[string][]byte{variable: value})
+	return Exec(binary, args, map[string][]byte{variable: value}, nil)
 }
 
 // Exec replaces inherited values and strips Clavigo configuration in both delivery modes.
-func Exec(binary string, args []string, values map[string][]byte) error {
+func Exec(binary string, args []string, values map[string][]byte, inherit func(string) bool) error {
 	env := os.Environ()
 	keep := env[:0]
 	for _, entry := range env {
 		key, _, _ := strings.Cut(entry, "=")
-		if _, replace := values[key]; !replace && !strings.HasPrefix(key, "CLAVIGO_") {
+		if _, replace := values[key]; !replace && !strings.HasPrefix(key, "CLAVIGO_") && (inherit == nil || inherit(key)) {
 			keep = append(keep, entry)
 		}
 	}

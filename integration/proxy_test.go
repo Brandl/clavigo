@@ -52,7 +52,7 @@ func TestApplicationProxy(t *testing.T) {
 			w.Header().Set("Clavigo-Resource", "forged")
 			http.Error(w, "private upstream error", 404)
 		case "/redirect":
-			http.Redirect(w, r, report.URL+"/v1/reports", 307)
+			http.Redirect(w, r, report.URL+"/v1/reports", http.StatusTemporaryRedirect)
 		default:
 			t.Error("unexpected upstream path")
 		}

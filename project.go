@@ -124,14 +124,37 @@ func importProject(prefix, file string) error {
 	return nil
 }
 
-func projectRefs(profile string) (string, map[string]string, error) {
-	dir, err := filepath.Abs(".")
+type project struct {
+	path    string
+	refs    map[string]string
+	managed map[string]bool
+	named   bool
+}
+
+// A production mapping omitted from the selected profile must not reappear
+// through the parent shell. Named profiles also exclude undeclared app settings.
+func (p project) inherit(name string) bool {
+	if p.managed[name] {
+		return false
+	}
+	if !p.named {
+		return true
+	}
+	switch name {
+	case "HOME", "PATH", "LANG", "TERM", "TMPDIR", "USER", "SHELL", "TZ":
+		return true
+	}
+	return false
+}
+
+func projectRefs(profile string) (*project, error) {
+	dir, err := os.Getwd()
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	dir, err = filepath.EvalSymlinks(dir)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	for {
 		path := filepath.Join(dir, vault.Manifest)
@@ -139,29 +162,38 @@ func projectRefs(profile string) (string, map[string]string, error) {
 		if os.IsNotExist(err) {
 			parent := filepath.Dir(dir)
 			if parent == dir {
-				return "", nil, errors.New("no clavigo.toml found; run clavigo import PREFIX .env in the project directory")
+				return nil, errors.New("no clavigo.toml found; run clavigo import PREFIX .env in the project directory")
 			}
 			dir = parent
 			continue
 		}
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		var config struct {
 			Env      map[string]string            `toml:"env"`
 			Profiles map[string]map[string]string `toml:"profiles"`
 		}
 		if toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&config) != nil {
-			return "", nil, fmt.Errorf("invalid %+q; expected [env] or [profiles.NAME] with variable-to-path mappings", path)
+			return nil, fmt.Errorf("invalid %+q; expected [env] or [profiles.NAME] with variable-to-path mappings", path)
 		}
 		refs := config.Env
 		if profile != "" {
 			refs = config.Profiles[profile]
 		}
 		if len(refs) == 0 {
-			return "", nil, errors.New("missing or empty environment in clavigo.toml; check [env] or the selected profile")
+			return nil, errors.New("missing or empty environment in clavigo.toml; check [env] or the selected profile")
 		}
-		return path, refs, nil
+		managed := make(map[string]bool)
+		for name := range config.Env {
+			managed[name] = true
+		}
+		for _, mappings := range config.Profiles {
+			for name := range mappings {
+				managed[name] = true
+			}
+		}
+		return &project{path, refs, managed, profile != ""}, nil
 	}
 }
 
@@ -179,7 +211,7 @@ func runProject(args []string) error {
 	if err != nil {
 		return err
 	}
-	path, refs, err := projectRefs(profile)
+	p, err := projectRefs(profile)
 	if err != nil {
 		return err
 	}
@@ -188,11 +220,13 @@ func runProject(args []string) error {
 		return errors.New("personal disclosure requires a trusted terminal")
 	}
 	defer tty.Close()
-	fmt.Fprintf(tty, "Project: %+q\nExecutable: %+q\n", path, binary)
-	if profile != "" {
-		fmt.Fprintln(tty, "Profile:", profile)
+	fmt.Fprintf(tty, "Project: %+q\nExecutable: %+q\n", p.path, binary)
+	if p.named {
+		fmt.Fprintln(tty, "Profile:", profile, "(minimal shell environment; no inherited application variables)")
+	} else {
+		fmt.Fprintln(tty, "Default environment: inherits shell variables not managed by this manifest.")
 	}
-	values, err := vault.DiscloseProject(refs, args, func(review []vault.ProjectSecret, until time.Time) (bool, error) {
+	values, err := vault.DiscloseProject(p.refs, args, func(review []vault.ProjectSecret, until time.Time) (bool, error) {
 		fmt.Fprintf(tty, "One launch. Decide before: %s\n", until.UTC().Format(time.RFC3339))
 		for _, s := range review {
 			fmt.Fprintf(tty, "  %s <- %+q (version %d)\n", s.Name, s.Path, s.Version)
@@ -202,5 +236,5 @@ func runProject(args []string) error {
 	if err != nil {
 		return err
 	}
-	return client.Exec(binary, args, values)
+	return client.Exec(binary, args, values, p.inherit)
 }

@@ -50,7 +50,7 @@ func testIssuer(t *testing.T, subject *atomic.Value) *httptest.Server {
 		}
 		code := rand.Text()
 		codes.Store(code, q)
-		http.Redirect(w, r, q.Get("redirect_uri")+"?"+url.Values{"code": {code}, "state": {q.Get("state")}}.Encode(), 303)
+		http.Redirect(w, r, q.Get("redirect_uri")+"?"+url.Values{"code": {code}, "state": {q.Get("state")}}.Encode(), http.StatusSeeOther)
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		v, ok := codes.LoadAndDelete(r.PostFormValue("code"))

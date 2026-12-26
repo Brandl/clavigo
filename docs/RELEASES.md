@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Security review](CONFIDENTIALITY.md)
 
-Use a disposable vault and test credentials. Alpha versions may change the CLI and vault format without migration. A release number is not a vault schema version or a security certification.
+Use a disposable vault and test credentials. This build requires vault schema 3. Older vaults and snapshots are rejected, not upgraded. Keep the matching binary and key for any old data.
 
 ## Choose an archive
 

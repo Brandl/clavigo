@@ -181,6 +181,6 @@ Only OpenID Connect enables the browser listener, default `127.0.0.1:8787` (`CLA
 
 ## Verify the build
 
-After `go mod download`, run `CGO_ENABLED=0 GOPROXY=off go test -count=1 ./...` and `CGO_ENABLED=0 GOPROXY=off go vet ./...`. The [integration suite](../integration) builds the CLI and runs real local services. [Podman](WORKLOADS.md#start-a-process) and live provider tests are opt-in.
+[Run the offline checks](../.github/CONTRIBUTING.md#run-the-checks). The [integration suite](../integration) builds the CLI and runs real local services. [Podman](WORKLOADS.md#start-a-process) and live provider tests are opt-in.
 
 For the live test, set `CLAVIGO_TEST_OPENAI_KEY` securely and run `go test -count=1 -run '^TestOpenAI$' ./integration -live-openai`. The test approves its own model listing. It does not run inference.

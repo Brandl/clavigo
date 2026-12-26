@@ -88,12 +88,15 @@ func TestPersonalProject(t *testing.T) {
 	if err := os.Remove(".env"); err != nil {
 		t.Fatal(err)
 	}
+	env = append(env, "POSTGRES_Password=disposable-production", "DATABASE_URL=disposable-undeclared", "PROD_ONLY=disposable-prod", "EDITOR=ordinary", "LANG=disposable-other-profile")
+	write("clavigo.toml", manifest+"\n[profiles.production]\nPROD_ONLY='production/only'\n")
 	mkdir("src")
 	t.Chdir("src")
 	write("shipping.sh", `set -eu
 [ "$SHIPPING_KEY" = disposable-one ]
 [ "$POSTGRES_Password" = disposable-db ]
-[ -z "${CLAVIGO_VAULT+x}${CLAVIGO_KEY_FILE+x}" ]
+[ -z "${CLAVIGO_VAULT+x}${CLAVIGO_KEY_FILE+x}${PROD_ONLY+x}" ]
+[ "$EDITOR" = ordinary ]
 echo delivered`)
 	if out, err := runTerminal(t, binary, env, "incorrect test passphrase", "disclose", "run", "--", "sh", "shipping.sh"); err == nil || strings.Contains(out, "SHIPPING_KEY") || strings.Contains(out, "delivered") {
 		t.Fatal("wrong password reached review or execution")
@@ -109,15 +112,18 @@ echo delivered`)
 		t.Fatal("missing delivery or review")
 	}
 	admin("disposable-two", "secrets", "put", shipping)
-	write("clavigo.toml", "[profiles.test]\nSHIPPING_KEY = 'machineA/backup/SHIPPING_KEY'\n")
-	write("labels.sh", `test "$SHIPPING_KEY" = disposable-two && test -z "${POSTGRES_Password+x}"`)
+	write("clavigo.toml", "[env]\nPOSTGRES_Password='production/db'\n[profiles.production]\nLANG='production/lang'\n[profiles.test]\nSHIPPING_KEY = 'machineA/backup/SHIPPING_KEY'\n")
+	write("labels.sh", `set -eu
+[ "$SHIPPING_KEY" = disposable-two ]
+[ -n "$HOME" ] && [ -n "$PATH" ]
+[ -z "${POSTGRES_Password+x}${DATABASE_URL+x}${PROD_ONLY+x}${EDITOR+x}${LANG+x}" ]`)
 	policy := filepath.Join(home, ".clavigo", "audit.toml")
 	write(policy, `commands = "redacted"`)
 	out = terminal("disclose", true, "run", "--profile", "test", "--", "sh", "labels.sh", "--token=disposable-two", "unmanaged-test-input")
 	if !strings.Contains(out, "supplied credential may be in command arguments") {
 		t.Fatal("missing exposure warning")
 	}
-	if !strings.Contains(out, "version 2") {
+	if !strings.Contains(out, "version 2") || !strings.Contains(out, "minimal shell environment") {
 		t.Fatal("shared path did not follow rotation")
 	}
 	text := admin("", "vault", "audit")

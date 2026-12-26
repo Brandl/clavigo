@@ -44,16 +44,20 @@ func TestProjectDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir("app")
-	_, refs, err := projectRefs("test")
-	if err != nil || len(refs) != 1 || refs["OTHER"] != "b" {
+	p, err := projectRefs("test")
+	if err != nil || len(p.refs) != 1 || p.refs["OTHER"] != "b" || p.inherit("KEY") || p.inherit("DATABASE_URL") || !p.inherit("PATH") {
 		t.Fatal("profile inherited or lost variables")
 	}
-	if _, _, err := projectRefs("production"); err == nil {
+	p, err = projectRefs("")
+	if err != nil || p.inherit("OTHER") || !p.inherit("EDITOR") {
+		t.Fatal("wrong default environment")
+	}
+	if _, err := projectRefs("production"); err == nil {
 		t.Fatal("missing profile fell back to default")
 	}
 	for _, bad := range []string{"[env]\nA='b'\nA='c'", "[env]\nA=1", "[env]\nA='b'\n[unknown]\nX='z'", ""} {
 		write(bad)
-		if _, _, err := projectRefs(""); err == nil {
+		if _, err := projectRefs(""); err == nil {
 			t.Fatal("invalid local file ignored")
 		}
 	}
@@ -63,7 +67,7 @@ func TestProjectDiscovery(t *testing.T) {
 	if err := os.Symlink("../clavigo.toml", "clavigo.toml"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := projectRefs(""); err == nil {
+	if _, err := projectRefs(""); err == nil {
 		t.Fatal("followed symlink or fell back to parent")
 	}
 }

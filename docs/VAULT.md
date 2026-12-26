@@ -6,7 +6,7 @@ Run these commands on the machine that holds the vault. You can manage secrets a
 
 ## Initialize once
 
-This alpha uses vault schema 3. Older vaults and snapshots are rejected, not upgraded. Keep the matching older binary and key for old data; never overwrite an existing vault.
+Check [vault compatibility](RELEASES.md) before changing binaries. Never overwrite an existing vault.
 
 For a single trusted account, [standalone setup](README.md#standalone-setup) creates `~/.clavigo/vault.db` and `~/.clavigo/vault.key`. The master password protects a randomly generated 256-bit vault key. The same password derives a separate terminal review key. Replacing the operator file cannot unlock the vault. Do not run `vault init` again.
 
@@ -52,11 +52,16 @@ DATABASE_URL = "store/test/database"
 SHIPPING_API_KEY = "store/test/shipping"
 ```
 
-`clavigo run -- npm run dev` selects `[env]`. `clavigo run --profile test -- npm test` selects **only** `[profiles.test]`. Create the referenced test secrets first. Add separate named tables for other environments. Clavigo never guesses from the branch or `NODE_ENV`. Missing profiles and unavailable secrets stop launch.
+`clavigo run -- npm run dev` selects `[env]`. `clavigo run --profile test -- npm test` selects **only** `[profiles.test]`. Create the test secrets first. Missing profiles or unavailable secrets stop the launch.
+
+A name mapped anywhere in this manifest comes from the selected table or is absent. If you omit `DATABASE_URL` from `test`, an exported production `DATABASE_URL` cannot fill the gap.
+
+- Default launches inherit other shell variables except `CLAVIGO_*`.
+- Named profiles inherit only `HOME`, `PATH`, `LANG`, `TERM`, `TMPDIR`, `USER`, `SHELL` and `TZ` when not managed by the manifest. Set other required variables explicitly. For example, `clavigo run --profile test -- env NODE_ENV=test npm test`.
 
 The nearest `clavigo.toml` in the current directory or its parents wins. A broken or symlinked manifest stops discovery. Run from a trusted checkout. Check the displayed manifest, executable, names, paths and versions. Type `disclose` within one minute to authorize one launch, or `deny` to record a refusal. Enter alone cancels. The deadline limits the decision, not the process lifetime or the provider credential. A rotation during review cancels the entire launch. Each launch requires a master password and a decision in the same terminal. This uses the vault directly, even when the standalone broker is locked. It does not work inside a connected session or with `CLAVIGO_PASSWORD_FD`.
 
-The program inherits your shell environment except for `CLAVIGO_*` and the variables replaced by the selected mappings. **Profiles do not scrub unrelated shell secrets.** The application and its children can read, log and retain the delivered values. Use a separate account and [brokered access](ACCESS.md) for untrusted agents.
+A profile is not a sandbox. Applications can read files under `HOME`, reload `.env` files, use credentials passed in arguments and retain any values they receive. Use a separate account and [brokered access](ACCESS.md) for untrusted agents.
 
 ### Retire the old file
 
