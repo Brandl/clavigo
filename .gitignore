@@ -1,4 +1,5 @@
 /clavigo
 /dist/
+/.github/THIRD-PARTY-NOTICES.txt
 .env
 .env.*

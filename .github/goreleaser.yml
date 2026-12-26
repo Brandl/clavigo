@@ -23,7 +23,7 @@ archives:
     name_template: 'clavigo_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
     files:
       - LICENSE
-      - src: dist/THIRD-PARTY-NOTICES.txt
+      - src: .github/THIRD-PARTY-NOTICES.txt
         strip_parent: true
       - README.md
       - docs/**

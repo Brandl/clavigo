@@ -2,8 +2,8 @@
 # Collect notices from the exact module versions linked on any release target.
 set -euo pipefail
 export CGO_ENABLED=0 LC_ALL=C
-mkdir -p dist
-exec >dist/THIRD-PARTY-NOTICES.txt
+# GoReleaser requires an empty dist/ after its before hooks.
+exec >.github/THIRD-PARTY-NOTICES.txt
 
 notices() {
   local name=$1 dir=$2 file

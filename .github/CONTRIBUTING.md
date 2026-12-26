@@ -13,7 +13,7 @@ go vet ./...
 go test -count=1 -timeout 120s ./...
 ```
 
-The default suite uses local upstreams and needs no provider account. Don’t supply a live API key. To check a dependency change, also run `bash .github/notices.sh` and review `dist/THIRD-PARTY-NOTICES.txt` against the upstream license terms.
+The default suite uses local upstreams and needs no provider account. Don’t supply a live API key. To check a dependency change, also run `bash .github/notices.sh` and review `.github/THIRD-PARTY-NOTICES.txt` against the upstream license terms.
 
 ## Send a change
 

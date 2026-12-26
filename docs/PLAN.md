@@ -6,6 +6,10 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 
 ## First alpha release
 
+- [x] ~~Require a patched Go toolchain and include the Apache 2.0 license and third-party notices in the release configuration.~~ (96181cc)
+- [x] ~~Document alpha limitations, private reporting and contributor checks.~~ (5178bfe)
+- [ ] Review GitHub logs, artifacts and settings before changing visibility. Enable and verify private vulnerability reporting when public.
+
 - [x] ~~Report the Go module version offline and prepare a tag-triggered GitHub Actions workflow for Linux and macOS on AMD64 and ARM64.~~ (a1fa70d)
 - [ ] Run the [release workflow](RELEASES.md#cut-an-alpha-maintainers) for `v0.1.0-alpha.1` and confirm all four native smoke tests pass.
   - [ ] Review the release notes, checksums and downloaded binaries before publishing the draft as a prerelease.
