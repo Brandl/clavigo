@@ -14,12 +14,16 @@ import (
 	"github.com/Brandl/clavigo/internal/client"
 	"github.com/Brandl/clavigo/internal/credential"
 	"github.com/Brandl/clavigo/internal/vault"
-	"github.com/pelletier/go-toml/v2"
 	"golang.org/x/sys/unix"
 )
 
 func projectFile(path string) ([]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	return readProjectFile(os.OpenFile(path, projectFlags, 0))
+}
+
+const projectFlags = os.O_RDONLY | unix.O_NOFOLLOW | unix.O_NONBLOCK
+
+func readProjectFile(f *os.File, err error) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -31,15 +35,16 @@ func projectFile(path string) ([]byte, error) {
 	return credential.Read(f)
 }
 
-const importUsage = "clavigo import PREFIX FILE"
+const importUsage = "clavigo secrets import PREFIX FILE [--profile NAME] [--preview]"
 const importHelp = `usage: ` + importUsage + `
 
 PREFIX is a vault path. Each assignment becomes PREFIX/VARIABLE_NAME.
-Example: clavigo import machineA/backup .env
+Example: clavigo secrets import machineA/backup .env
          POSTGRES_Password becomes machineA/backup/POSTGRES_Password.
 
 Creates clavigo.toml in the current directory. Leaves the source file unchanged.
-Refuses to overwrite a manifest or an existing secret.`
+Use --profile to append a new profile without replacing existing mappings.
+--preview shows proposed paths without opening the vault or writing files.`
 
 // Dotenv dialects disagree about expansion and escapes. Accept only literals;
 // never interpret a file as shell code or echo an invalid line into diagnostics.
@@ -105,26 +110,6 @@ func dotenvComment(tail []byte) bool {
 	return len(trimmed) < len(tail) && bytes.HasPrefix(trimmed, []byte("#"))
 }
 
-func importProject(prefix, file string, remote func(vault.Request) error) error {
-	if _, err := os.Lstat(vault.Manifest); !os.IsNotExist(err) {
-		return errors.New("cannot create clavigo.toml here; import never replaces a manifest. Add secrets with clavigo secrets put PATH and edit the existing mappings")
-	}
-	data, err := projectFile(file)
-	if err != nil {
-		return err
-	}
-	defer clear(data)
-	values, err := dotenv(data)
-	if err != nil {
-		return fmt.Errorf("%+q: %w", file, err)
-	}
-	if err := vault.ImportProject(prefix, values, remote); err != nil {
-		return err
-	}
-	fmt.Printf("Imported %d secrets under %+q. Created clavigo.toml. The original file is unchanged.\n", len(values), prefix)
-	return nil
-}
-
 type project struct {
 	path    string
 	refs    map[string]string
@@ -163,7 +148,7 @@ func projectRefs(profile string) (*project, error) {
 		if os.IsNotExist(err) {
 			parent := filepath.Dir(dir)
 			if parent == dir {
-				return nil, errors.New("no clavigo.toml found; run clavigo import PREFIX .env in the project directory")
+				return nil, errors.New("no clavigo.toml found; run clavigo secrets import PREFIX .env in the project directory")
 			}
 			dir = parent
 			continue
@@ -171,11 +156,8 @@ func projectRefs(profile string) (*project, error) {
 		if err != nil {
 			return nil, err
 		}
-		var config struct {
-			Env      map[string]string            `toml:"env"`
-			Profiles map[string]map[string]string `toml:"profiles"`
-		}
-		if toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&config) != nil {
+		config, err := parseManifest(data)
+		if err != nil {
 			return nil, fmt.Errorf("invalid %+q; expected [env] or [profiles.NAME] with variable-to-path mappings", path)
 		}
 		refs := config.Env

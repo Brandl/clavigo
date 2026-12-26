@@ -19,17 +19,19 @@ Now a coding agent needs to investigate. Giving it your shell could also give it
 Run `clavigo init` once per account. In a trusted project with disposable credentials:
 
 ```bash
-clavigo import store .env
+clavigo secrets import store .env
 clavigo run -- npm run dev
 ```
 
-**You choose the vault path.** `clavigo import PREFIX FILE` stores each assignment as `PREFIX/VARIABLE_NAME`. The prefix is independent of the checkout directory. No folders or projects need to exist first.
+Have several projects? [Scan for duplicates](docs/VAULT.md#consolidate-existing-projects) with `clavigo secrets scan ~/projects`. It works offline, before setup.
+
+**You choose the vault path.** `clavigo secrets import PREFIX FILE` stores each assignment as `PREFIX/VARIABLE_NAME`. The prefix is independent of the checkout directory. No folders or projects need to exist first.
 
 | Choose one import | Result for `POSTGRES_Password` |
 | --- | --- |
-| `clavigo import machineA/backup .env` | `machineA/backup/POSTGRES_Password` |
-| `clavigo import store .env` | `store/POSTGRES_Password` |
-| `clavigo import bakery/ci/nightly .env` | `bakery/ci/nightly/POSTGRES_Password` |
+| `clavigo secrets import machineA/backup .env` | `machineA/backup/POSTGRES_Password` |
+| `clavigo secrets import store .env` | `store/POSTGRES_Password` |
+| `clavigo secrets import bakery/ci/nightly .env` | `bakery/ci/nightly/POSTGRES_Password` |
 
 For the store, importing a database URL and shipping key creates `clavigo.toml` with paths, not values:
 
@@ -107,7 +109,7 @@ Run `clavigo init` if you haven’t already. This example needs no provider acco
   demo=$(mktemp -d)
   cd "$demo"
   printf '%s\n' 'SHIPPING_API_KEY=disposable-example' > .env
-  clavigo import demo .env
+  clavigo secrets import demo .env
   mv .env .env.saved
   unset SHIPPING_API_KEY
   clavigo run -- sh -c 'test -n "$SHIPPING_API_KEY" && echo "Shipping key received"'

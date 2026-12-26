@@ -24,10 +24,10 @@ func TestPersonalProject(t *testing.T) {
 		return string(out)
 	}
 	for _, args := range [][]string{{"import"}, {"import", ".env"}, {"import", "--prefix", "other", ".env"}, {"import", "--help"}} {
-		cmd := exec.Command(binary, args...)
+		cmd := exec.Command(binary, append([]string{"secrets"}, args...)...)
 		cmd.Env = env
 		out, err := cmd.CombinedOutput()
-		if (err == nil) != (args[len(args)-1] == "--help") || !strings.Contains(string(out), "clavigo import PREFIX FILE") {
+		if (err == nil) != (args[len(args)-1] == "--help") || !strings.Contains(string(out), "clavigo secrets import PREFIX FILE") {
 			t.Fatalf("unexpected import usage: %v: %s", args, out)
 		}
 	}
@@ -67,7 +67,7 @@ func TestPersonalProject(t *testing.T) {
 	}
 	const prefix = "machineA/backup"
 	const shipping = prefix + "/SHIPPING_KEY"
-	terminal("", true, "import", prefix, ".env")
+	terminal("", true, "secrets", "import", prefix, ".env")
 	manifest := read("clavigo.toml")
 	if read(".env") != source || strings.Contains(manifest, "disposable-") || !strings.Contains(manifest, shipping) || !strings.Contains(manifest, "machineA/backup/POSTGRES_Password") {
 		t.Fatal("wrong import output")
@@ -80,7 +80,7 @@ func TestPersonalProject(t *testing.T) {
 	if strings.Count(list, `"path":`) != 3 || strings.Contains(list, "/other") || !strings.Contains(list, "machineA/backup/POSTGRES_Password") {
 		t.Fatal("prefix listing omitted a secret or crossed a case or path boundary")
 	}
-	importAgain := exec.Command(binary, "import", "other", ".env")
+	importAgain := exec.Command(binary, "secrets", "import", "other", ".env")
 	importAgain.Env = env
 	if out, err := importAgain.CombinedOutput(); err == nil || !strings.Contains(string(out), "never replaces") || read("clavigo.toml") != manifest {
 		t.Fatal("existing manifest not protected")
@@ -176,11 +176,11 @@ echo delivered`)
 	mkdir("conflict")
 	t.Chdir("conflict")
 	write(".env", "A_NEW=first\nSHIPPING_KEY=last\n")
-	if out := terminal("", false, "import", prefix, ".env"); !strings.Contains(out, "already exists") {
+	if out := terminal("", false, "secrets", "import", prefix, ".env"); !strings.Contains(out, "already exists") {
 		t.Fatal("wrong import failure")
 	}
 	admin("", "secrets", "delete", shipping)
-	terminal("", false, "import", prefix, ".env")
+	terminal("", false, "secrets", "import", prefix, ".env")
 	if _, err := os.Stat("clavigo.toml"); !os.IsNotExist(err) || strings.Contains(admin("", "secrets", "list"), "A_NEW") {
 		t.Fatal("partial import")
 	}

@@ -7,13 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
-	"github.com/pelletier/go-toml/v2"
 )
 
 const Manifest = "clavigo.toml"
@@ -29,39 +26,7 @@ func openProjectVault() (*vault, error) {
 }
 
 // ImportProject never rotates an existing secret, even one marked deleted.
-func ImportProject(prefix string, values map[string][]byte, remote func(Request) error) error {
-	if !validPath(prefix) {
-		return errors.New("PREFIX must be a vault path without empty, . or .. segments; for example, machineA/backup")
-	}
-	refs := make(map[string]string)
-	for name := range values {
-		refs[name] = prefix + "/" + name
-	}
-	data, err := toml.Marshal(map[string]map[string]string{"env": refs})
-	if err != nil {
-		return err
-	}
-	if len(data) > 65536 {
-		return errors.New("generated clavigo.toml exceeds 64 KiB")
-	}
-	dir, err := os.MkdirTemp(".", ".clavigo-import-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	stage := filepath.Join(dir, Manifest)
-	if err := credential.WriteNew(stage, data); err != nil {
-		return err
-	}
-	if remote != nil {
-		if err := remote(Request{Action: "import", Path: prefix, Values: values}); err != nil {
-			return err
-		}
-		if err := os.Link(stage, Manifest); err != nil {
-			return fmt.Errorf("remote import committed but manifest could not be published; inspect secrets list before retrying: %w", err)
-		}
-		return nil
-	}
+func ImportProject(values map[string][]byte, publish func() error) error {
 	v, err := openProjectVault()
 	if err != nil {
 		return err
@@ -69,12 +34,16 @@ func ImportProject(prefix string, values map[string][]byte, remote func(Request)
 	defer v.db.Close()
 	published := false
 	err = v.write(func(tx *sql.Tx) error {
-		if err := v.importValues(tx, prefix, values, "operator"); err != nil {
+		var ready int
+		if err := tx.QueryRow(`SELECT 1 FROM vault WHERE needs_review=0`).Scan(&ready); err != nil {
+			return errors.New("vault requires activation before import")
+		}
+		if err := v.importValues(tx, values, "operator"); err != nil {
 			return err
 		}
 		// Publish complete references without replacing a concurrent import. SQLite
 		// and the filesystem cannot commit atomically; never delete a user's file.
-		if err := os.Link(stage, Manifest); err != nil {
+		if err := publish(); err != nil {
 			return err
 		}
 		published = true
@@ -86,17 +55,17 @@ func ImportProject(prefix string, values map[string][]byte, remote func(Request)
 	return err
 }
 
-func (v *vault) importValues(tx *sql.Tx, prefix string, values map[string][]byte, actor string) error {
-	if !validPath(prefix) || len(values) == 0 {
+func (v *vault) importValues(tx *sql.Tx, values map[string][]byte, actor string) error {
+	if len(values) == 0 {
 		return errors.New("invalid import")
 	}
 	size := 0
-	for _, name := range slices.Sorted(maps.Keys(values)) {
-		size += len(name) + len(values[name])
-		if !credential.ValidVariable(name) || len(values[name]) == 0 || bytes.IndexByte(values[name], 0) >= 0 || size > 65536 {
+	for _, path := range slices.Sorted(maps.Keys(values)) {
+		value := values[path]
+		size += len(value)
+		if !validPath(path) || len(value) == 0 || bytes.IndexByte(value, 0) >= 0 || size > 65536 {
 			return errors.New("invalid import values")
 		}
-		path := prefix + "/" + name
 		var exists bool
 		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM secrets WHERE path=?)`, path).Scan(&exists); err != nil {
 			return err
@@ -104,7 +73,7 @@ func (v *vault) importValues(tx *sql.Tx, prefix string, values map[string][]byte
 		if exists {
 			return fmt.Errorf("secret %+q already exists; choose a different prefix", path)
 		}
-		if err := v.putVersion(tx, path, fields{"value": values[name]}, nil, 0, actor); err != nil {
+		if err := v.putVersion(tx, path, fields{"value": value}, nil, 0, actor); err != nil {
 			return err
 		}
 	}

@@ -86,7 +86,7 @@ func TestDirectVault(t *testing.T) {
 	store := connect("store", a, true)
 	stock := connect("stock", b, true)
 	write(".env", []byte("KEY=sample-old\n"))
-	run(store, true, "", "import", "shared/shipping", ".env")
+	run(store, true, "", "secrets", "import", "shared/shipping", ".env")
 	if err := os.Remove(".env"); err != nil {
 		t.Fatal(err)
 	}

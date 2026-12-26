@@ -21,18 +21,18 @@ For explicit administration, set `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` to absol
 For an application you trust with plaintext, run these commands from its directory after [standalone setup](README.md#standalone-setup). Use disposable values for evaluation.
 
 ```bash
-clavigo import store .env
+clavigo secrets import store .env
 clavigo secrets list store
 clavigo run -- npm run dev
 ```
 
-`clavigo import PREFIX FILE` creates one secret per assignment, including nonsecret settings. Each secret has a single field named `value`. Import never sources the file, deletes it or creates broker access.
+`clavigo secrets import PREFIX FILE` creates one secret per assignment, including nonsecret settings. Each secret has a single field named `value`. Import never sources the file, deletes it or creates broker access.
 
-Choose a [vault path](#organize-secrets) for the prefix. For instance, `clavigo import machineA/backup .env` maps `POSTGRES_Password` to `machineA/backup/POSTGRES_Password` in any checkout. `machineA` is just a name: it does not register a machine or restrict access to one.
+Choose a [vault path](#organize-secrets) for the prefix. For instance, `clavigo secrets import machineA/backup .env` maps `POSTGRES_Password` to `machineA/backup/POSTGRES_Password` in any checkout. `machineA` is just a name: it does not register a machine or restrict access to one.
 
 `clavigo secrets list machineA/backup` includes the exact path if it holds a secret, plus all descendants. It excludes `machineA/backup2` and `machinea/backup`. Different imports can share a prefix if their full paths are distinct and each directory has its own new manifest.
 
-The new `clavigo.toml` contains paths, not values. Review its metadata before committing it. An existing manifest or secret path (even a deleted one) stops import. All secret writes commit together. The manifest and database are separate files: if interrupted after publication, check `clavigo secrets list` before using the manifest.
+The new `clavigo.toml` contains paths, not values. Review its metadata before committing it. An existing default manifest or secret path (even a deleted one) stops import. To append a new profile, preview `clavigo secrets import store/test .env.test --profile test --preview`, then omit `--preview`. Existing comments and mappings stay intact. An existing profile is never replaced. All secret writes commit together. The manifest and database are separate files: if interrupted after publication, check `clavigo secrets list` before using the manifest.
 
 ### What can I import?
 
@@ -68,6 +68,24 @@ A profile is not a sandbox. Applications can read files under `HOME`, reload `.e
 Move the original outside the checkout temporarily, unset any exported copies, then exercise the application before deleting your old file. A framework may still load `.env.local` or require a file even if the variables are set. Keep a [recoverable vault backup](#recover-without-reviving-access). If a key reached source control, rotate it at the provider. Import cannot revoke earlier copies.
 
 ## Consolidate existing projects
+
+`clavigo secrets scan ~/projects` reads `.env`, `.env.*` and `clavigo.toml` files offline. It groups identical literal values and flags names with conflicting values. These are candidates, not proof of shared ownership. Group numbers apply only to this scan. `--json` includes filenames, variable names and mappings but no values or hashes. Treat the report as private.
+
+The scan skips symlinks, example files, `.git`, `.clavigo`, `.venv`, `node_modules` and `vendor` subdirectories. It reports skipped and malformed files. Select a smaller directory if the inventory limit is reached. Use trusted trees and avoid concurrent edits.
+
+`clavigo secrets check ~/projects` adds a password-authenticated comparison against the current `value` fields of your standalone vault. It reports matches and missing or deleted manifest paths. This comparison is not exposed to remote clients. To see references to one path alongside its metadata, use `clavigo secrets inspect shared/shipping --within ~/projects`. These are current local file references, not proof of execution or a complete inventory of other machines.
+
+For two applications without manifests, choose a new shared path, then give one **prefix, source file and variable** per application:
+
+```sh
+clavigo secrets consolidate shared/shipping \
+  store store/.env SHIPPING_KEY \
+  inventory inventory/.env TOKEN
+```
+
+This previews mappings only. Repeat with `--apply` to read the files again and import. The selected values must match exactly. Other variables stay separate, such as `store/DATABASE` and `inventory/DATABASE`. Each new manifest goes beside its source. All vault paths must be new and, on a direct connection, within the delegated prefix. The combined values must fit in 64 KiB. No original file is deleted. After interruption check all manifests and vault paths: publication across directories and the database cannot be atomic.
+
+### Share a credential already in the vault
 
 After importing the store’s file, [check the paths](#check-what-is-in-the-vault) before setting up inventory. Matching variable names don’t establish that the applications should use the same account. Even identical values may need separate rotation schedules or permissions.
 

@@ -25,6 +25,9 @@ const usage = `usage: clavigo --version
        clavigo init [OPERATOR_FILE]
        clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM [SERVER_CERT]]
        ` + importUsage + `
+       ` + consolidateUsage + `
+       clavigo secrets scan DIRECTORY [--json]
+       clavigo secrets check DIRECTORY [--json]
        clavigo run [--profile NAME] -- COMMAND [ARG...]   (personal plaintext delivery)
        clavigo unlock [NAME ...]       (select resources, 30 minutes)
        clavigo status [--json]
@@ -45,7 +48,7 @@ and a client token file (CLAVIGO_CLIENT_TOKEN_FILE)`
 var errUnknownCommand = errors.New("unknown command; see clavigo --help")
 
 func commandHelp(command string) error {
-	if command == "import" {
+	if command == "secrets import" {
 		fmt.Println(importHelp)
 		return nil
 	}
@@ -121,6 +124,21 @@ func run(argv []string) error {
 		return commandHelp("secrets " + first)
 	}
 
+	if cmd == "import" {
+		return errUnknownCommand
+	}
+	if cmd == "secrets" {
+		switch first {
+		case "scan", "check":
+			return inventoryCommand(first, args[1:])
+		case "import", "consolidate":
+			return importProjects(first, args[1:])
+		case "inspect":
+			if n >= 3 && args[2] == "--within" {
+				return inspectWithin(args[1:])
+			}
+		}
+	}
 	if cmd == "connect" {
 		if n < 2 || n > 4 {
 			return errors.New("usage: clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM [SERVER_CERT]]")
@@ -157,7 +175,7 @@ func run(argv []string) error {
 				return err
 			}
 			return (client.Endpoint{Broker: remote}).Vault(q, os.Stdout)
-		case direct && (cmd == "import" || cmd == "run" && first != "--secret"):
+		case direct && cmd == "run" && first != "--secret":
 		case cmd == "status" || cmd == "access" || cmd == "curl" || cmd == "session" || cmd == "shell":
 		default:
 			return errors.New("this connection supports API clients only; project access requires direct enrollment and review stays on the broker host")
@@ -171,24 +189,15 @@ func run(argv []string) error {
 		return broker.InitOperator(first)
 	case cmd == "init" || cmd == "run" && n < 2:
 		return errors.New(usage)
-	case cmd == "import" || cmd == "run" && first != "--secret":
-		if cmd == "import" && (n != 2 || first == "" || args[1] == "" || strings.HasPrefix(first, "-") || strings.HasPrefix(args[1], "-")) {
-			return errors.New("usage: " + importUsage + "; see clavigo import --help")
-		}
+	case cmd == "run" && first != "--secret":
 		if passwordFD {
 			return errors.New("project commands require a trusted terminal, not CLAVIGO_PASSWORD_FD")
 		}
 		if direct {
-			if cmd == "import" {
-				return importProject(first, args[1], func(q vault.Request) error { return (client.Endpoint{Broker: remote}).Vault(q, os.Stdout) })
-			}
 			return runProject(args, remote)
 		}
 		if err := standalone("project"); err != nil {
 			return err
-		}
-		if cmd == "import" {
-			return importProject(first, args[1], nil)
 		}
 		return runProject(args, "")
 	case cmd == "resources" && n == 4 && first == "api" && args[3] == "--unlock":

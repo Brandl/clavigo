@@ -44,7 +44,7 @@ Verify the expected identity and `enrolled: true`. The fourth argument pins the 
 On the store machine, from `/work/store`, import a file containing just `SHIPPING_KEY`. Share only `clavigo.toml` with `/work/inventory`.
 
 ```sh
-clavigo import shared/shipping .env
+clavigo secrets import shared/shipping .env
 clavigo secrets list
 clavigo secrets inspect shared/shipping/SHIPPING_KEY
 ```

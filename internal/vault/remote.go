@@ -78,6 +78,15 @@ func (r *Binding) Remote(c scope.Context, q Request, out io.Writer) error {
 		within := func(path string) bool {
 			return prefix != "" && validPath(path) && (path == prefix || strings.HasPrefix(path, prefix+"/"))
 		}
+		if q.Action == "create-batch" {
+			for path := range q.Values {
+				if !within(path) {
+					denied = true
+					return event(tx, "reject", "management", c.Client)
+				}
+			}
+			return r.importValues(tx, q.Values, c.Client)
+		}
 		if !within(q.Path) || q.Action == "move" && !within(q.To) {
 			denied = true
 			return event(tx, "reject", "management", c.Client)
@@ -88,8 +97,6 @@ func (r *Binding) Remote(c scope.Context, q Request, out io.Writer) error {
 				return err
 			}
 			return event(tx, "metadata", q.Action, c.Client)
-		case q.Action == "import":
-			return r.importValues(tx, q.Path, q.Values, c.Client)
 		default:
 			return r.mutate(tx, q, c.Client)
 		}

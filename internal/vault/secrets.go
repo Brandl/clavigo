@@ -19,6 +19,9 @@ import (
 
 type fields map[string][]byte
 
+// ValidPath checks a proposed destination before previewing a local import.
+func ValidPath(path string) bool { return validPath(path) }
+
 func validPath(path string) bool {
 	if !utf8.ValidString(path) || strings.ContainsFunc(path, unicode.IsControl) {
 		return false

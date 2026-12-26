@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+### Find and consolidate credentials
+
+- [Scan selected directories](VAULT.md#consolidate-existing-projects) offline for duplicate values, conflicting names and manifest references. Compare against a standalone vault with `secrets check`. Use `secrets inspect PATH --within DIRECTORY` to find local consumers.
+- Preview `secrets consolidate` before sharing a new path across applications. Keep other credentials separate and original files intact.
+- **CLI change:** `secrets import` replaces top-level `import`. Preview mappings with `--preview` or append a new named profile with `--profile NAME`.
+
 ### Use a private API broker from another machine
 
 - [Connect once](ARCHITECTURE.md#remote-api-clients) with `clavigo connect HTTPS_ORIGIN TOKEN_FILE`. New shells use the saved broker and token file path. Clavigo verifies the connection before saving it and never replaces an existing standalone setup.

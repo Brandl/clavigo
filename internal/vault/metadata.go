@@ -68,7 +68,7 @@ func showSecrets(db reader, out io.Writer, action, path string, asJSON bool) err
 				fmt.Fprintf(w, "%s\t%d\t%s\n", s.Path, s.Version, s.state())
 			}
 		case path == "":
-			fmt.Fprintln(w, "No secrets yet. Use clavigo import PREFIX FILE or clavigo secrets put PATH.")
+			fmt.Fprintln(w, "No secrets yet. Use clavigo secrets import PREFIX FILE or clavigo secrets put PATH.")
 		default:
 			fmt.Fprintf(w, "No secrets under %q.\n", path)
 		}

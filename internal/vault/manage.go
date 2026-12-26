@@ -19,7 +19,7 @@ import (
 const Usage = `usage: clavigo vault init | backup FILE | restore FILE | activate --reviewed
        ` + auditUsage + `
        clavigo secrets list [PREFIX] [--json]
-       clavigo secrets inspect PATH [--json]
+       clavigo secrets inspect PATH [--json | --within DIRECTORY]
        clavigo secrets history PATH [--json]
        clavigo secrets put PATH [--json] [--description TEXT]
        clavigo secrets move PATH NEW_PATH
