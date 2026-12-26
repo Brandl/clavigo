@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/Brandl/clavigo/internal/credential"
 
@@ -36,18 +37,28 @@ func Manage(args []string) error {
 	if len(args) < 2 {
 		return errors.New(Usage)
 	}
-	if args[0] == "vault" {
-		if args[1] == "init" && len(args) == 2 {
-			return initVault(nil)
-		}
-		if args[1] == "restore" && len(args) == 3 {
-			return restoreVault(args[2])
-		}
+	group, action, rest := args[0], args[1], args[2:]
+	if group == "vault" && action == "init" && len(rest) == 0 {
+		return initVault(nil)
 	}
-	if args[0] == "secrets" {
-		switch args[1] {
+	if group == "vault" && action == "restore" && len(rest) == 1 {
+		return restoreVault(rest[0])
+	}
+	var metadata, asJSON bool
+	var path string
+	if group == "secrets" {
+		switch action {
 		case "list", "inspect", "history":
-			return showSecrets(args[1], args[2:])
+			metadata = true
+			asJSON = len(rest) > 0 && rest[len(rest)-1] == "--json"
+			if asJSON {
+				rest = rest[:len(rest)-1]
+			}
+			if len(rest) == 1 && validPath(rest[0]) && !strings.HasPrefix(rest[0], "--") {
+				path = rest[0]
+			} else if action != "list" || len(rest) != 0 {
+				return errors.New("expected a vault path and optional trailing --json; see clavigo secrets --help")
+			}
 		case "put", "move", "rollback", "delete", "restore":
 		default:
 			return errors.New("unknown secrets command; see clavigo secrets --help")
@@ -58,7 +69,14 @@ func Manage(args []string) error {
 		return err
 	}
 	defer v.db.Close()
-	if err = v.command(args[0], args[1], args[2:]); errors.Is(err, sql.ErrNoRows) {
+	if metadata {
+		err := v.showSecrets(action, path, asJSON)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("secret %q not found; check clavigo secrets list", path)
+		}
+		return err
+	}
+	if err = v.command(group, action, rest); errors.Is(err, sql.ErrNoRows) {
 		return errors.New("secret, resource, version, session or grant not found")
 	}
 	return err

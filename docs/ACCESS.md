@@ -4,7 +4,7 @@
 
 An administrator binds a credential to an HTTPS origin. A client proposes the operations it needs. An operator approves all or part of that proposal. From then on, the broker checks each call without prompting again.
 
-![The agent asks for two reads and a rerun. The operator removes the rerun and lowers both limits. Two reads go through; the rerun is blocked.](figures/scoped-access.svg)
+![The CLI and a reporting script spend two calls from one ten-call grant. A denied rerun costs nothing.](figures/shared-http.svg)
 
 ## Register the origin once
 
@@ -140,17 +140,9 @@ To test without external accounts, run `CGO_ENABLED=0 GOPROXY=off go test -count
 
 Standalone clients need no environment setup. For an explicitly configured client, set `CLAVIGO_SOCKET` and either `CLAVIGO_CLIENT_TOKEN` or `CLAVIGO_CLIENT_TOKEN_FILE`. Do not give the client vault access.
 
-```bash
-clavigo access request builds --duration 30m --uses 50 \
-  --reason 'Investigate the failed website build' \
-  --allow 'GET /runs' --allow 'GET /runs/*/jobs' --allow 'POST /runs/*/rerun'
-```
+In the [review walkthrough](README.md#request-and-narrow-access), the operator removes a write and reduces both limits. An operator cannot add rules or increase limits. Approval applies to the requesting session or, outside a session, the authenticated client.
 
-The review command or OIDC link goes to stderr. Approval creates a grant for the current session, or for the authenticated client if no session is active. Run `clavigo review` on the operator host, select only the read rules and reduce the limits to `15m` and `10`. The reason explains intent; the selected rules determine access. The operator cannot increase either limit or add a new rule to this proposal.
-
-The approval receipt shows the actual scope, expiry and budget. Removed rules may still be covered by independent grants. Use `--json` on `access request` and `access list` for automation. Review instructions stay on stderr.
-
-Check `clavigo access list`, then [call the API](#call-an-api-from-the-terminal) or run your application. With only the approved rules, `GET /runs/42/jobs` goes through and `POST /runs/42/rerun` returns `403`.
+Check the receipt for the approved scope, expiry and budget. `clavigo access list` also shows independent grants, which may cover a removed rule. For automation, append `--json` to either access command. Review instructions stay on stderr.
 
 The broker finds one grant that covers the entire call. It tries session grants first, then personal approvals, then administrator-issued grants. Within a tier it uses the earliest expiry first, with permanent grants last. A missing permission returns 403 without triggering another prompt. Request additional access explicitly.
 

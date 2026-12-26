@@ -59,14 +59,14 @@ The background broker runs for up to 30 minutes. Use does not reset the clock. R
 
 ### Review a scope without calling an upstream
 
-If you already registered `builds` in the root README’s broker example, [continue with the request](#request-and-narrow-access). Otherwise, imagine a build helper needs to investigate a failed job. Register a fictional CI origin and a dummy credential. No connection is made to that origin when requesting or reviewing access.
+Register a fictional CI service and a dummy key. Neither registration nor review contacts the service.
 
 ```bash
 printf %s 'disposable-example' | clavigo resources api builds https://ci.example.com --unlock
 clavigo status
 ```
 
-This creates a new secret and API named `builds` together. It never replaces an existing secret or binding. Without piped input, Clavigo prompts for the bearer token without echo. `--unlock` is standalone only: reuse this one password entry to start the broker for `builds`, not to approve access or administer the vault later. Omit the flag to register without starting. For an existing secret, [specify its path](ACCESS.md#register-the-origin-once).
+This creates the `builds` secret and API and starts the standalone broker. It grants no access. For other ways to register an API, see [origin setup](ACCESS.md#register-the-origin-once).
 
 In the same terminal, try `clavigo curl https://ci.example.com/runs`. In a fresh vault the broker returns `403` and suggests a one-operation request.
 
@@ -159,7 +159,9 @@ Give clients only the socket and their own `CLAVIGO_CLIENT_TOKEN` or `CLAVIGO_CL
 
 ## Operator authentication
 
-Local approvals use a separate owner-only Unix socket beside the operator file (`operator.json.sock`). Run `clavigo review` to inspect the only pending request or choose from a numbered list. For a known request, `clavigo review ID` selects it directly. Verify the client, credential, destination and operation before deciding. A single exact API GET for one use within five minutes offers `grant`, `edit` or `deny`. `grant` pins the displayed version. Nothing is approved by default. Use the same `CLAVIGO_OPERATOR_FILE` as the broker, or standalone defaults. Use a private directory, not a workload mount. Each `review` invocation prompts for the operator password. Never enter it on a web page or pass it to the requester.
+Use standalone defaults or the broker’s `CLAVIGO_OPERATOR_FILE` in a private directory outside workload mounts. Each `clavigo review` authenticates over the adjacent owner-only socket and asks for the operator password. Never give it to the requester or enter it on a web page.
+
+Select a pending request, or use `clavigo review ID` directly. Check the client, credential, destination and operation. Nothing is approved by default.
 
 | Request | Positive decision in the terminal |
 | --- | --- |
@@ -169,9 +171,11 @@ Local approvals use a separate owner-only Unix socket beside the operator file (
 
 Type `deny` to reject. Closing a review without deciding is not a denial.
 
-Pending requests expire after five minutes (`CLAVIGO_APPROVAL_TTL`, maximum `15m`). An [open review](SECURITY.md#review-deadlines) expires after two minutes for HTTP access or one minute for disclosure, never later than the request. Review again if still pending. These deadlines are separate from the lifetime of an approved API grant. In explicit deployments you can replace the operator file while the broker is stopped. This replaces both review identities. Old password-verifier files are unsupported. It does not change the vault password or recover a lost key.
+Pending requests expire after five minutes (`CLAVIGO_APPROVAL_TTL`, maximum `15m`). [Open reviews expire sooner](SECURITY.md#review-deadlines). Reopen the request if it is still pending. Replacing an explicit operator file while the broker is stopped replaces both review identities, not the vault key or password.
 
 Only OpenID Connect enables the browser listener, default `127.0.0.1:8787` (`CLAVIGO_LISTEN`). For this explicit deployment, unset `CLAVIGO_OPERATOR_FILE`. Set `CLAVIGO_OIDC_ISSUER`, `CLAVIGO_OIDC_CLIENT_ID` and `CLAVIGO_OIDC_SUBJECT` to the issuer URL, client ID and operator’s exact `sub` claim. Supply `CLAVIGO_OIDC_CLIENT_SECRET` for a confidential client. Register `http://127.0.0.1:8787/callback` for authorization code flow with PKCE. Failed discovery stops startup; it never enables password login.
+
+![OIDC review for a fixed GET: recipient, credential version, destination and the requester’s unverified reason.](figures/approval.png)
 
 ## Verify the build
 

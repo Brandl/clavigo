@@ -62,15 +62,7 @@ Move the original outside the checkout temporarily, unset any exported copies, t
 
 ## Consolidate existing projects
 
-Suppose the store and inventory app each have a shipping key and a database URL. Start with one project. Import its file, test the application without the file and review the resulting paths:
-
-```bash
-clavigo secrets list store
-clavigo secrets inspect store/SHIPPING_API_KEY
-clavigo secrets history store/SHIPPING_API_KEY
-```
-
-For the inventory app, decide which credentials belong together. Matching variable names tell you what each application expects, not which account it should use. Even identical values may need separate rotation schedules or permissions.
+After importing the store’s file, [check the paths](#check-what-is-in-the-vault) before setting up inventory. Matching variable names don’t establish that the applications should use the same account. Even identical values may need separate rotation schedules or permissions.
 
 If both projects should use the same shipping account but different databases, store only the new database URL with `clavigo secrets put inventory/database`. Create `inventory/clavigo.toml` with these references:
 
@@ -82,7 +74,7 @@ SHIPPING_TOKEN = "store/SHIPPING_API_KEY"
 
 The applications can use different variable names for the same key. If inventory already has a manifest, edit its existing mapping instead of adding a second assignment.
 
-**Before moving or rotating a shared secret**, check each project’s `clavigo.toml`, including named profiles. `secrets inspect` reports vault bindings, not references in project files. A move preserves broker bindings but leaves the old path in every manifest. Update those paths before the next launch. Rotation at the same path needs no manifest edit.
+Check every profile before moving a shared secret. A move leaves the old path in each manifest. Update those mappings before the next launch. Rotation at the same path needs no edit.
 
 Clavigo currently imports one file at a time. It does not scan other checkouts, find duplicate values or synchronize vaults between machines.
 
@@ -124,9 +116,6 @@ For automation, append `--json`. `list` and `history` return one JSON array each
 ```sh
 clavigo secrets put openai --description 'Development project'
 clavigo secrets move openai providers/openai/dev
-clavigo secrets list providers/openai
-clavigo secrets inspect providers/openai/dev
-clavigo secrets history providers/openai/dev
 ```
 
 `put` prompts without echo on a terminal. Piped input is exact, including trailing newlines; a newline makes a bearer token invalid. Input is limited to 64 KiB. For named fields, `put PATH --json` accepts a single object of nonempty strings, such as `{"username":"demo","password":"example"}`. Use letters, digits, `_` and `-` for field and resource names, starting with a letter or digit.

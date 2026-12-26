@@ -92,17 +92,10 @@ func UnlockChoices(password []byte) ([]ResourceChoice, error) {
 		return nil, err
 	}
 	defer v.db.Close()
-	rows, err := v.db.Query(`SELECT name,target FROM resources ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var choices []ResourceChoice
-	for rows.Next() {
-		var choice ResourceChoice
+	return collect(v.db, `SELECT name,target FROM resources ORDER BY name`, func(rows *sql.Rows, choice *ResourceChoice) error {
 		var target string
 		if err := rows.Scan(&choice.Name, &target); err != nil {
-			return nil, err
+			return err
 		}
 		switch {
 		case target == credential.Disclosure:
@@ -112,7 +105,6 @@ func UnlockChoices(password []byte) ([]ResourceChoice, error) {
 		default:
 			choice.Destination = fmt.Sprintf("GET %q", target)
 		}
-		choices = append(choices, choice)
-	}
-	return choices, rows.Err()
+		return nil
+	})
 }

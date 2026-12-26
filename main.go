@@ -37,23 +37,23 @@ const usage = `usage: clavigo help agents
        clavigo materialize NAME PATH
 ` + vault.Usage
 
-// Use the same command lines for global and focused help. Never inspect a
-// child program's arguments for --help.
+var unknownCommand = errors.New("unknown command; see clavigo --help")
+
 func commandHelp(command string) error {
 	if command == "import" {
 		fmt.Println(importHelp)
 		return nil
 	}
 	var lines []string
+	prefix := "clavigo " + command
 	for line := range strings.SplitSeq(usage, "\n") {
 		line = strings.TrimPrefix(strings.TrimSpace(line), "usage: ")
-		prefix := "clavigo " + command
 		if line == prefix || strings.HasPrefix(line, prefix+" ") {
 			lines = append(lines, line)
 		}
 	}
 	if len(lines) == 0 {
-		return errors.New("unknown command; see clavigo --help")
+		return unknownCommand
 	}
 	fmt.Println(strings.Join(lines, "\n"))
 	switch command {
@@ -83,140 +83,140 @@ func main() {
 	}
 }
 
-// Reject unknown commands and malformed routes before selecting a vault or
-// suggesting an unlock. Command-specific flags stay with their parsers.
-func checkCommand(args []string) error {
-	switch args[0] {
-	case "import":
-		if len(args) != 3 || strings.HasPrefix(args[1], "-") || strings.HasPrefix(args[2], "-") || args[1] == "" || args[2] == "" {
-			return errors.New(importHelp)
-		}
-	case "access":
-		if len(args) >= 3 && args[1] == "request" {
-			if !credential.ValidName(args[2]) {
-				return errors.New("expected a registered resource name, not a URL; clavigo curl reports the name on an eligible denied call")
-			}
-			return nil
-		}
-		if len(args) < 2 || args[1] != "list" || len(args) > 3 || len(args) == 3 && args[2] != "--json" {
-			return errors.New("use clavigo access list or clavigo access request NAME; see clavigo access --help")
-		}
-	case "session":
-		if len(args) < 4 || args[1] != "run" {
-			return errors.New("use clavigo session run -- COMMAND")
-		}
-	case "run":
-		if len(args) < 3 || args[1] == "--secret" && (len(args) < 5 || args[3] != "--") {
-			return errors.New("expected a program to run; see clavigo run --help")
-		}
-	case "materialize":
-		if len(args) != 3 || !credential.ValidName(args[1]) {
-			return errors.New("use clavigo materialize NAME PATH")
-		}
-	case "review":
-		if len(args) > 2 || len(args) == 2 && args[1] == "" {
-			return errors.New("use clavigo review [ID]")
-		}
-	case "shell", "status", "lock", "unlock":
-	case "curl", "server", "_serve":
-		if len(args) < 2 {
-			return errors.New(usage)
-		}
-	default:
-		if !isAdmin(args[0]) {
-			return errors.New("unknown command; see clavigo --help")
-		}
-		if len(args) < 2 {
-			return fmt.Errorf("missing subcommand; see clavigo %s --help", args[0])
-		}
-	}
-	return nil
-}
-
-func run(args []string) error {
-	if len(args) == 1 && (args[0] == "help" || args[0] == "--help") {
-		fmt.Println(usage)
-		return nil
-	}
-	if len(args) == 2 && args[1] == "--help" {
-		return commandHelp(args[0])
-	}
-	if len(args) == 3 && args[0] == "secrets" && args[2] == "--help" {
-		return commandHelp("secrets " + args[1])
-	}
-	if len(args) == 2 && args[0] == "help" && args[1] == "agents" {
-		_, err := fmt.Print(agentGuide)
-		return err
-	}
-	if len(args) == 1 && args[0] == "init" {
-		return standalone(args[0])
-	}
-	if len(args) >= 2 && args[0] == "init" {
-		if len(args) != 2 {
-			return errors.New(usage)
-		}
-		return broker.InitOperator(args[1])
-	}
-	if len(args) == 5 && args[0] == "resources" && args[1] == "api" && args[4] == "--unlock" {
-		if err := standalone("unlock"); err != nil {
-			return err
-		}
-		if args[3] == "" {
-			return errors.New(usage)
-		}
-		return unlockLocal(filepath.Dir(os.Getenv("CLAVIGO_SOCKET")), args[2:3], args[3])
-	}
-	if len(args) == 0 {
+func run(argv []string) error {
+	if len(argv) == 0 {
 		return errors.New(usage)
 	}
-	if err := checkCommand(args); err != nil {
-		return err
+	cmd, args := argv[0], argv[1:]
+	n := len(args)
+	var first string
+	if n > 0 {
+		first = args[0]
 	}
-	if args[0] == "import" || args[0] == "run" && args[1] != "--secret" {
-		if _, supplied := os.LookupEnv("CLAVIGO_PASSWORD_FD"); supplied {
+	// Handle help before setup, without intercepting a child program's flags.
+	switch {
+	case n == 0 && (cmd == "help" || cmd == "--help"):
+		fmt.Println(usage)
+		return nil
+	case n == 1 && cmd == "help" && first == "agents":
+		_, err := fmt.Print(agentGuide)
+		return err
+	case n == 1 && first == "--help":
+		return commandHelp(cmd)
+	case cmd == "secrets" && n == 2 && args[1] == "--help":
+		return commandHelp("secrets " + first)
+	}
+
+	_, passwordFD := os.LookupEnv("CLAVIGO_PASSWORD_FD")
+	switch {
+	case cmd == "init" && n == 0:
+		return standalone(cmd)
+	case cmd == "init" && n == 1:
+		return broker.InitOperator(first)
+	case cmd == "init" || cmd == "run" && n < 2:
+		return errors.New(usage)
+	case cmd == "import" || cmd == "run" && first != "--secret":
+		if cmd == "import" && (n != 2 || first == "" || args[1] == "" || strings.HasPrefix(first, "-") || strings.HasPrefix(args[1], "-")) {
+			return errors.New(importHelp)
+		}
+		if passwordFD {
 			return errors.New("project commands require a trusted terminal, not CLAVIGO_PASSWORD_FD")
 		}
 		if err := standalone("project"); err != nil {
 			return err
 		}
-		if args[0] == "import" {
-			return importProject(args[1], args[2])
+		if cmd == "import" {
+			return importProject(first, args[1])
 		}
-		return runProject(args[1:])
+		return runProject(args)
+	case cmd == "resources" && n == 4 && first == "api" && args[3] == "--unlock":
+		if args[2] == "" {
+			return errors.New(usage)
+		}
+		if err := standalone("unlock"); err != nil {
+			return err
+		}
+		return unlockLocal(filepath.Dir(os.Getenv("CLAVIGO_SOCKET")), args[1:2], args[2])
+	case isAdmin(cmd):
+		if n == 0 {
+			return fmt.Errorf("missing subcommand; see clavigo %s --help", cmd)
+		}
+		if err := standalone(cmd); err != nil {
+			return err
+		}
+		return vault.Manage(argv)
 	}
-	local := explicitSetting() == ""
-	if err := standalone(args[0]); err != nil {
-		return err
+
+	// Bind arguments before checking for a live broker. A typo must not
+	// prompt the caller to unlock anything.
+	var invoke func(string) error
+	switch cmd {
+	case "access":
+		switch {
+		case first == "request" && n >= 2:
+			if !credential.ValidName(args[1]) {
+				return errors.New("expected a registered resource name, not a URL; clavigo curl reports the name on an eligible denied call")
+			}
+			invoke = func(socket string) error { return client.Access(socket, args[1], args[2:]) }
+		case first == "list" && (n == 1 || n == 2 && args[1] == "--json"):
+			invoke = func(socket string) error { return client.List(socket, n == 2) }
+		}
+	case "session":
+		if first == "run" && n >= 3 {
+			invoke = func(socket string) error { return client.Session(socket, args[1:], false) }
+		}
+	case "shell":
+		invoke = func(socket string) error { return client.Session(socket, args, true) }
+	case "run":
+		if n >= 4 && args[2] == "--" {
+			invoke = func(socket string) error { return client.Run(socket, args[1], args[3:]) }
+		}
+	case "materialize":
+		if n == 2 && credential.ValidName(first) {
+			invoke = func(socket string) error { return client.Materialize(socket, first, args[1]) }
+		}
+	case "review":
+		if n == 0 || n == 1 && first != "" {
+			invoke = func(string) error { return broker.Review(os.Getenv("CLAVIGO_OPERATOR_FILE"), first) }
+		}
+	case "curl":
+		if n > 0 {
+			invoke = func(socket string) error { return client.Curl(socket, args) }
+		}
+	case "server", "_serve", "lock", "unlock", "status":
+		// Lifecycle commands do not require a live broker.
+	default:
+		return unknownCommand
 	}
-	if isAdmin(args[0]) {
-		return vault.Manage(args)
-	}
-	if _, supplied := os.LookupEnv("CLAVIGO_PASSWORD_FD"); supplied && args[0] != "server" && args[0] != "unlock" && args[0] != "_serve" {
+	if passwordFD && cmd != "server" && cmd != "unlock" && cmd != "_serve" {
 		return errors.New("do not supply CLAVIGO_PASSWORD_FD to a client command")
 	}
+	local := explicitSetting() == ""
+	if err := standalone(cmd); err != nil {
+		return err
+	}
 	socket := os.Getenv("CLAVIGO_SOCKET")
-	if socket == "" && args[0] != "review" {
+	if socket == "" && cmd != "review" {
 		return errors.New("set CLAVIGO_SOCKET inside a private directory")
 	}
 	dir := filepath.Dir(socket)
-	switch args[0] {
-	case "unlock":
-		return unlockLocal(dir, args[1:], "")
-	case "_serve":
-		return serveLocal(socket, args[1:])
-	case "lock":
-		if len(args) != 1 {
-			return errors.New(usage)
-		}
+	switch {
+	case cmd == "server" && n > 0:
+		return broker.Serve(context.Background(), socket, args, nil)
+	case cmd == "_serve" && n > 0:
+		return serveLocal(socket, args)
+	case cmd == "unlock":
+		return unlockLocal(dir, args, "")
+	case cmd == "lock" && n == 0:
 		return lockLocal(dir)
-	case "status":
-		if len(args) > 2 || len(args) == 2 && args[1] != "--json" {
-			return errors.New(usage)
-		}
+	case cmd == "status" && (n == 0 || n == 1 && first == "--json"):
 		if local {
-			return localStatus(dir, len(args) == 2)
+			return localStatus(dir, n == 1)
 		}
-		return client.Status(socket, len(args) == 2)
+		return client.Status(socket, n == 1)
+	}
+	if invoke == nil {
+		return fmt.Errorf("invalid arguments; see clavigo %s --help", cmd)
 	}
 	if local {
 		active, err := running(dir)
@@ -227,35 +227,5 @@ func run(args []string) error {
 			return errors.New("standalone broker locked; run clavigo unlock NAME [NAME ...]")
 		}
 	}
-	if args[0] == "review" {
-		var id string
-		if len(args) == 2 {
-			id = args[1]
-		}
-		return broker.Review(os.Getenv("CLAVIGO_OPERATOR_FILE"), id)
-	}
-	if args[0] == "shell" {
-		return client.Session(socket, args[1:], true)
-	}
-	if args[0] == "server" {
-		return broker.Serve(context.Background(), socket, args[1:], nil)
-	}
-	if args[0] == "curl" {
-		return client.Curl(socket, args[1:])
-	}
-	switch args[0] {
-	case "run":
-		return client.Run(socket, args[2], args[4:])
-	case "materialize":
-		return client.Materialize(socket, args[1], args[2])
-	case "session":
-		return client.Session(socket, args[2:], false)
-	case "access":
-		if args[1] == "list" {
-			return client.List(socket, len(args) == 3)
-		}
-		return client.Access(socket, args[2], args[3:])
-	default:
-		return errors.New(usage)
-	}
+	return invoke(socket)
 }
