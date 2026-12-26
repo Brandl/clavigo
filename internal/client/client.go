@@ -105,7 +105,8 @@ func exchange(socket, create, redeem, reason string, consume func(io.Reader) err
 		return err
 	}
 	if strings.HasPrefix(created.Header.Get("Location"), "/approve/") {
-		fmt.Fprintln(os.Stderr, "Waiting for approval: clavigo review", path.Base(link.Path))
+		fmt.Fprintln(os.Stderr, "Waiting for approval: clavigo review")
+		fmt.Fprintln(os.Stderr, "Request ID:", path.Base(link.Path))
 	} else {
 		fmt.Fprintln(os.Stderr, "Waiting for approval:", link)
 	}

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/Brandl/clavigo/internal/scope"
@@ -29,6 +30,37 @@ type reviewDetails struct {
 	ID, Proof, Client, Name, Endpoint, Expires, Reason string
 	Path, Field, DecideBy                              string
 	Version                                            int
+}
+
+type pendingReview struct {
+	ID, Client, Resource, FirstRule string
+	Additional                      int
+	Expires                         time.Time
+}
+
+// Listing must not issue a proof or invalidate an open review.
+func (b *broker) pendingReviews() []pendingReview {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	list := []pendingReview{}
+	for id, a := range b.pending {
+		if !a.reviewable() {
+			continue
+		}
+		r := pendingReview{ID: id, Client: a.actor.Client, Resource: a.binding.Name(), Expires: a.expires.UTC()}
+		if a.proposal != nil {
+			r.FirstRule = a.proposal.Rules[0]
+			r.Additional = len(a.proposal.Rules) - 1
+		}
+		list = append(list, r)
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].Expires.Equal(list[j].Expires) {
+			return list[i].ID < list[j].ID
+		}
+		return list[i].Expires.Before(list[j].Expires)
+	})
+	return list
 }
 
 func (a *approval) reviewable() bool {

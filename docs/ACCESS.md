@@ -8,21 +8,21 @@ An administrator binds a credential to an HTTPS origin. A client proposes the op
 
 ## Register the origin once
 
-Start with [standalone setup](README.md#standalone-setup) or an explicitly configured [vault](VAULT.md). Substitute a trusted CI service for the example origin. If you finished the account-free walkthrough, stop its broker and run `clavigo resources unbind builds` first to free the example name. Use a distinct random token for each client. To share access across clients or restrict it to a project, configure [sessions and membership](SESSIONS.md).
+Start with [standalone setup](README.md#standalone-setup) or an explicitly configured [vault](VAULT.md). Substitute a trusted CI service for the example origin. If you finished the account-free walkthrough, run `clavigo lock` and choose a different name for the real service. Unbinding a resource does not remove its secret. Use a distinct random token for each client. To share access across clients or restrict it to a project, configure [sessions and membership](SESSIONS.md).
 
 ```bash
-clavigo secrets put projects/website/ci
-clavigo resources api builds projects/website/ci https://ci.example.com
-clavigo unlock builds
+clavigo resources api builds https://ci.example.com --unlock
 ```
 
-These examples use standalone mode. Run `clavigo lock` before changing the served resource list. For [explicit deployments](README.md#broker-settings) use `clavigo server NAME [NAME ...]` instead of `unlock`.
+Enter a new bearer token at the hidden prompt. This stores it at `builds` and creates the API in the same transaction. An existing resource or secret, including a deleted secret, blocks creation. To reuse an existing credential instead, run `clavigo resources api builds projects/website/ci https://ci.example.com` then `clavigo unlock builds`. Add a field name before the URL if the value is not in `value`.
+
+These examples use standalone mode. Run `clavigo lock` before changing the served resource list. For [explicit deployments](README.md#broker-settings) omit `--unlock` when registering. Use `clavigo server NAME [NAME ...]` instead of `unlock`.
 
 The origin includes the scheme, host and optional port, **no trailing slash or path**. The selected field must contain a bearer token. Registering an origin creates no grants. Use `resources bind` instead if the client must never propose a different operation from one fixed GET.
 
 ### Restrict a resource to one exact GET
 
-Use `clavigo resources bind status projects/website/ci value https://ci.example.com/status` to fix the destination. Serve it alone or together with scoped APIs, for example `clavigo unlock status builds`. Keep disclosure on a separate broker. Restricting one binding does not restrict another binding to the same account.
+Use `clavigo resources bind status builds value https://ci.example.com/status` to fix the destination. Serve it alone or together with scoped APIs, for example `clavigo unlock status builds`. Keep disclosure on a separate broker. Restricting one binding does not restrict another binding to the same account.
 
 ```bash
 clavigo access request status --allow 'GET /status'
@@ -128,7 +128,7 @@ clavigo access request builds --duration 30m --uses 50 \
   --allow 'GET /runs' --allow 'GET /runs/*/jobs' --allow 'POST /runs/*/rerun'
 ```
 
-The review command or OIDC link goes to stderr. Approval creates a grant for the current session, or for the authenticated client if no session is active. Run `clavigo review ID` on the operator host, select only the read rules and reduce the limits to `15m` and `10`. The reason explains intent; the selected rules determine access. The operator cannot increase either limit or add a new rule to this proposal.
+The review command or OIDC link goes to stderr. Approval creates a grant for the current session, or for the authenticated client if no session is active. Run `clavigo review` on the operator host, select only the read rules and reduce the limits to `15m` and `10`. The reason explains intent; the selected rules determine access. The operator cannot increase either limit or add a new rule to this proposal.
 
 The approval receipt shows the actual scope, expiry and budget. Removed rules may still be covered by independent grants. Use `--json` on `access request` and `access list` for automation. Review instructions stay on stderr.
 

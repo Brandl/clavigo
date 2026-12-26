@@ -20,10 +20,10 @@ var agentGuide string
 
 const usage = `usage: clavigo help agents
        clavigo init [OPERATOR_FILE]
-       clavigo unlock NAME [NAME ...]   (standalone, 30 minutes)
+       clavigo unlock [NAME ...]       (select resources, 30 minutes)
        clavigo status [--json]
        clavigo lock
-       clavigo review ID
+       clavigo review [ID]             (list pending requests or review one)
        clavigo server NAME [NAME ...]   (explicit deployment)
        clavigo shell [--project NAME | --isolated] [--duration 1h]
        clavigo session run [--project NAME | --isolated] [--duration 1h] -- COMMAND [ARG...]
@@ -72,11 +72,24 @@ func run(args []string) error {
 		}
 		return broker.InitOperator(args[1])
 	}
-	if len(args) == 1 && args[0] == "unlock" {
-		return errors.New("specify the resources to serve: clavigo unlock NAME [NAME ...]; see clavigo resources list")
+	if len(args) == 5 && args[0] == "resources" && args[1] == "api" && args[4] == "--unlock" {
+		if err := standalone("unlock"); err != nil {
+			return err
+		}
+		if args[3] == "" {
+			return errors.New(usage)
+		}
+		return unlockLocal(filepath.Dir(os.Getenv("CLAVIGO_SOCKET")), args[2:3], args[3])
 	}
-	if len(args) == 0 || len(args) == 1 && args[0] != "shell" && args[0] != "status" && args[0] != "lock" {
+	if len(args) == 0 {
 		return errors.New(usage)
+	}
+	if len(args) == 1 {
+		switch args[0] {
+		case "shell", "status", "lock", "unlock", "review":
+		default:
+			return errors.New(usage)
+		}
 	}
 	local := explicitSetting() == ""
 	if err := standalone(args[0]); err != nil {
@@ -95,7 +108,7 @@ func run(args []string) error {
 	dir := filepath.Dir(socket)
 	switch args[0] {
 	case "unlock":
-		return unlockLocal(dir, args[1:])
+		return unlockLocal(dir, args[1:], "")
 	case "_serve":
 		return serveLocal(socket, args[1:])
 	case "lock":
@@ -122,10 +135,17 @@ func run(args []string) error {
 		}
 	}
 	if args[0] == "review" {
-		if len(args) != 2 {
+		if len(args) > 2 {
 			return errors.New(usage)
 		}
-		return broker.Review(os.Getenv("CLAVIGO_OPERATOR_FILE"), args[1])
+		var id string
+		if len(args) == 2 {
+			id = args[1]
+			if id == "" {
+				return errors.New(usage)
+			}
+		}
+		return broker.Review(os.Getenv("CLAVIGO_OPERATOR_FILE"), id)
 	}
 	if args[0] == "shell" {
 		return client.Session(socket, args[1:], true)

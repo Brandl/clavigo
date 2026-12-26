@@ -33,12 +33,15 @@ func fixedRule(target string) (string, error) {
 }
 
 func (v *vault) bind(name, path, field, target string, api bool) error {
+	return v.write(func(tx *sql.Tx) error { return v.bindTx(tx, name, path, field, target, api) })
+}
+
+func (v *vault) bindTx(tx *sql.Tx, name, path, field, target string, api bool) error {
 	if !credential.ValidName(name) || !validPath(path) || !credential.ValidName(field) {
 		return errors.New("invalid name, path or field")
 	}
 	if api {
-		u, err := credential.HTTPS(target)
-		if err != nil || target != "https://"+u.Host {
+		if !validOrigin(target) {
 			return errors.New("API origin must be https://host[:port] without a path")
 		}
 		target = "api+" + target
@@ -47,25 +50,23 @@ func (v *vault) bind(name, path, field, target string, api bool) error {
 			return err
 		}
 	}
-	return v.write(func(tx *sql.Tx) error {
-		var id string
-		var n int
-		if err := tx.QueryRow(`SELECT id,version FROM secrets WHERE path=? AND deleted=0`, path).Scan(&id, &n); err != nil {
-			return err
-		}
-		values, err := v.readVersion(tx, id, n)
-		if err != nil {
-			return err
-		}
-		if !compatible(values[field], target) {
-			return errors.New("missing or incompatible field; HTTPS requires a bearer token")
-		}
-		_, err = tx.Exec(`INSERT INTO resources(name,revision,secret,field,target) VALUES(?,?,?,?,?)`, name, rand.Text(), id, field, target)
-		if err != nil {
-			return err
-		}
-		return event(tx, "bind", name, "operator")
-	})
+	var id string
+	var n int
+	if err := tx.QueryRow(`SELECT id,version FROM secrets WHERE path=? AND deleted=0`, path).Scan(&id, &n); err != nil {
+		return err
+	}
+	values, err := v.readVersion(tx, id, n)
+	if err != nil {
+		return err
+	}
+	if !compatible(values[field], target) {
+		return errors.New("missing or incompatible field; HTTPS requires a bearer token")
+	}
+	_, err = tx.Exec(`INSERT INTO resources(name,revision,secret,field,target) VALUES(?,?,?,?,?)`, name, rand.Text(), id, field, target)
+	if err != nil {
+		return err
+	}
+	return event(tx, "bind", name, "operator")
 }
 
 func (v *vault) unbind(name string) error {

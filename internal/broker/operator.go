@@ -20,6 +20,10 @@ func (b *broker) operatorUI() (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /decide/{id}", b.decide)
 	if b.origin == "" {
+		mux.HandleFunc("GET /review", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(b.pendingReviews())
+		})
 		mux.HandleFunc("GET /review/{id}", func(w http.ResponseWriter, r *http.Request) { b.review(w, r.PathValue("id")) })
 		return mux, nil
 	}

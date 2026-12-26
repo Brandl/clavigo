@@ -29,7 +29,7 @@ broker=$!
 unset CLAVIGO_VAULT CLAVIGO_KEY_FILE
 ```
 
-After `Listening`, try each delivery. Run `clavigo review ID` in the operator terminal on the broker host. Verify the recipient and type `disclose`. Neither command prints the secret.
+After `Listening`, try each delivery. Run `clavigo review` in the operator terminal on the broker host. Verify the recipient and type `disclose`. Neither command prints the secret.
 
 ```bash
 ./clavigo run --secret example:APP_KEY -- sh -c 'test -n "$APP_KEY"'

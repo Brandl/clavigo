@@ -26,16 +26,26 @@ func (d deployment) review(t *testing.T, link, input string) string {
 func (d deployment) terminal(t *testing.T, link, pass, input string) (string, error) {
 	t.Helper()
 	id := strings.TrimPrefix(strings.TrimPrefix(link, "clavigo review "), "/approve/")
-	if id == link {
+	if id == link && link != "" {
 		t.Fatal("expected terminal review")
 	}
+	args := []string{"review"}
+	if id != "" {
+		args = append(args, id)
+	}
+	env := []string{"CLAVIGO_OPERATOR_FILE=" + filepath.Join(filepath.Dir(d.socket), "operator.json")}
+	if d.key == "" {
+		env = []string{"HOME=" + d.socket}
+	}
+	return runTerminal(t, d.binary, env, pass, input, args...)
+}
+
+func runTerminal(t *testing.T, binary string, env []string, pass, input string, args ...string) (string, error) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, d.binary, "review", id)
-	cmd.Env = []string{"CLAVIGO_OPERATOR_FILE=" + filepath.Join(filepath.Dir(d.socket), "operator.json")}
-	if d.key == "" {
-		cmd.Env = []string{"HOME=" + d.socket}
-	}
+	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd.Env = env
 	master, slave, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +78,7 @@ func (d deployment) terminal(t *testing.T, link, pass, input string) (string, er
 		n, e := master.Read(buf)
 		output.Write(buf[:n])
 		text := output.String()
-		if !sent && (strings.Contains(text, "Rule numbers,") || strings.Contains(text, " or deny: ")) {
+		if !sent && (strings.Contains(text, "Rule numbers,") || strings.Contains(text, " or deny: ") || strings.Contains(text, "Serve for 30 minutes")) {
 			io.WriteString(master, input+"\n")
 			sent = true
 		}

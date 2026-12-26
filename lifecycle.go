@@ -10,12 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/Brandl/clavigo/internal/broker"
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/vault"
 	"golang.org/x/sys/unix"
 )
 
@@ -50,7 +52,41 @@ func running(dir string) (bool, error) {
 	return false, f.Close()
 }
 
-func unlockLocal(dir string, names []string) error {
+func selectResources(password []byte) ([]string, error) {
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return nil, errors.New("no terminal; specify clavigo unlock NAME [NAME ...]")
+	}
+	defer tty.Close()
+	choices, err := vault.UnlockChoices(password)
+	if err != nil {
+		return nil, err
+	}
+	if len(choices) == 0 {
+		return nil, errors.New("no resources; register one with clavigo resources api NAME HTTPS_ORIGIN --unlock")
+	}
+	for i, c := range choices {
+		fmt.Fprintf(tty, "  %d. %s — %s\n", i+1, c.Name, c.Destination)
+	}
+	fmt.Fprint(tty, "Serve for 30 minutes (numbers separated by commas, Enter cancels): ")
+	input := bufio.NewScanner(tty)
+	if !input.Scan() || strings.TrimSpace(input.Text()) == "" {
+		return nil, errors.New("cancelled; broker remains locked")
+	}
+	seen := map[int]bool{}
+	var names []string
+	for _, s := range strings.Split(input.Text(), ",") {
+		n, err := strconv.Atoi(strings.TrimSpace(s))
+		if err != nil || n < 1 || n > len(choices) || seen[n] {
+			return nil, errors.New("invalid selection; broker remains locked")
+		}
+		seen[n] = true
+		names = append(names, choices[n-1].Name)
+	}
+	return names, nil
+}
+
+func unlockLocal(dir string, names []string, newOrigin string) error {
 	for _, name := range names {
 		if !credential.ValidName(name) {
 			return errors.New("usage: clavigo unlock NAME [NAME ...]")
@@ -65,10 +101,29 @@ func unlockLocal(dir string, names []string) error {
 	if err != nil {
 		return err
 	}
+	defer clear(password)
+	if len(names) == 0 {
+		names, err = selectResources(password)
+		if err != nil {
+			return err
+		}
+	}
+	if newOrigin != "" {
+		if err = vault.RegisterForUnlock(password, names[0], newOrigin); err != nil {
+			return err
+		}
+	}
+	err = startLocal(names, password)
+	if err != nil && newOrigin != "" {
+		return fmt.Errorf("API saved but unlock failed: %w; check clavigo status before retrying clavigo unlock %s", err, names[0])
+	}
+	return err
+}
+
+func startLocal(names []string, password []byte) error {
 	// The child has no controlling terminal. Only descriptor 3 carries the password.
 	r, w, err := os.Pipe()
 	if err != nil {
-		clear(password)
 		return err
 	}
 	defer r.Close()
@@ -86,7 +141,8 @@ func unlockLocal(dir string, names []string) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.ExtraFiles = []*os.File{r}
 	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, "CLAVIGO_SOCKET=") && !strings.HasPrefix(entry, "CLAVIGO_PASSWORD_FD=") {
+		key, _, _ := strings.Cut(entry, "=")
+		if key != "CLAVIGO_SOCKET" && key != "CLAVIGO_PASSWORD_FD" && key != "CLAVIGO_VAULT" && key != "CLAVIGO_KEY_FILE" {
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}

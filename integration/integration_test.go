@@ -182,6 +182,13 @@ func (d deployment) approvedCommand(t *testing.T, cmd *exec.Cmd, decide func(str
 	if !ok {
 		t.Fatal("invalid prompt")
 	}
+	if link == "clavigo review" {
+		id, err := r.ReadString('\n')
+		if err != nil || !strings.HasPrefix(id, "Request ID: ") {
+			t.Fatal("missing request ID")
+		}
+		link += " " + strings.TrimSpace(strings.TrimPrefix(id, "Request ID: "))
+	}
 	if decide != nil {
 		decide(link)
 	}

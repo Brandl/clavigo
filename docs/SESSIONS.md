@@ -111,7 +111,7 @@ clavigo access list
 exit
 ```
 
-In a separate operator terminal, run the printed `clavigo review ID` command and grant the requested read. The list should now show just the report, with one use remaining. Exiting discards that unused permission. Back in the parent shell, run `clavigo access list`: only the machine grant applies.
+In a separate operator terminal, run `clavigo review` and grant the requested read. The list should now show just the report, with one use remaining. Exiting discards that unused permission. Back in the parent shell, run `clavigo access list`: only the machine grant applies.
 
 The operator sees the session as the recipient. Approvals requested inside **any** session stay with that session and never outlive it. Outside a session, a scoped approval belongs to the original client name and token and can be inherited by its non-isolated sessions. Only a vault administrator can grant access to a whole project or machine.
 

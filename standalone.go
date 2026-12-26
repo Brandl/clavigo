@@ -65,7 +65,7 @@ func standalone(command string) error {
 	if command == "server" {
 		return errors.New("for standalone use, run clavigo unlock NAME [NAME ...]; server requires explicit configuration")
 	}
-	if command == "_serve" || create || isAdmin(command) {
+	if command == "_serve" || command == "unlock" || create || isAdmin(command) {
 		if err := os.Setenv("CLAVIGO_VAULT", path("vault.db")); err != nil {
 			return err
 		}
@@ -98,7 +98,7 @@ func standalone(command string) error {
 		fmt.Println("Trusted account only: this setup does not isolate agents running as you.")
 		return nil
 	}
-	if isAdmin(command) || command == "_serve" {
+	if isAdmin(command) || command == "_serve" || command == "unlock" {
 		info, err := os.Lstat(path("vault.key"))
 		if err != nil {
 			return err

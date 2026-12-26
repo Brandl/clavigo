@@ -74,49 +74,51 @@ func (v *vault) readVersion(tx *sql.Tx, id string, n int) (fields, error) {
 }
 
 func (v *vault) put(path string, values fields, description *string, rollback int) error {
-	return v.write(func(tx *sql.Tx) error {
-		var id string
-		var n int
-		var deleted bool
-		err := tx.QueryRow(`SELECT id,version,deleted FROM secrets WHERE path=?`, path).Scan(&id, &n, &deleted)
-		switch {
-		case err == sql.ErrNoRows && rollback == 0:
-			id = rand.Text()
-			if _, err = tx.Exec(`INSERT INTO secrets VALUES(?,?,'',0,0)`, id, path); err != nil {
-				return err
-			}
-		case err != nil:
-			return err
-		case deleted:
-			return errors.New("secret is deleted; restore it first")
-		case rollback != 0:
-			values, err = v.readVersion(tx, id, rollback)
-			if err != nil {
-				return err
-			}
-		}
-		if err := checkBindings(tx, id, values); err != nil {
+	return v.write(func(tx *sql.Tx) error { return v.putVersion(tx, path, values, description, rollback) })
+}
+
+func (v *vault) putVersion(tx *sql.Tx, path string, values fields, description *string, rollback int) error {
+	var id string
+	var n int
+	var deleted bool
+	err := tx.QueryRow(`SELECT id,version,deleted FROM secrets WHERE path=?`, path).Scan(&id, &n, &deleted)
+	switch {
+	case err == sql.ErrNoRows && rollback == 0:
+		id = rand.Text()
+		if _, err = tx.Exec(`INSERT INTO secrets VALUES(?,?,'',0,0)`, id, path); err != nil {
 			return err
 		}
-		n++
-		plain, err := json.Marshal(values)
+	case err != nil:
+		return err
+	case deleted:
+		return errors.New("secret is deleted; restore it first")
+	case rollback != 0:
+		values, err = v.readVersion(tx, id, rollback)
 		if err != nil {
 			return err
 		}
-		sealed := v.box.Seal(nil, nil, plain, versionLabel(id, n))
-		clear(plain)
-		names, _ := json.Marshal(slices.Sorted(maps.Keys(values)))
-		if _, err = tx.Exec(`INSERT INTO versions(secret,version,fields,ciphertext) VALUES(?,?,?,?)`, id, n, string(names), sealed); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(`UPDATE secrets SET version=?,description=coalesce(?,description) WHERE id=?`, n, description, id); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(`DELETE FROM grants WHERE revision IN (SELECT revision FROM resources WHERE secret=?)`, id); err != nil {
-			return err
-		}
-		return event(tx, "version", fmt.Sprintf("%s@%d", id, n), "operator")
-	})
+	}
+	if err := checkBindings(tx, id, values); err != nil {
+		return err
+	}
+	n++
+	plain, err := json.Marshal(values)
+	if err != nil {
+		return err
+	}
+	sealed := v.box.Seal(nil, nil, plain, versionLabel(id, n))
+	clear(plain)
+	names, _ := json.Marshal(slices.Sorted(maps.Keys(values)))
+	if _, err = tx.Exec(`INSERT INTO versions(secret,version,fields,ciphertext) VALUES(?,?,?,?)`, id, n, string(names), sealed); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`UPDATE secrets SET version=?,description=coalesce(?,description) WHERE id=?`, n, description, id); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`DELETE FROM grants WHERE revision IN (SELECT revision FROM resources WHERE secret=?)`, id); err != nil {
+		return err
+	}
+	return event(tx, "version", fmt.Sprintf("%s@%d", id, n), "operator")
 }
 
 func checkBindings(tx *sql.Tx, id string, values fields) error {

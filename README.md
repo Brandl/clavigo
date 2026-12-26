@@ -21,10 +21,11 @@ Suppose the build failed with `model_not_found`. The agent needs to check which 
 ```console
 $ clavigo access request openai-models --allow 'GET /v1/models' \
     --reason 'Check which models the project can use'
-Waiting for approval: clavigo review …
+Waiting for approval: clavigo review
+Request ID: …
 ```
 
-Run `clavigo review ID` in a trusted terminal on the broker host. Enter your password there, never in the agent’s terminal. The agent wrote the reason. **Clavigo supplies the destination and credential from the registered resource.** Compare them before you approve.
+Run `clavigo review` in a trusted terminal on the broker host. If several requests are waiting, select the one you expect. Enter your password there, never in the agent’s terminal. The agent wrote the reason. **Clavigo supplies the destination and credential from the registered resource.** Compare them before you approve.
 
 ```text
 Allow one GET "https://api.openai.com/v1/models" for this recipient only.
@@ -136,14 +137,12 @@ The test runs `clavigo curl` and an HTTP client against two local HTTPS services
 ```bash
 export PATH="$PWD:$PATH"
 clavigo init
-printf %s 'disposable-example' | clavigo secrets put website/ci
-clavigo resources api builds website/ci https://ci.example.com
-clavigo unlock builds
+printf %s 'disposable-example' | clavigo resources api builds https://ci.example.com --unlock
 clavigo status
 clavigo curl https://ci.example.com/runs
 ```
 
-`unlock builds` starts a local broker for 30 minutes. **Unlocking does not grant access.** The first call is denied locally and shows how to request access. Follow the [account-free walkthrough](docs/README.md#review-a-scope-without-calling-an-upstream) to narrow a proposal. Run `clavigo lock` when finished. Closing the terminal does not stop the broker, and locking does not revoke grants. The vault stays in `~/.clavigo`. [Recovery](docs/VAULT.md#recover-without-reviving-access) needs the password and the protected key file.
+This creates a secret and an API named `builds`. `--unlock` starts a local broker for 30 minutes using the same password entry. Next time, run `clavigo unlock` and select a resource. **Unlocking does not grant access.** The first call is denied locally and shows how to request access. Follow the [account-free walkthrough](docs/README.md#review-a-scope-without-calling-an-upstream) to narrow a proposal. Run `clavigo lock` when finished. Closing the terminal does not stop the broker, and locking does not revoke grants. The vault stays in `~/.clavigo`. [Recovery](docs/VAULT.md#recover-without-reviving-access) needs the password and the protected key file.
 
 **This is a prototype. Use disposable credentials.** Standalone `unlock` and explicitly configured `server` serve only registered resources: any combination of fixed GETs and scoped APIs, or one separate disclosure resource. The proxy uses a Unix socket or opt-in loopback HTTP. Remote agents, automatic application profiles, SSH and Kubernetes brokering are [planned](docs/PLAN.md), not available today.
 

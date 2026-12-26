@@ -121,7 +121,7 @@ func openVault() (*vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	box, err := unlockKey(key)
+	box, err := unlockKey(key, nil)
 	if err != nil {
 		return nil, err
 	}

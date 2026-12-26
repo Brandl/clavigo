@@ -49,18 +49,18 @@ Keep this setup on a trusted account. If an agent must not be able to read the k
 
 `clavigo status` shows the standalone vault, whether its broker is running and, while unlocked, the served resources and deadline. `clavigo status --json` is for automation. Inside a session or with explicit client settings, status contacts that broker and shows the authenticated identity and context instead. A connection failure never switches to local administration.
 
-`clavigo unlock NAME [NAME ...]` starts one background broker for up to 30 minutes. Name only the resources you need. `clavigo resources list` shows registered names to the administrator. The clock does not reset with use. Closing your terminal is **not** a lock. Run `clavigo lock` before leaving or changing the resource list. Locking stops the standalone broker, not other installations or direct password-authenticated administration. It does not revoke grants, expire sessions or undo dispatches. Once unlocked again, unexpired permissions still apply.
+`clavigo unlock` lists registered resources after authentication. Enter the numbers you need, separated by commas. Enter alone cancels. To skip the picker, use `clavigo unlock NAME [NAME ...]`. One background broker runs for up to 30 minutes. `clavigo resources list` shows registered names to the administrator. The clock does not reset with use. Closing your terminal is **not** a lock. Run `clavigo lock` before leaving or changing the resource list. Locking stops the standalone broker, not other installations or direct password-authenticated administration. It does not revoke grants, expire sessions or undo dispatches. Once unlocked again, unexpired permissions still apply.
 
 ### Review a scope without calling an upstream
 
 Imagine a build helper needs to investigate a failed job. Register a fictional CI origin and a dummy credential. No connection is made to that origin when requesting or reviewing access.
 
 ```bash
-printf %s 'disposable-example' | clavigo secrets put website/ci
-clavigo resources api builds website/ci https://ci.example.com
-clavigo unlock builds
+printf %s 'disposable-example' | clavigo resources api builds https://ci.example.com --unlock
 clavigo status
 ```
+
+This creates a new secret and API named `builds` together. It never replaces an existing secret or binding. Without piped input, Clavigo prompts for the bearer token without echo. `--unlock` is standalone only: reuse this one password entry to start the broker for `builds`, not to approve access or administer the vault later. Omit the flag to register without starting. For an existing secret, [specify its path](ACCESS.md#register-the-origin-once).
 
 In the same terminal, try `clavigo curl https://ci.example.com/runs`. In a fresh vault the broker returns `403` and suggests a one-operation request. For this investigation, propose a wider scope instead:
 
@@ -70,7 +70,7 @@ clavigo access request builds --duration 30m --uses 50 \
   --allow 'GET /runs' --allow 'GET /runs/*/jobs' --allow 'POST /runs/*/rerun'
 ```
 
-Leave the request waiting. In a second trusted terminal on the broker host, run `clavigo review ID` with the printed ID (use `./clavigo` from the repository if needed). Enter your master password. Select `1,2` to omit the rerun permission, press Enter to keep the duration, enter `10` calls and press Enter to keep the credential pinned. Check the summary and type `grant`. The client prints the approved rules, removed rule, expiry and budget. Inspect current access:
+Leave the request waiting. In a second trusted terminal on the broker host, run `clavigo review` (use `./clavigo` from the repository if needed). Enter your master password. Select `1,2` to omit the rerun permission, press Enter to keep the duration, enter `10` calls and press Enter to keep the credential pinned. Check the summary and type `grant`. The client prints the approved rules, removed rule, expiry and budget. Inspect current access:
 
 ```bash
 clavigo access list
@@ -106,7 +106,7 @@ clavigo access request openai-models --allow 'GET /v1/models' \
 
 Check the authenticated client (`local` in standalone mode), the exact GET destination, the field `value` and the credential version. The reason is unverified. If the button says **Disclose credential**, stop: that would hand the client the key itself.
 
-Run the printed `clavigo review ID` command in your operator terminal. Type `deny` to stop or `approve` to issue a one-use grant. After approval, make the call:
+Run `clavigo review` in your operator terminal. Type `deny` to stop or `approve` to issue a one-use grant. After approval, make the call:
 
 ```bash
 clavigo curl https://api.openai.com/v1/models
@@ -139,7 +139,7 @@ Give clients only the socket and their own `CLAVIGO_CLIENT_TOKEN` or `CLAVIGO_CL
 
 ## Operator authentication
 
-Local approvals use a separate owner-only Unix socket beside the operator file (`operator.json.sock`). The operator runs `clavigo review ID` with the same `CLAVIGO_OPERATOR_FILE` as the broker, or standalone defaults. Use a private directory, not a workload mount. Every review requires fresh terminal authentication. Never paste passwords into web pages or pass them to the requester. Type `disclose` only to release plaintext.
+Local approvals use a separate owner-only Unix socket beside the operator file (`operator.json.sock`). Run `clavigo review` to inspect the only pending request or choose from a numbered list. For a known request, `clavigo review ID` selects it directly. Verify the client, credential, destination and operation before deciding. A single exact API GET for one use within five minutes offers `grant`, `edit` or `deny`. `grant` pins the displayed version. Nothing is approved by default. Use the same `CLAVIGO_OPERATOR_FILE` as the broker, or standalone defaults. Use a private directory, not a workload mount. Every review requires fresh terminal authentication. Never paste passwords into web pages or pass them to the requester. Type `disclose` only to release plaintext.
 
 Only OIDC enables the browser listener, default `127.0.0.1:8787` (`CLAVIGO_LISTEN`). Pending reviews expire after five minutes (`CLAVIGO_APPROVAL_TTL`, maximum `15m`). An [open review](SECURITY.md#implemented-proof-of-concept-an-open-review-can-go-stale) expires after two minutes for HTTP access or one minute for disclosure, never later than the request. Review again if still pending. These deadlines are separate from the lifetime of an approved API grant. In explicit deployments you can replace the operator file while the broker is stopped. This replaces both review identities. Old password-verifier files are unsupported. It does not change the vault password or recover a lost key.
 

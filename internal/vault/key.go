@@ -44,7 +44,7 @@ func wrapKey(password, key []byte) ([]byte, error) {
 	return box.Seal(header, nil, key, header), nil
 }
 
-func unlockKey(file string) (cipher.AEAD, error) {
+func unlockKey(file string, password []byte) (cipher.AEAD, error) {
 	if err := privateFile(file); err != nil {
 		return nil, err
 	}
@@ -54,18 +54,20 @@ func unlockKey(file string) (cipher.AEAD, error) {
 	}
 	defer clear(data)
 	// Explicitly managed installations may supply an external raw key.
-	if len(data) == keySize && !bytes.HasPrefix(data, []byte(keyFormat)) {
+	if password == nil && len(data) == keySize && !bytes.HasPrefix(data, []byte(keyFormat)) {
 		return aesBox(data)
 	}
 	const headerSize = len(keyFormat) + saltSize
 	if len(data) != headerSize+keySize+12+16 || !bytes.HasPrefix(data, []byte(keyFormat)) {
 		return nil, errors.New("invalid vault key file")
 	}
-	password, err := credential.ReadMaster(false)
-	if err != nil {
-		return nil, err
+	if password == nil {
+		password, err = credential.ReadMaster(false)
+		if err != nil {
+			return nil, err
+		}
+		defer clear(password)
 	}
-	defer clear(password)
 	box, err := wrappingBox(password, data[:headerSize])
 	if err != nil {
 		return nil, err

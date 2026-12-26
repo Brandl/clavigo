@@ -22,8 +22,8 @@ import (
 // Review reads both the password and decision from the controlling terminal,
 // never from a requesting program's pipeline. Each invocation authenticates anew.
 func Review(path, id string) error {
-	if path == "" || !credential.ValidName(id) {
-		return errors.New("use clavigo review ID on the operator host with a local operator file")
+	if path == "" || id != "" && !credential.ValidName(id) {
+		return errors.New("use clavigo review [ID] on the operator host with a local operator file")
 	}
 	user, err := readOperator(path)
 	if err != nil {
@@ -54,7 +54,60 @@ func Review(path, id string) error {
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	const origin = "https://" + reviewHost
-	resp, err := client.Get(origin + "/review/" + id)
+	if id == "" {
+		var pending []pendingReview
+		if err := getReview(client, origin+"/review", &pending); err != nil {
+			return err
+		}
+		if len(pending) == 0 {
+			fmt.Fprintln(tty, "No pending requests.")
+			return nil
+		}
+		id, err = chooseReview(tty, pending)
+		if err != nil {
+			return err
+		}
+	}
+	var view reviewDetails
+	if err := getReview(client, origin+"/review/"+id, &view); err != nil {
+		return err
+	}
+	if view.ID != id || view.Proof == "" {
+		return errors.New("invalid review response")
+	}
+	fields, err := terminalDecision(tty, view)
+	if err != nil {
+		return err
+	}
+	return submitDecision(client, tty, origin+"/decide/"+id, fields)
+}
+
+func chooseReview(tty io.ReadWriter, pending []pendingReview) (string, error) {
+	if len(pending) == 1 {
+		return pending[0].ID, nil
+	}
+	for i, r := range pending {
+		summary := r.FirstRule
+		if summary == "" {
+			summary = "DISCLOSE PLAINTEXT"
+		} else if r.Additional > 0 {
+			summary += fmt.Sprintf(" (+%d more)", r.Additional)
+		}
+		fmt.Fprintf(tty, "  %d. %s · %s · %s\n     Expires %s · %s\n", i+1, r.Client, r.Resource, summary, r.Expires.Format(time.RFC3339), r.ID)
+	}
+	fmt.Fprint(tty, "Review request number (Enter cancels): ")
+	s := bufio.NewScanner(tty)
+	if s.Scan() {
+		n, err := strconv.Atoi(strings.TrimSpace(s.Text()))
+		if err == nil && n > 0 && n <= len(pending) {
+			return pending[n-1].ID, nil
+		}
+	}
+	return "", errors.New("no request selected; no decision sent")
+}
+
+func getReview(client *http.Client, endpoint string, dest any) error {
+	resp, err := client.Get(endpoint)
 	if err != nil {
 		return err
 	}
@@ -62,27 +115,33 @@ func Review(path, id string) error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("review unavailable or expired: %s", resp.Status)
 	}
-	var view reviewDetails
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 128<<10))
-	if err != nil || json.Unmarshal(data, &view) != nil || view.ID != id || view.Proof == "" {
+	if err != nil || json.Unmarshal(data, dest) != nil {
 		return errors.New("invalid review response")
 	}
-	fields, err := terminalDecision(tty, view)
-	if err != nil {
-		return err
-	}
-	result, err := client.PostForm(origin+"/decide/"+id, fields)
+	return nil
+}
+
+func submitDecision(client *http.Client, tty io.Writer, endpoint string, fields url.Values) error {
+	result, err := client.PostForm(endpoint, fields)
 	if err != nil {
 		return errors.New("decision not confirmed; check access before retrying")
 	}
 	defer result.Body.Close()
 	if result.StatusCode == http.StatusForbidden {
-		return fmt.Errorf("review invalid or expired; if still pending, run clavigo review %s again", id)
+		return errors.New("review invalid or expired; run clavigo review to check pending requests")
 	}
 	if result.StatusCode != 200 {
 		return fmt.Errorf("decision rejected: %s", result.Status)
 	}
-	fmt.Fprintln(tty, "Decision recorded:", fields.Get("decision"))
+	switch fields.Get("decision") {
+	case "deny":
+		fmt.Fprintln(tty, "Request denied.")
+	case "disclose":
+		fmt.Fprintln(tty, "Plaintext disclosure approved.")
+	default:
+		fmt.Fprintln(tty, "Access granted. No upstream call was made by this approval.")
+	}
 	return nil
 }
 
@@ -105,7 +164,9 @@ func terminalDecision(tty io.ReadWriter, v reviewDetails) (url.Values, error) {
 		}
 		fmt.Fprintln(tty, label+":", v.Actor.Session, "only, expires", time.Unix(0, v.Actor.Expires).UTC().Format(time.RFC3339))
 	}
-	fmt.Fprintf(tty, "Reason (unverified): %q\n", v.Reason)
+	if v.Reason != "" {
+		fmt.Fprintf(tty, "Reason (unverified): %q\n", v.Reason)
+	}
 	input := bufio.NewScanner(tty)
 	ask := func(prompt, def string) string {
 		fmt.Fprint(tty, prompt)
@@ -124,7 +185,24 @@ func terminalDecision(tty io.ReadWriter, v reviewDetails) (url.Values, error) {
 		action = "grant"
 		fmt.Fprintf(tty, "Grant API access at %q\n", v.Endpoint)
 		if v.Actor.Session == "" {
-			fmt.Fprintln(tty, "This client and its non-isolated sessions.")
+			fmt.Fprintln(tty, "Applies to this client and its non-isolated sessions.")
+		}
+		if duration, uses, err := p.Limits(); err == nil && duration > 0 && duration <= 5*time.Minute && uses == 1 && len(p.Rules) == 1 && strings.HasPrefix(p.Rules[0], "GET ") && !strings.Contains(p.Rules[0], "*") {
+			fmt.Fprintf(tty, "One %s within %s, pinned to version %d. May incur costs.\n", p.Rules[0], p.Duration, v.Version)
+			switch ask("Type grant, edit or deny: ", "") {
+			case "grant":
+				fields.Set("decision", "grant")
+				fields.Set("duration", p.Duration)
+				fields.Set("uses", "1")
+				fields.Set("rule", "0")
+				return fields, nil
+			case "deny":
+				fields.Set("decision", "deny")
+				return fields, nil
+			case "edit":
+			default:
+				return nil, errors.New("no decision sent")
+			}
 		}
 		fmt.Fprintln(tty, "Writes permit any valid JSON body. Requests can incur costs.")
 		for i, rule := range p.Rules {

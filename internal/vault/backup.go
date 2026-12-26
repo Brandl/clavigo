@@ -63,7 +63,7 @@ func restoreVault(src string) error {
 	if err != nil {
 		return err
 	}
-	box, err := unlockKey(key)
+	box, err := unlockKey(key, nil)
 	if err != nil {
 		return err
 	}

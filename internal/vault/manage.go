@@ -21,7 +21,8 @@ const Usage = `usage: clavigo vault init | backup FILE | restore FILE | activate
        clavigo secrets move PATH NEW_PATH | rollback PATH VERSION
        clavigo secrets delete PATH | restore PATH
        clavigo resources bind NAME PATH FIELD HTTPS_URL|--disclose
-       clavigo resources api NAME PATH [FIELD] HTTPS_ORIGIN
+       clavigo resources api NAME HTTPS_ORIGIN [--unlock]   (create a new secret named NAME)
+       clavigo resources api NAME PATH [FIELD] HTTPS_ORIGIN  (use an existing secret)
        clavigo resources list | unbind NAME
        clavigo grants add NAME SUBJECT DURATION USES 'METHOD /path' [...]
        clavigo grants list | revoke ID
@@ -83,6 +84,8 @@ func (v *vault) command(group, action string, args []string) error {
 		switch {
 		case action == "list" && n == 0:
 			return v.printRows(`SELECT json_object('name',r.name,'path',s.path,'field',r.field,'target',r.target,'version',s.version) FROM resources r JOIN secrets s ON s.id=r.secret ORDER BY r.name`)
+		case action == "api" && n == 2:
+			return v.createAPI(args[0], args[1])
 		case action == "api" && n == 3:
 			return v.bind(args[0], args[1], "value", args[2], true)
 		case (action == "bind" || action == "api") && n == 4:
@@ -137,6 +140,20 @@ func (v *vault) command(group, action string, args []string) error {
 	return errors.New(Usage)
 }
 
+func readValue(label string) ([]byte, error) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return credential.Read(os.Stdin)
+	}
+	fmt.Fprintf(os.Stderr, "%s (hidden): ", label)
+	data, err := term.ReadPassword(int(os.Stdin.Fd()))
+	fmt.Fprintln(os.Stderr)
+	defer clear(data)
+	if err != nil {
+		return nil, err
+	}
+	return credential.Read(bytes.NewReader(data))
+}
+
 func (v *vault) putInput(path string, args []string) error {
 	flags := flag.NewFlagSet("put", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -146,18 +163,8 @@ func (v *vault) putInput(path string, args []string) error {
 	if flags.Parse(args) != nil || flags.NArg() != 0 {
 		return errors.New(Usage)
 	}
-	var data []byte
-	var err error
-	if term.IsTerminal(int(os.Stdin.Fd())) {
-		fmt.Fprint(os.Stderr, "Value (hidden): ")
-		data, err = term.ReadPassword(int(os.Stdin.Fd()))
-		fmt.Fprintln(os.Stderr)
-		if err == nil {
-			data, err = credential.Read(bytes.NewReader(data))
-		}
-	} else {
-		data, err = credential.Read(os.Stdin)
-	}
+	data, err := readValue("Value")
+	defer clear(data)
 	if err != nil {
 		return err
 	}

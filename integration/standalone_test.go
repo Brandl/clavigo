@@ -193,4 +193,63 @@ func TestStandalone(t *testing.T) {
 	if run("", "curl", endpoint+"/runs") != "ok" || command("curl", endpoint+"/runs").Run() == nil || calls.Load() != 1 {
 		t.Fatal("unexpected dispatch or exhausted grant accepted")
 	}
+	stop()
+	// The short form creates both records, or neither. It never rotates a path.
+	register := func(name, value string, serve bool) (string, error) {
+		args := []string{"resources", "api", name, endpoint}
+		if serve {
+			args = append(args, "--unlock")
+		}
+		c := unlock(command(args...), password)
+		c.Env = append(c.Env, ca)
+		c.Stdin = strings.NewReader(value)
+		out, err := c.CombinedOutput()
+		if strings.Contains(string(out), value) || strings.Contains(string(out), password) {
+			t.Fatal("credential in setup output")
+		}
+		return string(out), err
+	}
+	if _, err := register("quick", "invalid bearer", false); err == nil {
+		t.Fatal("invalid bearer accepted")
+	}
+	if out, err := register("quick", bearer, true); err != nil || !strings.Contains(out, "Unlocked quick") {
+		t.Fatalf("quick setup: %v: %s", err, out)
+	}
+	if command("curl", endpoint+"/runs").Run() == nil {
+		t.Fatal("setup granted access")
+	}
+	operator := deployment{binary: binary, socket: home}
+	cmd = command("access", "request", "quick", "--allow", "GET /runs")
+	_, _, err = (deployment{key: bearer}).approvedCommand(t, cmd, func(string) {
+		text := operator.review(t, "", "grant")
+		if !strings.Contains(text, "One GET /runs") || !strings.Contains(text, "pinned to version 1") || strings.Contains(text, "Rule numbers,") {
+			t.Fatal("expected a pinned one-read review")
+		}
+	})
+	if err != nil || run("", "curl", endpoint+"/runs") != "ok" || calls.Load() != 2 {
+		t.Fatal("short workflow failed")
+	}
+	if text, err := operator.terminal(t, "", password, ""); err != nil || !strings.Contains(text, "No pending requests") {
+		t.Fatal("decided request remained visible")
+	}
+	stop()
+	if _, err := register("quick", "new-disposable-bearer", true); err == nil {
+		t.Fatal("overwrote API")
+	}
+	run("", "resources", "unbind", "quick")
+	if _, err := register("quick", "new-disposable-bearer", true); err == nil || !strings.Contains(run("", "secrets", "inspect", "quick"), `"version":1`) {
+		t.Fatal("rotated an existing secret")
+	}
+	status(false)
+	for _, selection := range []string{"", "1,1", "2"} {
+		if _, err := runTerminal(t, binary, []string{"HOME=" + home}, password, selection, "unlock"); err == nil {
+			t.Fatal("invalid selection unlocked resources")
+		}
+		status(false)
+	}
+	out, err := runTerminal(t, binary, []string{"HOME=" + home, ca}, password, "1", "unlock")
+	if err != nil || !strings.Contains(out, "1. builds") || !strings.Contains(out, endpoint) {
+		t.Fatalf("picker: %v: %s", err, out)
+	}
+	status(true)
 }

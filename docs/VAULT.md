@@ -8,7 +8,7 @@ Run these commands on the broker host. Anyone who can unlock the database can ma
 
 For a single trusted account, [standalone setup](README.md#standalone-setup) creates `~/.clavigo/vault.db` and `~/.clavigo/vault.key`. The master password protects a randomly generated 256-bit vault key. The same password derives a separate terminal review key. Replacing the operator file cannot unlock the vault. Do not run `vault init` again.
 
-Vault administration prompts on the controlling terminal, leaving stdin available for piped secret values. In standalone mode, `clavigo unlock NAME [NAME ...]` starts a [time-limited broker](README.md#check-what-is-running). Administration still requires the master password. Client calls use their client or session token, never the master password.
+Vault administration prompts on the controlling terminal, leaving stdin available for piped secret values. In standalone mode, `clavigo unlock` asks which resources to serve and starts a [time-limited broker](README.md#check-what-is-running). Administration still requires the master password. Client calls use their client or session token, never the master password.
 
 For trusted automation, `CLAVIGO_PASSWORD_FD` can name an inherited descriptor numbered 3 or higher. Clavigo reads one password line from that descriptor instead of prompting, including at initialization. Pass the descriptor number, never a password, in the environment. Client commands reject this setting. Do not supply the descriptor to applications or requesting agents.
 
@@ -65,7 +65,7 @@ clavigo resources list
 
 These are independent permissions. Omit the second binding unless a client should be able to request plaintext. The endpoint must be HTTPS without user info, query or fragment. Keep secrets out of paths, descriptions, field names and URLs: this metadata is readable in SQLite.
 
-Start `clavigo server models` with the [operator and client settings](README.md#broker-settings). The server reads the current version for each new request. Rotation invalidates version-pinned grants and prevents approval of stale requests. For [scoped API resources](ACCESS.md), use `clavigo resources api NAME PATH [FIELD] HTTPS_ORIGIN`. The field defaults to `value`. A scoped binding serves both [`clavigo curl`](ACCESS.md#call-an-api-from-the-terminal) and ordinary HTTP clients. Only scoped API grants can explicitly follow rotation. Moving a path preserves bindings. To change a destination, unbind and recreate the resource, then restart its broker.
+Start `clavigo server models` with the [operator and client settings](README.md#broker-settings). The server reads the current version for each new request. Rotation invalidates version-pinned grants and prevents approval of stale requests. For [scoped API resources](ACCESS.md), use `clavigo resources api NAME HTTPS_ORIGIN` to create a new same-named secret or `clavigo resources api NAME PATH [FIELD] HTTPS_ORIGIN` to bind an existing one. The field defaults to `value`. A scoped binding serves both [`clavigo curl`](ACCESS.md#call-an-api-from-the-terminal) and ordinary HTTP clients. Only scoped API grants can explicitly follow rotation. Moving a path preserves bindings. To change a destination, unbind and recreate the resource, then restart its broker.
 
 `clavigo resources unbind sdk` removes that binding and its outstanding grants. Unbind all dependents before `clavigo secrets delete PATH`. Deletion is reversible with `clavigo secrets restore PATH`; it does not erase historical ciphertext or recreate bindings.
 
