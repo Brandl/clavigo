@@ -1,0 +1,113 @@
+package broker
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"errors"
+	"time"
+
+	"github.com/Brandl/clavigo/internal/scope"
+)
+
+// A decision selects from the original proposal. The operator cannot supply a
+// different actor, binding, credential version or destination.
+type decision struct {
+	proof, action  string
+	duration, uses string
+	rules          []string
+	follow         bool
+}
+
+var (
+	errInvalidReview  = errors.New("review is invalid or expired")
+	errRecordApproval = errors.New("could not record approval")
+)
+
+type reviewDetails struct {
+	Actor                                              scope.Context
+	Proposal                                           *scope.Proposal
+	ID, Proof, Client, Name, Endpoint, Expires, Reason string
+	Path, Field, DecideBy                              string
+	Version                                            int
+}
+
+func (a *approval) reviewable() bool {
+	return a != nil && a.decision == "" && time.Now().Before(a.expires)
+}
+
+// Bound the age of a review, not the age of the identity provider's login.
+func (a *approval) reviewDeadline() time.Time {
+	window := 2 * time.Minute
+	if a.proposal == nil {
+		window = time.Minute
+	}
+	until := time.Now().Add(window)
+	if a.expires.Before(until) {
+		return a.expires
+	}
+	return until
+}
+
+// beginReview requires an authenticated operator. The returned snapshot must
+// not let an in-process caller edit the proposal used for authorization.
+func (b *broker) beginReview(id string) (reviewDetails, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	a := b.pending[id]
+	if !a.reviewable() {
+		return reviewDetails{}, false
+	}
+	a.reviewToken, a.reviewUntil = rand.Text(), a.reviewDeadline()
+	view := reviewDetails{ID: id, Proof: a.reviewToken, Client: a.actor.Client, Actor: a.actor, Name: a.binding.Name(),
+		Path: a.path, Field: a.binding.Field(), Version: a.version, Reason: a.reason,
+		Expires: a.expires.UTC().Format(time.RFC3339), DecideBy: a.reviewUntil.UTC().Format(time.RFC3339)}
+	if a.proposal != nil {
+		view.Endpoint = b.routes.origins[a.binding].String()
+		if a.binding.FixedRule() == "" {
+			p := *a.proposal
+			p.Rules = append([]string(nil), p.Rules...)
+			view.Proposal = &p
+		}
+	}
+	return view, true
+}
+
+// Serialize proof validation, the vault write and notification of the waiting
+// client. Invalid input leaves the review open; a failed write closes it denied.
+func (b *broker) applyDecision(id string, d decision) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	a := b.pending[id]
+	if !a.reviewable() || d.proof == "" || !time.Now().Before(a.reviewUntil) || subtle.ConstantTimeCompare([]byte(d.proof), []byte(a.reviewToken)) != 1 {
+		return errInvalidReview
+	}
+	if d.action != "deny" && d.action != a.action() {
+		return errors.New("decision does not match request")
+	}
+	var err error
+	switch d.action {
+	case "grant", "approve":
+		approved := *a.proposal
+		if d.action == "grant" {
+			approved, err = a.proposal.Narrow(d.duration, d.uses, d.rules)
+			if err != nil {
+				return err
+			}
+		}
+		a.granted, err = a.binding.Grant(id, a.actor, b.identities[a.actor.Client], a.version, approved, d.follow, a.expires)
+	case "disclose":
+		err = a.binding.AuthorizeDisclosure(id, a.actor.Client, b.identities[a.actor.Client], a.version, a.expires)
+	case "deny":
+		// No authority to persist.
+	default:
+		return errors.New("unknown decision")
+	}
+	if err != nil {
+		a.decision = "deny"
+		close(a.decided)
+		return errRecordApproval
+	}
+	a.decision = d.action
+	close(a.decided)
+	return nil
+}

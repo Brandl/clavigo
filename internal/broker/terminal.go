@@ -62,7 +62,7 @@ func Review(path, id string) error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("review unavailable or expired: %s", resp.Status)
 	}
-	var view reviewPage
+	var view reviewDetails
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 128<<10))
 	if err != nil || json.Unmarshal(data, &view) != nil || view.ID != id || view.Proof == "" {
 		return errors.New("invalid review response")
@@ -86,7 +86,7 @@ func Review(path, id string) error {
 	return nil
 }
 
-func terminalDecision(tty io.ReadWriter, v reviewPage) (url.Values, error) {
+func terminalDecision(tty io.ReadWriter, v reviewDetails) (url.Values, error) {
 	// Quote untrusted text, including control characters and bidirectional marks.
 	fmt.Fprintf(tty, "\nRequest %s · %s\nClient: %s\nCredential: %q · %s · version %d\nDecide before: %s\nRequest expires: %s\n", v.ID, v.Name, v.Client, v.Path, v.Field, v.Version, v.DecideBy, v.Expires)
 	if v.Actor.Machine != "" {

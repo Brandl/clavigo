@@ -51,7 +51,7 @@ For example, revoke a build helper’s only project grant while it is running. I
 
 ### Implemented proof of concept: an open review can go stale
 
-The [decision handler](../internal/broker/operator.go) limits how long an authenticated terminal or browser review can sit open. The broker chooses the window, not the client. The clock starts when the broker issues the review proof.
+The [decision handler](../internal/broker/decision.go) limits how long an authenticated terminal or browser review can sit open. The broker chooses the window, not the client. The clock starts when the broker issues the review proof.
 
 | Request | Decide within | If time runs out |
 | --- | --- | --- |

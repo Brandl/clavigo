@@ -14,6 +14,39 @@ import (
 	"github.com/Brandl/clavigo/internal/vault"
 )
 
+func TestDecisionBoundary(t *testing.T) {
+	binding := new(vault.Binding)
+	p := &scope.Proposal{Duration: "5m", Uses: "1", Rules: []string{"GET /runs"}}
+	a := &approval{expires: time.Now().Add(time.Minute), binding: binding, proposal: p, decided: make(chan struct{})}
+	b := broker{pending: map[string]*approval{"runs": a}, routes: &apiRoutes{origins: map[*vault.Binding]*url.URL{binding: {Scheme: "https", Host: "ci.example.com"}}}}
+	view, ok := b.beginReview("runs")
+	if !ok {
+		t.Fatal("review not issued")
+	}
+	view.Proposal.Rules[0] = "POST /runs"
+	view.Proposal.Uses = "unlimited"
+	if p.Rules[0] != "GET /runs" || p.Uses != "1" {
+		t.Fatal("review exposed mutable policy")
+	}
+	for _, d := range []decision{{action: "deny"}, {proof: view.Proof, action: "disclose"}, {proof: view.Proof, action: "grant", uses: "2", duration: "5m", rules: []string{"0"}}} {
+		if b.applyDecision("runs", d) == nil || !a.reviewable() {
+			t.Fatal("invalid decision accepted or consumed the review")
+		}
+	}
+	// ParseForm can return a partial set of fields alongside an error.
+	r := httptest.NewRequest(http.MethodPost, "/decide/runs", strings.NewReader("proof="+view.Proof+"&decision=deny&rule=%zz"))
+	r.SetPathValue("id", "runs")
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	b.decide(w, r)
+	if w.Code != http.StatusBadRequest || !a.reviewable() {
+		t.Fatal("malformed form consumed the review")
+	}
+	if err := b.applyDecision("runs", decision{proof: view.Proof, action: "deny"}); err != nil || a.decision != "deny" {
+		t.Fatal("valid decision rejected")
+	}
+}
+
 func TestReviewFreshness(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		expires := time.Now().Add(5 * time.Minute)
@@ -30,7 +63,7 @@ func TestReviewFreshness(t *testing.T) {
 		review := func() string {
 			w := httptest.NewRecorder()
 			b.review(w, "example")
-			var v reviewPage
+			var v reviewDetails
 			if json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Proof == "" || v.DecideBy != time.Now().Add(time.Minute).Format(time.RFC3339) || v.Expires != expires.Format(time.RFC3339) {
 				t.Fatal("wrong disclosure deadlines")
 			}
