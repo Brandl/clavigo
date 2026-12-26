@@ -96,7 +96,13 @@ Review one milestone at a time. Checked entries describe work at the referenced 
   - [x] ~~Distinguish concurrent requests by operation and shorten the decision for one exact, short-lived, version-pinned GET.~~ (7be9594)
 - [x] ~~Connect CLI API requests and sessions through one verified HTTPS gateway with bearer authentication. Reject endpoint conflicts and never fall back to a local broker.~~ (b18ec32)
   - [x] ~~Save a verified HTTPS origin and private token file reference on a fresh workstation. Never copy the token or replace a local vault.~~ (c0ad4a3)
-  - [ ] Deliver one explicitly approved disposable credential to a local application from a remote broker. Keep operator review independent and prevent disclosure to the HTTPS gateway.
+- [x] ~~Deliver an independently approved credential over direct mutual TLS without exposing it to the API gateway.~~ (dd27dad)
+  - [x] ~~Bind each client bearer identity to an enrolled certificate and revoke machines on the host.~~ (dd27dad)
+  - [x] ~~Delegate prefix-scoped import, metadata, rotation and rollback independently of borrowing and audit.~~ (dd27dad)
+  - [x] ~~Approve exact project mappings with session, duration, launch and rotation limits. Verify two clients, revocation and authority-free recovery.~~ (dd27dad)
+  - [x] ~~Query central audit by actor, elapsed time and recorded argument exposure.~~ (dd27dad)
+  - [ ] Review incremental requests for changed project mappings without granting more than the operator selected.
+  - [ ] Exercise two independent hosts with separate key custody, certificate renewal and off-host recovery before migrating application credentials.
 - [ ] Consolidate listeners only after proving equivalent caller isolation and authenticated review.
 
 ## 3c. Replace `.env` files for trusted local applications
