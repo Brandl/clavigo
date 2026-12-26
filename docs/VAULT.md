@@ -101,7 +101,9 @@ The applications can use different variable names for the same key. If inventory
 
 Check every profile before moving a shared secret. A move leaves the old path in each manifest. Update those mappings before the next launch. Rotation at the same path needs no edit.
 
-Clavigo currently imports one file at a time. It does not scan other checkouts, find duplicate values or synchronize vaults between machines.
+`secrets check` also reports paths with a `value` field that have no manifest reference in the selected tree. They may still have consumers elsewhere. Do not delete them based on a scan alone.
+
+Run `clavigo vault check` on the host to verify the database layout, key, SQLite integrity and foreign keys. It flags machine certificates within seven days of expiry, global API grants and permanent unlimited grants for review. It does not authenticate every encrypted version or change permissions.
 
 ## Organize secrets
 

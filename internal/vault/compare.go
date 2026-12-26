@@ -23,7 +23,7 @@ func CompareProject(values [][]byte) ([][]string, map[string]bool, error) {
 		if err := tx.QueryRow(`SELECT 1 FROM vault WHERE needs_review=0`).Scan(&ready); err != nil {
 			return err
 		}
-		refs, err := collect(tx, `SELECT id,path,version FROM secrets WHERE deleted=0 ORDER BY path`, func(rows *sql.Rows, r *projectRef) error { return rows.Scan(&r.ID, &r.Path, &r.Version) })
+		refs, err := collect(tx, `SELECT s.id,s.path,s.version FROM secrets s JOIN versions v ON v.secret=s.id AND v.version=s.version WHERE s.deleted=0 AND EXISTS(SELECT 1 FROM json_each(v.fields) WHERE value='value') ORDER BY s.path`, func(rows *sql.Rows, r *projectRef) error { return rows.Scan(&r.ID, &r.Path, &r.Version) })
 		if err != nil {
 			return err
 		}

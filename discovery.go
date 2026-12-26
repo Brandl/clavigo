@@ -258,11 +258,18 @@ func inventoryCommand(action string, args []string) error {
 		if err != nil {
 			return err
 		}
+		referenced := map[string]bool{}
 		for i := range r.Findings {
 			f := &r.Findings[i]
+			referenced[f.Path] = true
 			f.Matches = matches[i]
 			if f.Path != "" && !active[f.Path] {
-				f.Issue = "missing or deleted reference"
+				f.Issue = "missing or deleted reference, or no value field"
+			}
+		}
+		for _, path := range slices.Sorted(maps.Keys(active)) {
+			if !referenced[path] {
+				r.Findings = append(r.Findings, finding{File: r.Root, Path: path, Issue: "no manifest reference found in this scan"})
 			}
 		}
 	}

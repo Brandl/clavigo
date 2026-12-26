@@ -60,7 +60,7 @@ func Exec(binary string, args []string, values map[string][]byte, inherit func(s
 			warned = true
 		}
 		if bytes.IndexByte(value, 0) >= 0 {
-			return errors.New("environment variables cannot contain NUL; use materialize")
+			return errors.New("environment variables cannot contain NUL; file delivery requires a local disclosure binding and clavigo secrets materialize")
 		}
 		keep = append(keep, key+"="+string(value))
 	}

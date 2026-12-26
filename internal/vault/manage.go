@@ -104,8 +104,8 @@ func (v *vault) command(group, action string, args []string) error {
 			if err := verifyLayout(v.db, currentSchema); err != nil {
 				return err
 			}
-			_, err := fmt.Println("Vault key, schema, SQLite integrity and foreign keys verified.")
-			return err
+			fmt.Println("Vault key, schema, SQLite integrity and foreign keys verified.")
+			return v.checkAuthority(os.Stdout)
 		case action == "backup" && n == 1:
 			return v.backup(args[0])
 		case action == "activate" && n == 1 && args[0] == "--reviewed":

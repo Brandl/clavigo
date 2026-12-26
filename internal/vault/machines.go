@@ -61,6 +61,52 @@ func (v *vault) machines(action string, args []string) error {
 	return errors.New(Usage)
 }
 
+// Report stored authority for review, not a claim about actual use.
+func (v *vault) checkAuthority(out io.Writer) error {
+	now := time.Now()
+	certs, err := collect(v.db, `SELECT name,certificate FROM machines WHERE revoked=0 ORDER BY name`, func(rows *sql.Rows, line *string) error {
+		var name string
+		var der []byte
+		if err := rows.Scan(&name, &der); err != nil {
+			return err
+		}
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			return err
+		}
+		if !cert.NotAfter.After(now.Add(7 * 24 * time.Hour)) {
+			*line = fmt.Sprintf("Machine %s: certificate expires %s", name, cert.NotAfter.UTC().Format(time.RFC3339))
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, line := range certs {
+		if line != "" {
+			if _, err := fmt.Fprintln(out, line); err != nil {
+				return err
+			}
+		}
+	}
+	rows, err := v.db.Query(`SELECT a.id,CASE WHEN a.client='@global' THEN 'global API grant' ELSE 'permanent unlimited API grant' END FROM api_grants a JOIN resources r ON r.revision=a.revision JOIN secrets s ON s.id=r.secret WHERE (a.version=0 OR a.version=s.version) AND (a.expires=0 OR a.expires>?) AND a.remaining!=0 AND (a.client='@global' OR (a.expires=0 AND a.remaining=-1))
+ UNION ALL SELECT id,'permanent unlimited project grant' FROM project_grants WHERE expires=0 AND remaining=-1 ORDER BY 1`, now.UnixNano())
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, kind string
+		if err := rows.Scan(&id, &kind); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(out, "Review %s: %s\n", kind, id); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
 // OpenService starts a project-only broker without inventing an API binding.
 func OpenService() (*Binding, error) {
 	v, err := openVault()

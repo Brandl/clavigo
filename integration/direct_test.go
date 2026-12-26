@@ -138,6 +138,10 @@ func TestDirectVault(t *testing.T) {
 	for _, env := range [][]string{store, stock} {
 		launch(env, true, "sample-old")
 	}
+	check := run(host, true, "", "vault", "check")
+	if strings.Count(check, "certificate expires") != 2 || strings.Count(check, "permanent unlimited project grant") != 2 {
+		t.Fatal("missing authority warnings")
+	}
 	metadata := run(store, true, "", "secrets", "inspect", path, "--json")
 	if !strings.Contains(metadata, `"following_grants":2`) || !strings.Contains(metadata, `"pinned_grants":0`) || !strings.Contains(metadata, `"last_project_disclosure"`) {
 		t.Fatal("wrong rotation impact")
