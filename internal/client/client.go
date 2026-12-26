@@ -53,11 +53,16 @@ func clientToken() (string, error) {
 		if token != "" {
 			return "", errors.New("choose one client token source")
 		}
-		value, err := credential.ReadFile(file)
+		read := credential.ReadFile
+		if os.Getenv("CLAVIGO_BROKER") != "" {
+			read = credential.ReadPrivate
+		}
+		value, err := read(file)
 		if err != nil {
 			return "", err
 		}
 		token = strings.TrimSpace(string(value))
+		clear(value)
 	}
 	if !credential.ValidToken(token) {
 		return "", errors.New("set CLAVIGO_CLIENT_TOKEN or CLAVIGO_CLIENT_TOKEN_FILE")

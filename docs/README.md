@@ -53,7 +53,7 @@ Use the same password for vault administration, broker startup and terminal appr
 
 ### Check what is running
 
-`clavigo status` shows the configured vault path and whether the standalone broker is running. A locked broker is normal when you only use `clavigo secrets` or `clavigo run -- COMMAND`. Status does not open the vault or verify the password. While the broker is unlocked, status also shows the served resources and deadline. `clavigo status --json` is for automation. Inside a session or with explicit client settings, status contacts that broker and shows the authenticated identity and context instead. A connection failure never switches to local administration.
+`clavigo status` shows the configured vault path and whether the standalone broker is running. A locked broker is normal when you only use `clavigo secrets` or `clavigo run -- COMMAND`. Status does not open the vault or verify the password. While the broker is unlocked, status also shows the served resources and deadline. `clavigo status --json` is for automation. Inside a session, after [`clavigo connect`](ARCHITECTURE.md#remote-api-clients) or with explicit client settings, status contacts that broker and shows the authenticated identity and context instead. A connection failure never switches to local administration.
 
 After registration, `clavigo unlock` lists resources. Enter their numbers separated by commas, or press Enter to cancel. To skip the picker, use `clavigo unlock NAME [NAME ...]`. Serve any combination of HTTP resources or **one disclosure resource alone**.
 

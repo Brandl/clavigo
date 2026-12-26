@@ -35,28 +35,18 @@ func standalone(command string) error {
 		}
 		return nil
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || !filepath.IsAbs(home) {
-		return errors.New("standalone mode requires an absolute home directory")
+	dir, exists, err := setupDir()
+	if err != nil {
+		return err
 	}
-	dir := filepath.Join(home, ".clavigo")
 	if create {
 		if err := os.Mkdir(dir, 0700); err != nil {
 			return fmt.Errorf("cannot create standalone directory (will not overwrite): %w", err)
 		}
 		// Never remove a vault on failure. Only undo creation of an empty directory.
 		defer os.Remove(dir)
-	} else {
-		info, err := os.Lstat(dir)
-		if os.IsNotExist(err) {
-			return errors.New("no local setup; run clavigo init or configure an existing broker")
-		}
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-			return errors.New("expected a private ~/.clavigo directory")
-		}
+	} else if !exists {
+		return errors.New("no local setup; run clavigo init or clavigo connect HTTPS_ORIGIN TOKEN_FILE")
 	}
 	path := func(name string) string { return filepath.Join(dir, name) }
 	operator, token := path("operator.json"), path("client")
@@ -86,12 +76,7 @@ func standalone(command string) error {
 		if err := vault.InitProtected(password); err != nil {
 			return err
 		}
-		f, err := os.OpenFile(token, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err != nil {
-			return err
-		}
-		_, writeErr := f.WriteString(rand.Text())
-		if err := errors.Join(writeErr, f.Close()); err != nil {
+		if err := credential.WriteNew(token, []byte(rand.Text())); err != nil {
 			return err
 		}
 		fmt.Println("Standalone vault initialized in", dir)

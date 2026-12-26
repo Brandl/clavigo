@@ -145,6 +145,39 @@ func TestApplicationProxy(t *testing.T) {
 	edge := httptest.NewTLSServer(proxy)
 	defer edge.Close()
 	remote := gatewayEnv(t, edge)
+	// Use a clean workstation with a saved connection for the final API calls.
+	home := t.TempDir()
+	identity := filepath.Join(home, "client")
+	if err := os.WriteFile(identity, []byte(clientToken), 0600); err != nil {
+		t.Fatal(err)
+	}
+	saved := func(args ...string) *exec.Cmd {
+		cmd := exec.CommandContext(t.Context(), binary, args...)
+		cmd.Env = []string{"HOME=" + home, remote[1]}
+		return cmd
+	}
+	connect := func() *exec.Cmd { return saved("connect", edge.URL, identity) }
+	badTLS := connect()
+	badTLS.Env = badTLS.Env[:1]
+	if badTLS.Run() == nil {
+		t.Fatal("connected to an untrusted broker")
+	}
+	if out, err := connect().CombinedOutput(); err != nil || !strings.Contains(string(out), "worker") {
+		t.Fatalf("connect: %v: %s", err, out)
+	}
+	config := filepath.Join(home, ".clavigo", "connection.toml")
+	data, err := os.ReadFile(config)
+	if err != nil || strings.Contains(string(data), clientToken) || !strings.Contains(string(data), edge.URL) {
+		t.Fatal("expected only connection references")
+	}
+	if connect().Run() == nil || saved("init").Run() == nil {
+		t.Fatal("replaced saved connection")
+	}
+	partial := saved("status")
+	partial.Env = append(partial.Env, "CLAVIGO_BROKER="+edge.URL)
+	if partial.Run() == nil {
+		t.Fatal("explicit broker inherited saved token")
+	}
 	clientEnv := []string{"CLAVIGO_SOCKET=" + d.socket}
 	curl := func(token, stdin, want string, args ...string) {
 		t.Helper()
@@ -216,8 +249,7 @@ func TestApplicationProxy(t *testing.T) {
 	send(host+"/v1/builds", "GET", string(token), "", 200, "builds")
 	send("builds/v1/builds", "GET", clientToken, "", 200, "builds")
 	// The second resource must show its own destination and use its own key.
-	cmd := exec.CommandContext(t.Context(), binary, "access", "request", "reports", "--uses", "3", "--allow", "POST /v1/reports")
-	cmd.Env = append(remote, "CLAVIGO_CLIENT_TOKEN="+clientToken)
+	cmd := saved("access", "request", "reports", "--uses", "3", "--allow", "POST /v1/reports")
 	_, _, err = d.approvedCommand(t, cmd, func(link string) {
 		body := d.review(t, link, "1\n5m\n3\nn\ngrant")
 		if !strings.Contains(body, report.URL) || strings.Contains(body, buildAPI.URL) {
@@ -285,12 +317,23 @@ func TestApplicationProxy(t *testing.T) {
 	curl(clientToken, "", "builds", buildAPI.URL+"/v1/builds")
 	curl(clientToken, "", "upstream: 404 Not Found; use consumed", buildAPI.URL+"/missing")
 	// The child must use the same gateway and a session, not the parent token.
-	child := exec.CommandContext(t.Context(), binary, "session", "run", "--", binary, "status", "--json")
-	child.Env = append(remote, "CLAVIGO_CLIENT_TOKEN="+clientToken)
+	child := saved("session", "run", "--", binary, "status", "--json")
 	out, err := child.Output()
 	var state struct{ Broker, Socket, Identity, Session string }
 	if err != nil || json.Unmarshal(out, &state) != nil || state.Broker != edge.URL || state.Socket != "" || state.Identity != "worker" || state.Session == "" {
 		t.Fatalf("remote session status: %v, %s", err, out)
+	}
+	if err := os.Chmod(identity, 0644); err != nil || saved("status").Run() == nil {
+		t.Fatal("accepted insecure client token file")
+	}
+	if err := os.Remove(identity); err != nil || saved("status").Run() == nil {
+		t.Fatal("missing token did not stop the client")
+	}
+	if err := os.WriteFile(config, []byte("not valid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := saved("status").CombinedOutput(); err == nil || !strings.Contains(string(out), "connection.toml") {
+		t.Fatal("broken connection did not fail closed")
 	}
 	if builds.Load() != 6 || reports.Load() != 3 {
 		t.Fatal("unexpected upstream count")

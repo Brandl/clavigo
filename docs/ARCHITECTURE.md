@@ -69,18 +69,21 @@ After [verifying access](#verify-access), press Ctrl-C in the broker terminal. T
 
 Restrict the listener to the private network. Preserve methods, raw paths, `Authorization`, `Location` and `Clavigo-*` response headers. Disable caching, redirects, retries and upstream connection reuse. Allow up to 16 minutes for a pending decision. Retrying even a GET can spend another use. Test that the endpoint is unreachable from outside the private network.
 
-**On the client:** start in a clean shell without `CLAVIGO_SOCKET`. Get the gateway origin and a private token file from the administrator, not from a checkout. Substitute both values below:
+**On a new client:** get the gateway origin and a client token file from the administrator, not from a checkout. Use a regular file owned by your account, mode `0600`, in a private directory. In a clean shell, substitute both values below:
 
 ```bash
-export CLAVIGO_BROKER=https://broker.example.com
-export CLAVIGO_CLIENT_TOKEN_FILE="$HOME/.config/clavigo/build-helper"
+clavigo connect https://broker.example.com "$HOME/.config/clavigo/build-helper"
 clavigo status --json
 clavigo access list --json
 ```
 
+`connect` verifies the certificate and authenticates the token before saving the origin and absolute file path in `~/.clavigo/connection.toml`. It does not copy the token, store provider credentials or grant access. It refuses temporary sessions and never replaces an existing `~/.clavigo`. Future shells use that file automatically. The broker authenticates the current contents of the token file on each invocation.
+
+For an explicitly managed process, set `CLAVIGO_BROKER` and `CLAVIGO_CLIENT_TOKEN_FILE` together instead. Explicit broker, socket, client, operator or vault settings ignore all saved defaults, even when incomplete. Setting both a broker and socket is an error. A broken saved connection, missing token or unreachable broker never selects a standalone vault.
+
 Check `broker` and `identity` before [requesting access](#verify-access). The operator still reviews on the broker host. `clavigo curl` takes the **provider URL**, not the gateway URL. `session run` and `shell` pass the selected gateway and a temporary token to the child. No proxy environment variables, redirects or fallback broker are used.
 
-This connection supports API operations only. It cannot import a project, administer the vault, approve requests or deliver plaintext via `run --secret` or `materialize`. To disconnect, end the client session and close the shell. That does not revoke the client token or standing grants.
+This connection supports API operations only. It cannot import a project, administer the vault, approve requests or deliver plaintext via `run --secret` or `materialize`. Closing a shell does not remove a saved connection. To forget it, remove only `~/.clavigo/connection.toml` and use `rmdir ~/.clavigo` if empty. This neither deletes the token file nor revokes the token or standing grants.
 
 ### Verify access
 

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Brandl/clavigo/internal/credential"
 	_ "modernc.org/sqlite"
 )
 
@@ -41,19 +42,6 @@ func privateFile(path string) error {
 		return fmt.Errorf("%s must be an owner-only regular file", path)
 	}
 	return nil
-}
-
-func writeNew(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	err = errors.Join(err, f.Sync(), f.Close())
-	if err != nil {
-		os.Remove(path)
-	}
-	return err
 }
 
 func connectDB(path string, box cipher.AEAD) (*vault, error) {
@@ -95,10 +83,10 @@ func initVault(password []byte) error {
 			return err
 		}
 	}
-	if err = writeNew(path, nil); err != nil {
+	if err = credential.WriteNew(path, nil); err != nil {
 		return err
 	}
-	if err = writeNew(key, encoded); err != nil {
+	if err = credential.WriteNew(key, encoded); err != nil {
 		os.Remove(path)
 		return err
 	}

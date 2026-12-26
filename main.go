@@ -23,6 +23,7 @@ var agentGuide string
 const usage = `usage: clavigo --version
        clavigo help agents
        clavigo init [OPERATOR_FILE]
+       clavigo connect HTTPS_ORIGIN TOKEN_FILE
        ` + importUsage + `
        clavigo run [--profile NAME] -- COMMAND [ARG...]   (personal plaintext delivery)
        clavigo unlock [NAME ...]       (select resources, 30 minutes)
@@ -61,6 +62,8 @@ func commandHelp(command string) error {
 	}
 	fmt.Println(strings.Join(lines, "\n"))
 	switch command {
+	case "connect":
+		fmt.Println("\nUse a trusted HTTPS broker and an absolute, owner-only client token file. Saves the address and file path, not the token. Never replaces an existing setup.")
 	case "secrets":
 		fmt.Println("\nList, inspect and history show metadata only. Use --json for automation.")
 	case "run":
@@ -118,6 +121,17 @@ func run(argv []string) error {
 		return commandHelp("secrets " + first)
 	}
 
+	if cmd == "connect" {
+		if n != 2 {
+			return errors.New("usage: clavigo connect HTTPS_ORIGIN TOKEN_FILE")
+		}
+		return connect(first, args[1])
+	}
+	if explicitSetting() == "" {
+		if err := loadConnection(); err != nil {
+			return err
+		}
+	}
 	remote, configured := os.LookupEnv("CLAVIGO_BROKER")
 	if configured {
 		if _, ok := os.LookupEnv("CLAVIGO_SOCKET"); ok {

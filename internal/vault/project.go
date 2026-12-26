@@ -55,7 +55,7 @@ func ImportProject(prefix string, values map[string][]byte) error {
 	}
 	defer os.RemoveAll(dir)
 	stage := filepath.Join(dir, Manifest)
-	if err := writeNew(stage, data); err != nil {
+	if err := credential.WriteNew(stage, data); err != nil {
 		return err
 	}
 	published := false

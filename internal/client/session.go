@@ -37,18 +37,26 @@ func (e Endpoint) control(token, method, path string, body []byte) ([]byte, erro
 	return io.ReadAll(resp.Body)
 }
 
-func (e Endpoint) Status(asJSON bool) error {
+func (e Endpoint) Identity() (scope.Context, error) {
+	var c scope.Context
 	token, err := clientToken()
 	if err != nil {
-		return err
+		return c, err
 	}
 	data, err := e.control(token, "GET", "/status", nil)
 	if err != nil {
-		return err
+		return c, err
 	}
-	var c scope.Context
-	if json.Unmarshal(data, &c) != nil || c.Client == "" {
-		return errors.New("invalid broker status")
+	if json.Unmarshal(data, &c) != nil || !credential.ValidName(c.Client) {
+		return c, errors.New("invalid broker status")
+	}
+	return c, nil
+}
+
+func (e Endpoint) Status(asJSON bool) error {
+	c, err := e.Identity()
+	if err != nil {
+		return err
 	}
 	if asJSON {
 		return json.NewEncoder(os.Stdout).Encode(struct {

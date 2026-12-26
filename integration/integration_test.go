@@ -82,6 +82,7 @@ func startBroker(t *testing.T, binary, key string, args []string, env ...string)
 	if !strings.Contains(strings.Join(env, "\n"), "CLAVIGO_OIDC_ISSUER=") {
 		file := filepath.Join(filepath.Dir(socket), "operator.json")
 		init := exec.Command(binary, "init", file)
+		init.Env = []string{"HOME=" + filepath.Dir(socket)}
 		init.Stdin = strings.NewReader(password + "\n")
 		if out, err := init.CombinedOutput(); err != nil {
 			t.Fatalf("init: %v: %s", err, out)

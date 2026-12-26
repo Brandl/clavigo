@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/Brandl/clavigo/internal/credential"
 )
 
 const backupLabel = "clavigo/v1/backup"
@@ -44,7 +46,7 @@ func (v *vault) backup(dest string) error {
 	if len(data)+v.box.Overhead() > snapshotLimit {
 		return errors.New("encrypted snapshot would exceed 128 MiB")
 	}
-	return writeNew(dest, v.box.Seal(nil, nil, data, []byte(backupLabel)))
+	return credential.WriteNew(dest, v.box.Seal(nil, nil, data, []byte(backupLabel)))
 }
 
 func readSnapshot(path string) ([]byte, error) {
@@ -81,7 +83,7 @@ func restoreVault(src string) error {
 	}
 	defer os.RemoveAll(dir)
 	path := filepath.Join(dir, "restored.db")
-	if err = writeNew(path, data); err != nil {
+	if err = credential.WriteNew(path, data); err != nil {
 		return err
 	}
 	v, err := openDB(path, box)

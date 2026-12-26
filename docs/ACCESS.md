@@ -138,7 +138,7 @@ To test without external accounts, run `CGO_ENABLED=0 GOPROXY=off go test -count
 
 ## Let the agent propose a scope
 
-Standalone clients need no environment setup. For an explicitly configured API client, choose `CLAVIGO_SOCKET` or `CLAVIGO_BROKER` and set either `CLAVIGO_CLIENT_TOKEN` or `CLAVIGO_CLIENT_TOKEN_FILE`. Do not give the client vault access.
+Standalone clients and clients set up with [`clavigo connect`](ARCHITECTURE.md#remote-api-clients) need no environment settings. For an explicitly configured API client, choose `CLAVIGO_SOCKET` or `CLAVIGO_BROKER` and set either `CLAVIGO_CLIENT_TOKEN` or `CLAVIGO_CLIENT_TOKEN_FILE`. Do not give the client vault access.
 
 In the [review walkthrough](README.md#request-and-narrow-access), the operator removes a write and reduces both limits. An operator cannot add rules or increase limits. Approval applies to the requesting session or, outside a session, the authenticated client.
 
