@@ -12,7 +12,7 @@ Now a coding agent needs to investigate. Giving it your shell could also give it
 
 **Alpha software.** Use disposable credentials. Clavigo hasn’t had an independent security review. Commands and vault formats may change without migration.
 
-[Try it locally](#try-it-locally) · [Documentation](docs/README.md) · [Agent guide](docs/AGENT-GUIDE.md) · [Security](docs/SECURITY.md) · [Roadmap](docs/PLAN.md)
+[Try it locally](#try-it-locally) · [Documentation](docs/README.md) · [Agent guide](docs/AGENT-GUIDE.md) · [Security](docs/SECURITY.md) · [Changelog](docs/CHANGELOG.md) · [Roadmap](docs/PLAN.md)
 
 ## Replace a `.env` file
 

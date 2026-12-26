@@ -4,7 +4,7 @@
 
 | I want to… | Start here |
 | --- | --- |
-| Choose a release archive and check its version | [Alpha builds](RELEASES.md) |
+| See what changed and verify a download | [Changelog](CHANGELOG.md) · [Alpha builds](RELEASES.md) |
 | Trace a disclosure, denial or grant use | [Review access history](VAULT.md#review-access-history) · [Investigate a suspicious launch](VAULT.md#investigate-a-suspicious-launch) |
 | Replace a `.env` file and launch an existing application | [Import, project mappings and profiles](VAULT.md#replace-a-dotenv-file) |
 | Share one credential across existing projects | [Consolidate existing projects](VAULT.md#consolidate-existing-projects) |
