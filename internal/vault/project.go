@@ -29,7 +29,7 @@ func openProjectVault() (*vault, error) {
 }
 
 // ImportProject never rotates an existing secret, even one marked deleted.
-func ImportProject(prefix string, values map[string][]byte) error {
+func ImportProject(prefix string, values map[string][]byte, remote func(Request) error) error {
 	if !validPath(prefix) {
 		return errors.New("PREFIX must be a vault path without empty, . or .. segments; for example, machineA/backup")
 	}
@@ -44,11 +44,6 @@ func ImportProject(prefix string, values map[string][]byte) error {
 	if len(data) > 65536 {
 		return errors.New("generated clavigo.toml exceeds 64 KiB")
 	}
-	v, err := openProjectVault()
-	if err != nil {
-		return err
-	}
-	defer v.db.Close()
 	dir, err := os.MkdirTemp(".", ".clavigo-import-")
 	if err != nil {
 		return err
@@ -58,20 +53,24 @@ func ImportProject(prefix string, values map[string][]byte) error {
 	if err := credential.WriteNew(stage, data); err != nil {
 		return err
 	}
+	if remote != nil {
+		if err := remote(Request{Action: "import", Path: prefix, Values: values}); err != nil {
+			return err
+		}
+		if err := os.Link(stage, Manifest); err != nil {
+			return fmt.Errorf("remote import committed but manifest could not be published; inspect secrets list before retrying: %w", err)
+		}
+		return nil
+	}
+	v, err := openProjectVault()
+	if err != nil {
+		return err
+	}
+	defer v.db.Close()
 	published := false
 	err = v.write(func(tx *sql.Tx) error {
-		for _, name := range slices.Sorted(maps.Keys(refs)) {
-			path := refs[name]
-			var exists bool
-			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM secrets WHERE path=?)`, path).Scan(&exists); err != nil {
-				return err
-			}
-			if exists {
-				return fmt.Errorf("secret %+q already exists; choose a different prefix", path)
-			}
-			if err := v.putVersion(tx, path, fields{"value": values[name]}, nil, 0); err != nil {
-				return err
-			}
+		if err := v.importValues(tx, prefix, values, "operator"); err != nil {
+			return err
 		}
 		// Publish complete references without replacing a concurrent import. SQLite
 		// and the filesystem cannot commit atomically; never delete a user's file.
@@ -85,6 +84,31 @@ func ImportProject(prefix string, values map[string][]byte) error {
 		return fmt.Errorf("clavigo.toml published but vault commit failed; inspect secrets list before retrying: %w", err)
 	}
 	return err
+}
+
+func (v *vault) importValues(tx *sql.Tx, prefix string, values map[string][]byte, actor string) error {
+	if !validPath(prefix) || len(values) == 0 {
+		return errors.New("invalid import")
+	}
+	size := 0
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		size += len(name) + len(values[name])
+		if !credential.ValidVariable(name) || len(values[name]) == 0 || bytes.IndexByte(values[name], 0) >= 0 || size > 65536 {
+			return errors.New("invalid import values")
+		}
+		path := prefix + "/" + name
+		var exists bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM secrets WHERE path=?)`, path).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			return fmt.Errorf("secret %+q already exists; choose a different prefix", path)
+		}
+		if err := v.putVersion(tx, path, fields{"value": values[name]}, nil, 0, actor); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type ProjectSecret struct {

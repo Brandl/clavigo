@@ -17,7 +17,7 @@ import (
 )
 
 const Usage = `usage: clavigo vault init | backup FILE | restore FILE | activate --reviewed
-       clavigo vault audit [--action ACTION] [--json]
+       ` + auditUsage + `
        clavigo secrets list [PREFIX] [--json]
        clavigo secrets inspect PATH [--json]
        clavigo secrets history PATH [--json]
@@ -31,6 +31,9 @@ const Usage = `usage: clavigo vault init | backup FILE | restore FILE | activate
        clavigo resources api NAME PATH [FIELD] HTTPS_ORIGIN  (use an existing secret)
        clavigo resources list | unbind NAME
        clavigo grants add NAME SUBJECT DURATION USES 'METHOD /path' [...]
+       clavigo machines enroll NAME PUBLIC_CERT [--manage PREFIX] [--audit]
+       clavigo machines list | revoke NAME
+       clavigo grants borrow NAME DIRECTORY [--session ID] [--profile NAME] [--duration TIME] [--uses N] [--follow-rotation] VARIABLE=PATH ...
        clavigo grants list | revoke ID
        clavigo sessions list | end ID`
 
@@ -45,24 +48,12 @@ func Manage(args []string) error {
 	if group == "vault" && action == "restore" && len(rest) == 1 {
 		return restoreVault(rest[0])
 	}
-	var metadata, asJSON bool
-	var path string
+	var q Request
 	if group == "secrets" {
-		switch action {
-		case "list", "inspect", "history":
-			metadata = true
-			asJSON = len(rest) > 0 && rest[len(rest)-1] == "--json"
-			if asJSON {
-				rest = rest[:len(rest)-1]
-			}
-			if len(rest) == 1 && validPath(rest[0]) && !strings.HasPrefix(rest[0], "--") {
-				path = rest[0]
-			} else if action != "list" || len(rest) != 0 {
-				return errors.New("expected a vault path and optional trailing --json; see clavigo secrets --help")
-			}
-		case "put", "move", "rollback", "delete", "restore":
-		default:
-			return errors.New("unknown secrets command; see clavigo secrets --help")
+		var err error
+		q, err = secretArgs(args[1:])
+		if err != nil {
+			return err
 		}
 	}
 	if group == "vault" && action == "audit" {
@@ -73,14 +64,23 @@ func Manage(args []string) error {
 		return err
 	}
 	defer v.db.Close()
-	if metadata {
-		err := v.showSecrets(action, path, asJSON)
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("secret %q not found; check clavigo secrets list", path)
+	if group == "secrets" {
+		if err := q.input(); err != nil {
+			return err
 		}
-		return err
+		defer clear(q.Data)
+		if q.metadata() {
+			err := showSecrets(v.db, os.Stdout, q.Action, q.Path, q.JSON)
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("secret %q not found; check clavigo secrets list", q.Path)
+			}
+			return err
+		}
+		err = v.write(func(tx *sql.Tx) error { return v.mutate(tx, q, "operator") })
+	} else {
+		err = v.command(group, action, rest)
 	}
-	if err = v.command(group, action, rest); errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return errors.New("secret, resource, version, session or grant not found")
 	}
 	return err
@@ -103,7 +103,12 @@ func (v *vault) command(group, action string, args []string) error {
 		if action == "end" && n == 1 {
 			return v.End(args[0])
 		}
+	case "machines":
+		return v.machines(action, args)
 	case "grants":
+		if action == "borrow" && n >= 3 {
+			return v.approveProject(args)
+		}
 		if action == "add" && n >= 5 {
 			return v.addGrant(args[0], args[1], args[2:])
 		}
@@ -126,28 +131,7 @@ func (v *vault) command(group, action string, args []string) error {
 		case action == "unbind" && n == 1:
 			return v.unbind(args[0])
 		}
-	case "secrets":
-		if n > 0 && !validPath(args[0]) {
-			return errors.New("invalid secret path")
-		}
-		if n == 0 {
-			return errors.New(Usage)
-		}
-		path := args[0]
-		switch {
-		case action == "put":
-			return v.putInput(path, args[1:])
-		case action == "rollback" && n == 2:
-			version, err := strconv.Atoi(args[1])
-			if err != nil || version < 1 {
-				return errors.New("expected a positive version")
-			}
-			return v.put(path, nil, nil, version)
-		case action == "move" && n == 2 && validPath(args[1]):
-			return v.change(action, path, args[1])
-		case (action == "delete" || action == "restore") && n == 1:
-			return v.change(action, path, "")
-		}
+
 	}
 	return errors.New(Usage)
 }
@@ -166,28 +150,100 @@ func readValue(label string) ([]byte, error) {
 	return credential.Read(bytes.NewReader(data))
 }
 
-func (v *vault) putInput(path string, args []string) error {
+func (q Request) metadata() bool {
+	return q.Action == "list" || q.Action == "inspect" || q.Action == "history"
+}
+
+func secretArgs(args []string) (Request, error) {
+	var q Request
+	if len(args) == 0 {
+		return q, errors.New(Usage)
+	}
+	q.Action, args = args[0], args[1:]
+	if q.metadata() {
+		q.JSON = len(args) > 0 && args[len(args)-1] == "--json"
+		if q.JSON {
+			args = args[:len(args)-1]
+		}
+		if len(args) == 1 && validPath(args[0]) && !strings.HasPrefix(args[0], "--") {
+			q.Path = args[0]
+		} else if q.Action != "list" || len(args) != 0 {
+			return q, errors.New("expected a vault path and optional trailing --json; see clavigo secrets --help")
+		}
+		return q, nil
+	}
+	if len(args) == 0 || !validPath(args[0]) {
+		return q, errors.New("invalid secret path; see clavigo secrets --help")
+	}
+	q.Path, args = args[0], args[1:]
+	switch {
+	case q.Action == "rollback" && len(args) == 1:
+		n, err := strconv.Atoi(args[0])
+		if err != nil || n < 1 {
+			return q, errors.New("expected a positive version")
+		}
+		q.Version = n
+		return q, nil
+	case q.Action == "move" && len(args) == 1 && validPath(args[0]):
+		q.To = args[0]
+		return q, nil
+	case (q.Action == "delete" || q.Action == "restore") && len(args) == 0:
+		return q, nil
+	case q.Action != "put":
+		return q, errors.New("unknown secrets command or arguments; see clavigo secrets --help")
+	}
+
 	flags := flag.NewFlagSet("put", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	multi := flags.Bool("json", false, "")
 	var description *string
 	flags.Func("description", "", func(text string) error { description = &text; return nil })
 	if flags.Parse(args) != nil || flags.NArg() != 0 {
-		return errors.New(Usage)
+		return q, errors.New(Usage)
 	}
-	data, err := readValue("Value")
-	defer clear(data)
-	if err != nil {
-		return err
+	q.JSON, q.Description = *multi, description
+	return q, nil
+}
+
+func (q *Request) input() error {
+	if q.Action != "put" {
+		return nil
 	}
-	values := fields{"value": data}
-	if *multi {
-		values, err = namedFields(data)
-		if err != nil {
-			return err
+	var err error
+	q.Data, err = readValue("Value")
+	return err
+}
+
+func (v *vault) mutate(tx *sql.Tx, q Request, actor string) error {
+	if !validPath(q.Path) {
+		return errors.New("invalid secret path")
+	}
+	switch q.Action {
+	case "put":
+		if len(q.Data) == 0 || len(q.Data) > 65536 {
+			return errors.New("expected 1 to 65536 bytes")
 		}
+		values := fields{"value": q.Data}
+		if q.JSON {
+			var err error
+			values, err = namedFields(q.Data)
+			if err != nil {
+				return err
+			}
+		}
+		return v.putVersion(tx, q.Path, values, q.Description, 0, actor)
+	case "rollback":
+		if q.Version > 0 {
+			return v.putVersion(tx, q.Path, nil, nil, q.Version, actor)
+		}
+	case "move":
+		if validPath(q.To) {
+			return change(tx, q.Action, q.Path, q.To, actor)
+		}
+	case "delete", "restore":
+		return change(tx, q.Action, q.Path, "", actor)
 	}
-	return v.put(path, values, description, 0)
+	return errors.New(Usage)
 }
 
 // Only explicit metadata projections reach stdout, never decrypted records.

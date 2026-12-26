@@ -21,10 +21,17 @@ func Serve(parent context.Context, socket string, args []string, ready func() er
 	defer b.binding.Close()
 	var listener net.Listener
 	local := os.Getenv("CLAVIGO_OPERATOR_FILE")
-	if (local == "") == (os.Getenv("CLAVIGO_OIDC_ISSUER") == "") {
-		return errors.New("set exactly one of CLAVIGO_OPERATOR_FILE or CLAVIGO_OIDC_ISSUER")
+	_, tlsFile := os.LookupEnv("CLAVIGO_TLS_FILE")
+	if b.direct != tlsFile || b.direct && (socket != "" || os.Getenv("CLAVIGO_PROXY_LISTEN") != "") {
+		return errors.New("configure CLAVIGO_TLS_LISTEN and CLAVIGO_TLS_FILE together without a client socket or application proxy")
 	}
-	if local != "" {
+	if len(args) == 0 {
+		if local != "" || os.Getenv("CLAVIGO_OIDC_ISSUER") != "" {
+			return errors.New("project-only mode uses host grants, not an operator listener")
+		}
+	} else if (local == "") == (os.Getenv("CLAVIGO_OIDC_ISSUER") == "") {
+		return errors.New("set exactly one of CLAVIGO_OPERATOR_FILE or CLAVIGO_OIDC_ISSUER")
+	} else if local != "" {
 		listener, err = localListener(local)
 		if err != nil {
 			return err
@@ -43,10 +50,13 @@ func Serve(parent context.Context, socket string, args []string, ready func() er
 		}
 		b.origin = "http://" + listener.Addr().String()
 	}
-	defer listener.Close()
-	operator, err := b.operatorUI()
-	if err != nil {
-		return err
+	var operator http.Handler
+	if listener != nil {
+		defer listener.Close()
+		operator, err = b.operatorUI()
+		if err != nil {
+			return err
+		}
 	}
 	var proxy net.Listener
 	if addr := os.Getenv("CLAVIGO_PROXY_LISTEN"); addr != "" {
@@ -62,7 +72,12 @@ func Serve(parent context.Context, socket string, args []string, ready func() er
 		}
 		defer proxy.Close()
 	}
-	client, err := net.Listen("unix", socket)
+	var client net.Listener
+	if b.direct {
+		client, err = b.directListener()
+	} else {
+		client, err = net.Listen("unix", socket)
+	}
 	if err != nil {
 		return err
 	}
@@ -75,7 +90,9 @@ func Serve(parent context.Context, socket string, args []string, ready func() er
 		context.AfterFunc(ctx, func() { s.Close() })
 		go func() { errs <- s.Serve(l) }()
 	}
-	start(listener, operator)
+	if listener != nil {
+		start(listener, operator)
+	}
 	start(client, b.clientAPI())
 	if proxy != nil {
 		call := b.authenticated(b.call)
@@ -95,7 +112,7 @@ func Serve(parent context.Context, socket string, args []string, ready func() er
 			return err
 		}
 	} else {
-		fmt.Fprintln(os.Stderr, "Listening on", socket)
+		fmt.Fprintln(os.Stderr, "Listening on", client.Addr())
 	}
 	if err := <-errs; !errors.Is(err, http.ErrServerClosed) {
 		return err

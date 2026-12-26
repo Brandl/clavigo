@@ -19,6 +19,7 @@ type connection struct {
 	Broker      string  `toml:"broker"`
 	TokenFile   string  `toml:"token_file"`
 	MachineFile *string `toml:"machine_file,omitempty"`
+	ServerCert  *string `toml:"server_cert,omitempty"`
 }
 
 func (c connection) configure() error {
@@ -30,6 +31,14 @@ func (c connection) configure() error {
 			return errors.New("expected an absolute machine PEM file path")
 		}
 		if err := os.Setenv("CLAVIGO_MACHINE_FILE", *c.MachineFile); err != nil {
+			return err
+		}
+	}
+	if c.ServerCert != nil {
+		if c.MachineFile == nil || !filepath.IsAbs(*c.ServerCert) || filepath.Clean(*c.ServerCert) != *c.ServerCert {
+			return errors.New("direct mode requires machine_file and an absolute server_cert path")
+		}
+		if err := os.Setenv("CLAVIGO_SERVER_CERT", *c.ServerCert); err != nil {
 			return err
 		}
 	}
@@ -71,8 +80,11 @@ func connect(args []string) error {
 		return errors.New("connect never replaces ~/.clavigo; check clavigo status")
 	}
 	c := connection{Broker: args[0], TokenFile: args[1]}
-	if len(args) == 3 {
+	if len(args) >= 3 {
 		c.MachineFile = &args[2]
+	}
+	if len(args) == 4 {
+		c.ServerCert = &args[3]
 	}
 	if err := c.configure(); err != nil {
 		return err
@@ -84,6 +96,9 @@ func connect(args []string) error {
 	identity, err := (client.Endpoint{Broker: c.Broker}).Identity()
 	if err != nil {
 		return err
+	}
+	if c.ServerCert != nil && !identity.Enrolled {
+		return errors.New("broker did not confirm machine enrollment")
 	}
 	if identity.Session != "" {
 		return errors.New("connect requires a client identity, not a temporary session")

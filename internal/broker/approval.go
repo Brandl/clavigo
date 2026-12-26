@@ -2,6 +2,7 @@ package broker
 
 import (
 	"crypto/rand"
+	"crypto/x509"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 
 // Serve HTTP resources together, but keep plaintext disclosure separate.
 type broker struct {
+	direct        bool
 	origin        string
 	clients       map[string]string // token -> operator-assigned name
 	identities    map[string]string // name -> token, for binding grants across restarts
@@ -51,7 +53,8 @@ type approval struct {
 }
 
 func newBroker(names []string) (*broker, error) {
-	if len(names) == 0 {
+	_, direct := os.LookupEnv("CLAVIGO_TLS_LISTEN")
+	if len(names) == 0 && !direct {
 		return nil, errors.New("expected at least one resource name")
 	}
 	for _, name := range names {
@@ -59,7 +62,7 @@ func newBroker(names []string) (*broker, error) {
 			return nil, errors.New("expected registered resource names")
 		}
 	}
-	b := &broker{clients: make(map[string]string), pending: make(map[string]*approval), ttl: 5 * time.Minute}
+	b := &broker{direct: direct, clients: make(map[string]string), pending: make(map[string]*approval), ttl: 5 * time.Minute}
 	var clients map[string]string
 	if json.Unmarshal([]byte(os.Getenv("CLAVIGO_CLIENTS")), &clients) != nil || len(clients) == 0 {
 		return nil, errors.New("set CLAVIGO_CLIENTS to a JSON object mapping client names to tokens")
@@ -81,12 +84,18 @@ func newBroker(names []string) (*broker, error) {
 			return nil, errors.New("approval lifetime must be positive and at most 15m")
 		}
 	}
+	if len(names) == 0 {
+		var err error
+		b.binding, err = vault.OpenService()
+		b.routes = &apiRoutes{}
+		return b, err
+	}
 	binding, err := vault.OpenBinding(names[0])
 	if err != nil {
 		return nil, err
 	}
 	b.binding = binding
-	if binding.API() || len(names) > 1 {
+	if direct || binding.API() || len(names) > 1 {
 		b.routes, err = registerAPIs(binding, names[1:])
 	} else {
 		b.commandPolicy, err = vault.CommandPolicy()
@@ -122,6 +131,19 @@ func (b *broker) authenticated(next func(http.ResponseWriter, *http.Request, sco
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		var peer *x509.Certificate
+		if b.direct {
+			if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			peer = r.TLS.PeerCertificates[0]
+			c.Enrolled, c.Machine = true, c.Client
+		}
+		if !b.binding.AcceptClient(c.Client, peer) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		if !b.api() && slices.Contains(b.contexts[c.Client].Deny, b.binding.Name()) {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -137,6 +159,9 @@ func (b *broker) clientAPI() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(c)
 	}))
+	if b.direct {
+		mux.HandleFunc("POST /vault", auth(b.vaultOperation))
+	}
 	if b.api() {
 		mux.HandleFunc("POST /sessions", auth(b.startSession))
 		mux.HandleFunc("DELETE /sessions/current", auth(b.endSession))

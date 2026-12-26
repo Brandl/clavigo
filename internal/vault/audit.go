@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -146,27 +147,49 @@ func (d auditDetail) String() string {
 	return strings.Join(parts, " · ")
 }
 
-func audit(args []string) error {
-	asJSON := len(args) > 0 && args[len(args)-1] == "--json"
-	if asJSON {
-		args = args[:len(args)-1]
+const auditUsage = "clavigo vault audit [--action ACTION] [--identity NAME] [--since DURATION] [--exposures] [--json]"
+
+type auditFilter struct {
+	action, identity string
+	since            time.Duration
+	exposures, json  bool
+}
+
+func parseAudit(args []string) (auditFilter, error) {
+	var q auditFilter
+	f := flag.NewFlagSet("audit", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	f.StringVar(&q.action, "action", "", "")
+	f.StringVar(&q.identity, "identity", "", "")
+	f.DurationVar(&q.since, "since", 0, "")
+	f.BoolVar(&q.exposures, "exposures", false, "")
+	f.BoolVar(&q.json, "json", false, "")
+	if f.Parse(args) != nil || f.NArg() != 0 || q.since < 0 || q.action != "" && !credential.ValidName(q.action) || q.identity != "" && !credential.ValidName(q.identity) && !credential.ValidName(strings.TrimPrefix(q.identity, "session:")) {
+		return q, errors.New("usage: " + auditUsage)
 	}
-	action := ""
-	if len(args) == 2 && args[0] == "--action" && credential.ValidName(args[1]) {
-		action = args[1]
-	} else if len(args) != 0 {
-		return errors.New("usage: clavigo vault audit [--action ACTION] [--json]")
+	return q, nil
+}
+
+func audit(args []string) error {
+	q, err := parseAudit(args)
+	if err != nil {
+		return err
 	}
 	v, err := openVault()
 	if err != nil {
 		return err
 	}
 	defer v.db.Close()
-	return v.showAudit(os.Stdout, action, asJSON)
+	return v.renderAudit(v.db, os.Stdout, q)
 }
 
-func (v *vault) showAudit(w io.Writer, action string, asJSON bool) error {
-	rows, err := v.db.Query(`SELECT seq,at,action,actor,object,detail,command FROM events WHERE (?='' OR action=?) ORDER BY seq`, action, action)
+func (v *vault) renderAudit(db reader, w io.Writer, q auditFilter) error {
+	asJSON := q.json
+	var since string
+	if q.since > 0 {
+		since = time.Now().Add(-q.since).UTC().Format("2006-01-02T15:04:05.000Z")
+	}
+	rows, err := db.Query(`SELECT seq,at,action,actor,object,detail,command FROM events WHERE (?1='' OR action=?1) AND (?2='' OR actor=?2) AND at>=?3 ORDER BY seq`, q.action, q.identity, since)
 	if err != nil {
 		return err
 	}
@@ -204,6 +227,9 @@ func (v *vault) showAudit(w io.Writer, action string, asJSON bool) error {
 			d.Command = command
 		}
 		launch, command = d.Launch, d.Command
+		if q.exposures && !d.Exposure {
+			continue
+		}
 		if asJSON {
 			if err := enc.Encode(e); err != nil {
 				return err

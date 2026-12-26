@@ -4,6 +4,7 @@
 
 | I want to… | Start here |
 | --- | --- |
+| Use one vault from two machines | [Direct enrollment, rotation and borrowing](DIRECT.md) |
 | See what changed and verify a download | [Changelog](CHANGELOG.md) · [Alpha builds](RELEASES.md) |
 | Trace a disclosure, denial or grant use | [Review access history](VAULT.md#review-access-history) · [Investigate a suspicious launch](VAULT.md#investigate-a-suspicious-launch) |
 | Replace a `.env` file and launch an existing application | [Import, project mappings and profiles](VAULT.md#replace-a-dotenv-file) |

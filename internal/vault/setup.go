@@ -42,7 +42,7 @@ func (v *vault) createAPI(name, origin string) error {
 		if err := available(tx.QueryRow(check, name)); err != nil {
 			return err
 		}
-		if err := v.putVersion(tx, name, fields{"value": value}, nil, 0); err != nil {
+		if err := v.putVersion(tx, name, fields{"value": value}, nil, 0, "operator"); err != nil {
 			return err
 		}
 		return v.bindTx(tx, name, name, "value", origin, true)

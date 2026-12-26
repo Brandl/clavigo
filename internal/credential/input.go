@@ -17,7 +17,7 @@ const DisclosureReviewWindow = time.Minute
 // A prompt cannot authorize a release. The vault or broker checks the deadline
 // again when it consumes the decision, even if the terminal was suspended.
 func ConfirmDisclosure(tty io.ReadWriter, until time.Time) (bool, error) {
-	if _, err := fmt.Fprint(tty, "Borrow once: the recipient can copy and reuse plaintext after expiry. Type disclose or deny: "); err != nil {
+	if _, err := fmt.Fprint(tty, "The recipient can copy and reuse plaintext after expiry. Type disclose or deny: "); err != nil {
 		return false, err
 	}
 	if f, ok := tty.(*os.File); ok {

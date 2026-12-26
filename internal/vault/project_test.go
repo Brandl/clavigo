@@ -105,13 +105,13 @@ func TestProjectReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
-	if err := v.showAudit(&log, "disclose", true); err != nil || bytes.Count(log.Bytes(), []byte(`"command":"[redacted]"`)) != 2 {
+	if err := v.renderAudit(v.db, &log, auditFilter{action: "disclose", json: true}); err != nil || bytes.Count(log.Bytes(), []byte(`"command":"[redacted]"`)) != 2 {
 		t.Fatal("command exposed a credential across rows")
 	}
 	if _, err := v.db.Exec(`UPDATE events SET command=(SELECT command FROM events WHERE command IS NOT NULL LIMIT 1) WHERE action='disclose' AND command IS NULL`); err != nil {
 		t.Fatal(err)
 	}
-	if err := v.showAudit(&log, "disclose", false); err == nil {
+	if err := v.renderAudit(v.db, &log, auditFilter{action: "disclose"}); err == nil {
 		t.Fatal("accepted transplanted command ciphertext")
 	}
 	if _, err := v.db.Exec(`CREATE TRIGGER reject_audit BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'audit unavailable'); END;`); err != nil {

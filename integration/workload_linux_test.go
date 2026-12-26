@@ -43,7 +43,7 @@ func TestWorkload(t *testing.T) {
 				t.Fatal("ordinary approval released plaintext")
 			}
 			body := d.review(t, link, action)
-			if !strings.Contains(body, "Borrow once: the recipient can copy and reuse plaintext") || strings.Contains(body, strings.TrimSpace(secret)) {
+			if !strings.Contains(body, "The recipient can copy and reuse plaintext") || strings.Contains(body, strings.TrimSpace(secret)) {
 				t.Fatal("unsafe disclosure review")
 			}
 		}

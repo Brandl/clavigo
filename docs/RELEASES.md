@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Changelog](CHANGELOG.md) · [Security review](CONFIDENTIALITY.md)
 
-Use a disposable vault and test credentials. This build requires vault schema 3. Older vaults and snapshots are rejected, not upgraded. Keep the matching binary and key for any old data.
+Use a disposable vault and test credentials. This build requires vault schema 4. Older vaults and snapshots are rejected, not upgraded. Keep the matching binary and key for any old data.
 
 ## Choose an archive
 

@@ -2,7 +2,7 @@
 
 Run `clavigo help agents` to read this guide offline. You need a configured client, not the vault key or operator password. Never print tokens, dump the environment or put credentials in a prompt.
 
-`clavigo import PREFIX FILE` and `clavigo run -- COMMAND` are for a human using their own vault. Never use them to obtain plaintext or ask someone to enter a master password in your terminal. A `clavigo.toml` mapping is not permission.
+`clavigo import PREFIX FILE` and `clavigo run -- COMMAND` can use a personal vault or a directly enrolled machine. On a direct connection a project launch may spend an existing plaintext grant without another prompt. Only launch a trusted application when explicitly instructed. Never use them to obtain plaintext or ask someone to enter a master password in your terminal. A `clavigo.toml` mapping is not permission.
 
 ## Check access before asking
 

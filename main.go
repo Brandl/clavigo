@@ -23,14 +23,14 @@ var agentGuide string
 const usage = `usage: clavigo --version
        clavigo help agents
        clavigo init [OPERATOR_FILE]
-       clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM]
+       clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM [SERVER_CERT]]
        ` + importUsage + `
        clavigo run [--profile NAME] -- COMMAND [ARG...]   (personal plaintext delivery)
        clavigo unlock [NAME ...]       (select resources, 30 minutes)
        clavigo status [--json]
        clavigo lock
        clavigo review [ID]             (list pending requests or review one)
-       clavigo server NAME [NAME ...]   (explicit deployment)
+       clavigo server [NAME ...]   (omit names only for a direct project vault)
        clavigo shell [--project NAME | --isolated] [--duration 1h]
        clavigo session run [--project NAME | --isolated] [--duration 1h] -- COMMAND [ARG...]
        ` + client.CurlUsage + `
@@ -63,11 +63,11 @@ func commandHelp(command string) error {
 	fmt.Println(strings.Join(lines, "\n"))
 	switch command {
 	case "connect":
-		fmt.Println("\nUse an HTTPS broker and absolute paths to owner-only files. MACHINE_PEM contains the enrolled certificate and private key. Saves references only. Never replaces an existing setup.")
+		fmt.Println("\nUse an HTTPS broker and absolute paths to owner-only files. MACHINE_PEM contains the enrolled certificate and private key. For direct vault access, pin the broker's public leaf with SERVER_CERT. Saves references only. Never replaces an existing setup.")
 	case "secrets":
 		fmt.Println("\nList, inspect and history show metadata only. Use --json for automation.")
 	case "run":
-		fmt.Println("\nPersonal runs read clavigo.toml and require your master password and disclosure confirmation.\n--profile selects only that table and a minimal shell environment, not the default mappings.\n--secret requests one credential from a broker instead.\n--report-command permits sending arguments to that broker for redaction and audit. Unrelated secrets may be visible.")
+		fmt.Println("\nPersonal runs read clavigo.toml and require your master password and disclosure confirmation. Direct vault runs require an operator-approved mapping.\n--profile selects only that table and a minimal shell environment, not the default mappings.\n--secret requests one credential from a broker instead.\n--report-command permits sending arguments to that broker for redaction and audit. Unrelated secrets may be visible.")
 	case "status":
 		fmt.Println("\nShows broker availability, not permission to read a secret or call an API.")
 	}
@@ -122,8 +122,8 @@ func run(argv []string) error {
 	}
 
 	if cmd == "connect" {
-		if n != 2 && n != 3 {
-			return errors.New("usage: clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM]")
+		if n < 2 || n > 4 {
+			return errors.New("usage: clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM [SERVER_CERT]]")
 		}
 		return connect(args)
 	}
@@ -136,6 +136,10 @@ func run(argv []string) error {
 	if file, ok := os.LookupEnv("CLAVIGO_MACHINE_FILE"); ok && (!configured || !filepath.IsAbs(file) || filepath.Clean(file) != file) {
 		return errors.New("CLAVIGO_MACHINE_FILE requires an absolute PEM file path and CLAVIGO_BROKER")
 	}
+	pin, direct := os.LookupEnv("CLAVIGO_SERVER_CERT")
+	if direct && (!configured || !filepath.IsAbs(pin) || os.Getenv("CLAVIGO_MACHINE_FILE") == "") {
+		return errors.New("direct mode requires an absolute server certificate, machine PEM and broker")
+	}
 	if configured {
 		if _, ok := os.LookupEnv("CLAVIGO_SOCKET"); ok {
 			return errors.New("choose either CLAVIGO_BROKER or CLAVIGO_SOCKET")
@@ -143,10 +147,20 @@ func run(argv []string) error {
 		if !credential.ValidOrigin(remote) {
 			return errors.New("CLAVIGO_BROKER must be an HTTPS origin without a path, user info, query or fragment")
 		}
-		switch cmd {
-		case "status", "access", "curl", "session", "shell":
+		switch {
+		case direct && (cmd == "secrets" || cmd == "vault" && first == "audit"):
+			if _, ok := os.LookupEnv("CLAVIGO_PASSWORD_FD"); ok {
+				return errors.New("do not supply CLAVIGO_PASSWORD_FD to a client command")
+			}
+			q, err := vault.Management(argv)
+			if err != nil {
+				return err
+			}
+			return (client.Endpoint{Broker: remote}).Vault(q, os.Stdout)
+		case direct && (cmd == "import" || cmd == "run" && first != "--secret"):
+		case cmd == "status" || cmd == "access" || cmd == "curl" || cmd == "session" || cmd == "shell":
 		default:
-			return errors.New("CLAVIGO_BROKER supports API clients only; administration, review and plaintext delivery must stay local")
+			return errors.New("this connection supports API clients only; project access requires direct enrollment and review stays on the broker host")
 		}
 	}
 	_, passwordFD := os.LookupEnv("CLAVIGO_PASSWORD_FD")
@@ -164,13 +178,19 @@ func run(argv []string) error {
 		if passwordFD {
 			return errors.New("project commands require a trusted terminal, not CLAVIGO_PASSWORD_FD")
 		}
+		if direct {
+			if cmd == "import" {
+				return importProject(first, args[1], func(q vault.Request) error { return (client.Endpoint{Broker: remote}).Vault(q, os.Stdout) })
+			}
+			return runProject(args, remote)
+		}
 		if err := standalone("project"); err != nil {
 			return err
 		}
 		if cmd == "import" {
-			return importProject(first, args[1])
+			return importProject(first, args[1], nil)
 		}
-		return runProject(args)
+		return runProject(args, "")
 	case cmd == "resources" && n == 4 && first == "api" && args[3] == "--unlock":
 		if args[2] == "" {
 			return errors.New(usage)
@@ -244,6 +264,9 @@ func run(argv []string) error {
 	}
 	socket := os.Getenv("CLAVIGO_SOCKET")
 	endpoint := client.Endpoint{Socket: socket, Broker: remote}
+	if cmd == "server" && os.Getenv("CLAVIGO_TLS_LISTEN") != "" {
+		return broker.Serve(context.Background(), socket, args, nil)
+	}
 	if socket == "" && !configured && cmd != "review" {
 		return errors.New("set CLAVIGO_SOCKET inside a private directory or configure CLAVIGO_BROKER for HTTPS API access")
 	}

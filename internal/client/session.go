@@ -43,6 +43,10 @@ func (e Endpoint) Identity() (scope.Context, error) {
 	if err != nil {
 		return c, err
 	}
+	return e.identity(token)
+}
+func (e Endpoint) identity(token string) (scope.Context, error) {
+	var c scope.Context
 	data, err := e.control(token, "GET", "/status", nil)
 	if err != nil {
 		return c, err
@@ -193,8 +197,10 @@ func (e Endpoint) Session(args []string, shell bool) error {
 	destination := "CLAVIGO_SOCKET=" + e.Socket
 	if e.Broker != "" {
 		destination = "CLAVIGO_BROKER=" + e.Broker
-		if file := os.Getenv("CLAVIGO_MACHINE_FILE"); file != "" {
-			cmd.Env = append(cmd.Env, "CLAVIGO_MACHINE_FILE="+file)
+		for _, key := range []string{"CLAVIGO_MACHINE_FILE", "CLAVIGO_SERVER_CERT"} {
+			if file := os.Getenv(key); file != "" {
+				cmd.Env = append(cmd.Env, key+"="+file)
+			}
 		}
 	}
 	cmd.Env = append(cmd.Env, destination, "CLAVIGO_CLIENT_TOKEN="+string(session))

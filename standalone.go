@@ -14,7 +14,7 @@ import (
 )
 
 func explicitSetting() string {
-	for _, key := range []string{"CLAVIGO_BROKER", "CLAVIGO_MACHINE_FILE", "CLAVIGO_SOCKET", "CLAVIGO_VAULT", "CLAVIGO_KEY_FILE", "CLAVIGO_CLIENT_TOKEN", "CLAVIGO_CLIENT_TOKEN_FILE", "CLAVIGO_CLIENTS", "CLAVIGO_OPERATOR_FILE", "CLAVIGO_OIDC_ISSUER", "CLAVIGO_OIDC_CLIENT_ID", "CLAVIGO_OIDC_CLIENT_SECRET", "CLAVIGO_OIDC_SUBJECT"} {
+	for _, key := range []string{"CLAVIGO_BROKER", "CLAVIGO_MACHINE_FILE", "CLAVIGO_SERVER_CERT", "CLAVIGO_TLS_LISTEN", "CLAVIGO_TLS_FILE", "CLAVIGO_SOCKET", "CLAVIGO_VAULT", "CLAVIGO_KEY_FILE", "CLAVIGO_CLIENT_TOKEN", "CLAVIGO_CLIENT_TOKEN_FILE", "CLAVIGO_CLIENTS", "CLAVIGO_OPERATOR_FILE", "CLAVIGO_OIDC_ISSUER", "CLAVIGO_OIDC_CLIENT_ID", "CLAVIGO_OIDC_CLIENT_SECRET", "CLAVIGO_OIDC_SUBJECT"} {
 		if _, ok := os.LookupEnv(key); ok {
 			return key
 		}
@@ -121,7 +121,7 @@ func standalone(command string) error {
 
 func isAdmin(command string) bool {
 	switch command {
-	case "vault", "secrets", "resources", "grants", "sessions":
+	case "vault", "secrets", "resources", "grants", "sessions", "machines":
 		return true
 	}
 	return false

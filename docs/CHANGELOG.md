@@ -10,7 +10,16 @@
 - Check identity, request and list permissions, start sessions and make scoped API calls over HTTPS. The broker still checks each operation and charges the same grant budget as a local call. A connection failure never switches to a local vault.
 - [Enroll a client certificate at the gateway](ARCHITECTURE.md#enroll-a-client-at-the-gateway) and pass its PEM file as the third argument to `connect`. When configured, the CLI requires TLS 1.3 and refuses to send the bearer if the gateway does not request the certificate.
 
-**Boundary:** The gateway sees client tokens, requests and responses. It verifies the client certificate; the broker authenticates the bearer. Vault administration, operator review and plaintext borrowing have not moved to the remote CLI. Vault schema remains 3.
+**Boundary:** The gateway sees client tokens, requests and responses. It verifies the client certificate; the broker authenticates the bearer. Keep plaintext borrowing and vault operations off this gateway.
+
+### Share one vault across machines
+
+- [Connect directly](DIRECT.md) with a pinned broker certificate, enrolled machine certificate and matching bearer. Operators can revoke a machine without restarting the broker.
+- Delegate import, metadata and rotation under a vault prefix. Run an unchanged application on another machine using only the reference file and a separately approved borrowing grant.
+- Limit launches by time, count, profile or session. Choose whether a grant follows rotation. Inspect and revoke permissions with the existing access and grant commands.
+- Filter audit history by actor, elapsed time or recorded argument exposure. Remote audit requires separate vault-wide permission.
+
+**Breaking change:** Requires schema 4. Older vaults and snapshots are rejected, not migrated. Backups exclude machine enrollments and borrowing grants. Use disposable credentials.
 
 ## v0.1.0-alpha.1 — tagged 2026-12-26
 

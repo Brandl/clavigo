@@ -14,6 +14,9 @@ func (r *Binding) Start(c scope.Context, parent []byte, d time.Duration) (string
 	digest := sha256.Sum256([]byte(token))
 	id := rand.Text()
 	err := r.write(func(tx *sql.Tx) error {
+		if err := active(tx, c); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`DELETE FROM sessions WHERE expires<=?`, time.Now().UnixNano()); err != nil {
 			return err
 		}
@@ -39,6 +42,12 @@ func (r *Binding) Session(token string) (scope.Context, []byte, error) {
 
 // Check again inside the same transaction that will charge or create a grant.
 func active(tx *sql.Tx, c scope.Context) error {
+	if c.Enrolled {
+		var ok int
+		if err := tx.QueryRow(`SELECT 1 FROM machines,vault WHERE name=? AND revoked=0 AND needs_review=0`, c.Client).Scan(&ok); err != nil {
+			return err
+		}
+	}
 	if c.Session == "" {
 		return nil
 	}

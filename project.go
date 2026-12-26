@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -104,7 +105,7 @@ func dotenvComment(tail []byte) bool {
 	return len(trimmed) < len(tail) && bytes.HasPrefix(trimmed, []byte("#"))
 }
 
-func importProject(prefix, file string) error {
+func importProject(prefix, file string, remote func(vault.Request) error) error {
 	if _, err := os.Lstat(vault.Manifest); !os.IsNotExist(err) {
 		return errors.New("cannot create clavigo.toml here; import never replaces a manifest. Add secrets with clavigo secrets put PATH and edit the existing mappings")
 	}
@@ -117,7 +118,7 @@ func importProject(prefix, file string) error {
 	if err != nil {
 		return fmt.Errorf("%+q: %w", file, err)
 	}
-	if err := vault.ImportProject(prefix, values); err != nil {
+	if err := vault.ImportProject(prefix, values, remote); err != nil {
 		return err
 	}
 	fmt.Printf("Imported %d secrets under %+q. Created clavigo.toml. The original file is unchanged.\n", len(values), prefix)
@@ -197,7 +198,7 @@ func projectRefs(profile string) (*project, error) {
 	}
 }
 
-func runProject(args []string) error {
+func runProject(args []string, remote string) error {
 	profile := ""
 	if len(args) >= 2 && args[0] == "--profile" && credential.ValidName(args[1]) {
 		profile = args[1]
@@ -214,6 +215,25 @@ func runProject(args []string) error {
 	p, err := projectRefs(profile)
 	if err != nil {
 		return err
+	}
+	if remote != "" {
+		var buf bytes.Buffer
+		defer func() { clear(buf.Bytes()) }()
+		q := vault.Request{Action: "borrow", Directory: filepath.Dir(p.path), Profile: profile, Refs: p.refs, Executable: filepath.Base(binary)}
+		if err := (client.Endpoint{Broker: remote}).Vault(q, &buf); err != nil {
+			return err
+		}
+		var values map[string][]byte
+		invalid := errors.New("invalid committed disclosure; check audit before retrying")
+		if json.Unmarshal(buf.Bytes(), &values) != nil || len(values) != len(p.refs) {
+			return invalid
+		}
+		for key := range p.refs {
+			if len(values[key]) == 0 || bytes.IndexByte(values[key], 0) >= 0 {
+				return invalid
+			}
+		}
+		return client.Exec(binary, args, values, p.inherit)
 	}
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {

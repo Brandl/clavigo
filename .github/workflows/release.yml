@@ -114,7 +114,7 @@ jobs:
             --title "Clavigo $GITHUB_REF_NAME" --notes-file - checksums.txt *.tar.gz <<EOF
           Try importing a disposable .env file, launching an application, or approving scoped API access.
 
-          **Alpha: use disposable credentials only.** No independent security review. This build requires vault schema 3 and rejects older vaults and snapshots. macOS binaries are not notarized.
+          **Alpha: use disposable credentials only.** No independent security review. This build requires vault schema 4 and rejects older vaults and snapshots. macOS binaries are not notarized.
 
           [Downloads and verification]($GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_REF_NAME/docs/RELEASES.md) · [Getting started]($GITHUB_SERVER_URL/$GH_REPO/tree/$GITHUB_REF_NAME#try-it-locally)
           EOF

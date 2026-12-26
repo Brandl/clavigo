@@ -1,0 +1,106 @@
+package vault
+
+import (
+	"crypto/sha256"
+	"crypto/x509"
+	"database/sql"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/Brandl/clavigo/internal/credential"
+)
+
+func (v *vault) machines(action string, args []string) error {
+	if action == "list" && len(args) == 0 {
+		return v.printRows(`SELECT json_object('name',name,'manage',management,'audit',auditor,'revoked',revoked) FROM machines ORDER BY name`)
+	}
+	if len(args) == 0 || !credential.ValidName(args[0]) || args[0] == "operator" {
+		return errors.New(Usage)
+	}
+	name := args[0]
+	switch {
+	case action == "enroll" && len(args) >= 2:
+		flags := flag.NewFlagSet("enroll", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		manage := flags.String("manage", "", "")
+		audit := flags.Bool("audit", false, "")
+		if flags.Parse(args[2:]) != nil || flags.NArg() != 0 || *manage != "" && !validPath(*manage) {
+			return errors.New(Usage)
+		}
+		cert, err := credential.PublicCertificate(args[1], x509.ExtKeyUsageClientAuth)
+		if err != nil {
+			return err
+		}
+		err = v.write(func(tx *sql.Tx) error {
+			if _, err := tx.Exec(`INSERT INTO machines(name,certificate,management,auditor) VALUES(?,?,?,?)`, name, cert.Raw, *manage, *audit); err != nil {
+				return err
+			}
+			return event(tx, "enroll", name, "operator")
+		})
+		if err == nil {
+			fmt.Printf("Enrolled %s until %s. Certificate SHA-256: %x\n", name, cert.NotAfter.UTC().Format(time.RFC3339), sha256.Sum256(cert.Raw))
+		}
+		return err
+	case action == "revoke" && len(args) == 1:
+		return v.write(func(tx *sql.Tx) error {
+			var found string
+			if err := tx.QueryRow(`UPDATE machines SET revoked=1 WHERE name=? AND revoked=0 RETURNING name`, name).Scan(&found); err != nil {
+				return err
+			}
+			for _, q := range []string{`DELETE FROM sessions WHERE client=?`, `DELETE FROM api_grants WHERE client=?`, `DELETE FROM project_grants WHERE machine=?`} {
+				if _, err := tx.Exec(q, name); err != nil {
+					return err
+				}
+			}
+			return event(tx, "revoke-machine", name, "operator")
+		})
+	}
+	return errors.New(Usage)
+}
+
+// OpenService starts a project-only broker without inventing an API binding.
+func OpenService() (*Binding, error) {
+	v, err := openVault()
+	if err != nil {
+		return nil, err
+	}
+	var active int
+	if err = v.db.QueryRow(`SELECT 1 FROM vault WHERE needs_review=0`).Scan(&active); err != nil {
+		v.db.Close()
+		return nil, errors.New("vault requires restore review")
+	}
+	return &Binding{vault: v}, nil
+}
+
+func (r *Binding) MachineRoots() (*x509.CertPool, error) {
+	rows, err := r.db.Query(`SELECT certificate FROM machines WHERE revoked=0`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	pool := x509.NewCertPool()
+	for rows.Next() {
+		var der []byte
+		if err := rows.Scan(&der); err != nil {
+			return nil, err
+		}
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			return nil, err
+		}
+		pool.AddCert(cert)
+	}
+	return pool, rows.Err()
+}
+
+// An enrolled or retired name cannot be used through a bearer-only listener.
+func (r *Binding) AcceptClient(name string, cert *x509.Certificate) bool {
+	var allowed bool
+	if cert == nil {
+		return r.db.QueryRow(`SELECT NOT EXISTS(SELECT 1 FROM machines WHERE name=?)`, name).Scan(&allowed) == nil && allowed
+	}
+	return time.Now().Before(cert.NotAfter) && r.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM machines,vault WHERE name=? AND certificate=? AND revoked=0 AND needs_review=0)`, name, cert.Raw).Scan(&allowed) == nil && allowed
+}

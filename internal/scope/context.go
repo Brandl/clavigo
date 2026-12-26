@@ -9,6 +9,7 @@ import (
 // Context is assembled by the broker, never deserialized from a client request.
 type Context struct {
 	Client   string `json:"identity"`
+	Enrolled bool   `json:"enrolled,omitempty"`
 	Machine  string `json:"machine,omitempty"`
 	Workload string `json:"workload,omitempty"`
 	Project  string `json:"project,omitempty"`

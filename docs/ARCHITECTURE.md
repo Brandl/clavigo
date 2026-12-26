@@ -6,7 +6,7 @@ A bakery uses the same CI provider for its online store and inventory system. A 
 
 The agent runs `clavigo curl https://ci.example.com/runs/42/jobs`. The URL identifies a service, but **it doesn't tell Clavigo which account to use or whether the caller is allowed to use one at all**.
 
-This guide follows that request through the working broker. The CLI can use a local socket or [one private HTTPS gateway](#remote-api-clients). [Routing across multiple brokers](#where-the-local-agent-fits) is still a design proposal.
+This guide follows that request through the working broker. The CLI can use a local socket, [a private API gateway](#remote-api-clients) or [a direct, mutually authenticated vault connection](DIRECT.md). [Routing across multiple brokers](#where-the-local-agent-fits) is still a design proposal.
 
 [Standalone or server](#standalone-or-server) · [Runtime](#what-runs-today) · [Approvals](#what-an-approval-means) · [Sessions](#how-a-session-gets-its-permissions) · [Request trace](#follow-one-api-call) · [Failure semantics](#why-the-broker-spends-before-dispatch) · [Recovery](#what-survives-a-restart-or-restore) · [Future deployments](#where-the-local-agent-fits)
 
@@ -60,6 +60,10 @@ export CLAVIGO_OPERATOR_FILE="$work/operator.json"
 ```
 
 After [verifying access](#verify-access), press Ctrl-C in the broker terminal. To restart, rerun `clavigo server builds` there. For a managed installation, use persistent private paths and have the service manager start and stop that foreground command, not `unlock` or `lock`. Keep the vault, key, client map and operator files outside the client’s reach. [Separate the client’s mounts](WORKLOADS.md#start-a-process) before testing an untrusted workload.
+
+### Direct vault clients
+
+For [one vault across machines](DIRECT.md), the broker listens on a private address instead of the client socket. It terminates TLS itself and verifies the client's exact enrolled leaf against the bearer identity. Only this listener serves remote vault operations. A host operator approves project disclosures; a requesting machine cannot issue grants. Do not share the broker private key with a gateway.
 
 ### Remote API clients
 

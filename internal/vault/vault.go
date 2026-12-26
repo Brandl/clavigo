@@ -124,7 +124,7 @@ func openDB(path string, box cipher.AEAD) (*vault, error) {
 		return nil, err
 	}
 	var version int
-	if err := v.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 3 {
+	if err := v.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 4 {
 		v.db.Close()
 		return nil, errors.New("unsupported or unreadable vault schema")
 	}

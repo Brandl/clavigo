@@ -3,8 +3,10 @@ package client
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"net"
+	"os"
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
@@ -38,6 +40,20 @@ func machineTLS(file string) func(context.Context, string, string) (net.Conn, er
 				return &pair, nil
 			},
 		}}
+		if path, pinned := os.LookupEnv("CLAVIGO_SERVER_CERT"); pinned {
+			leaf, err := credential.PublicCertificate(path, x509.ExtKeyUsageServerAuth)
+			if err != nil {
+				return nil, err
+			}
+			dialer.Config.RootCAs = x509.NewCertPool()
+			dialer.Config.RootCAs.AddCert(leaf)
+			dialer.Config.VerifyConnection = func(state tls.ConnectionState) error {
+				if !state.PeerCertificates[0].Equal(leaf) {
+					return errors.New("unexpected broker certificate")
+				}
+				return nil
+			}
+		}
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		conn, err := dialer.DialContext(ctx, network, address)

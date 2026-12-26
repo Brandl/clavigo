@@ -74,10 +74,10 @@ func (v *vault) readVersion(tx *sql.Tx, id string, n int) (fields, error) {
 }
 
 func (v *vault) put(path string, values fields, description *string, rollback int) error {
-	return v.write(func(tx *sql.Tx) error { return v.putVersion(tx, path, values, description, rollback) })
+	return v.write(func(tx *sql.Tx) error { return v.putVersion(tx, path, values, description, rollback, "operator") })
 }
 
-func (v *vault) putVersion(tx *sql.Tx, path string, values fields, description *string, rollback int) error {
+func (v *vault) putVersion(tx *sql.Tx, path string, values fields, description *string, rollback int, actor string) error {
 	var id string
 	var n int
 	var deleted bool
@@ -118,7 +118,10 @@ func (v *vault) putVersion(tx *sql.Tx, path string, values fields, description *
 	if _, err = tx.Exec(`DELETE FROM grants WHERE revision IN (SELECT revision FROM resources WHERE secret=?)`, id); err != nil {
 		return err
 	}
-	return event(tx, "version", fmt.Sprintf("%s@%d", id, n), "operator")
+	if err := invalidateProjects(tx, id, true); err != nil {
+		return err
+	}
+	return event(tx, "version", fmt.Sprintf("%s@%d", id, n), actor)
 }
 
 func checkBindings(tx *sql.Tx, id string, values fields) error {
@@ -139,35 +142,43 @@ func checkBindings(tx *sql.Tx, id string, values fields) error {
 	return rows.Err()
 }
 
-func (v *vault) change(action, path, to string) error {
-	return v.write(func(tx *sql.Tx) error {
-		var id string
-		var deleted bool
-		if err := tx.QueryRow(`SELECT id,deleted FROM secrets WHERE path=?`, path).Scan(&id, &deleted); err != nil {
+func invalidateProjects(tx *sql.Tx, id string, rotation bool) error {
+	_, err := tx.Exec(`DELETE FROM project_grants WHERE (follow=0 OR NOT ?) AND EXISTS(SELECT 1 FROM json_each(mappings) WHERE json_extract(value,'$.id')=?)`, rotation, id)
+	return err
+}
+
+func change(tx *sql.Tx, action, path, to, actor string) error {
+	var id string
+	var deleted bool
+	if err := tx.QueryRow(`SELECT id,deleted FROM secrets WHERE path=?`, path).Scan(&id, &deleted); err != nil {
+		return err
+	}
+	if deleted != (action == "restore") {
+		return errors.New("unexpected deletion state")
+	}
+	var err error
+	switch action {
+	case "move":
+		_, err = tx.Exec(`UPDATE secrets SET path=? WHERE id=?`, to, id)
+	case "delete":
+		var bound bool
+		if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM resources WHERE secret=?)`, id).Scan(&bound); err != nil {
 			return err
 		}
-		if deleted != (action == "restore") {
-			return errors.New("unexpected deletion state")
+		if bound {
+			return errors.New("unbind dependent resources before deleting")
 		}
-		var err error
-		switch action {
-		case "move":
-			_, err = tx.Exec(`UPDATE secrets SET path=? WHERE id=?`, to, id)
-		case "delete":
-			var bound bool
-			if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM resources WHERE secret=?)`, id).Scan(&bound); err != nil {
-				return err
-			}
-			if bound {
-				return errors.New("unbind dependent resources before deleting")
-			}
-			_, err = tx.Exec(`UPDATE secrets SET deleted=1 WHERE id=?`, id)
-		case "restore":
-			_, err = tx.Exec(`UPDATE secrets SET deleted=0 WHERE id=?`, id)
-		}
-		if err != nil {
+		_, err = tx.Exec(`UPDATE secrets SET deleted=1 WHERE id=?`, id)
+	case "restore":
+		_, err = tx.Exec(`UPDATE secrets SET deleted=0 WHERE id=?`, id)
+	}
+	if err != nil {
+		return err
+	}
+	if action != "restore" {
+		if err = invalidateProjects(tx, id, false); err != nil {
 			return err
 		}
-		return event(tx, action, id, "operator")
-	})
+	}
+	return event(tx, action, id, actor)
 }

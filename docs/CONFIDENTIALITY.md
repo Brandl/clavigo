@@ -9,6 +9,7 @@
 | Someone obtains… | What they can see or do |
 | --- | --- |
 | Live SQLite database | Names, paths, descriptions, field names, destinations, permissions, session metadata and audit history, including exposure flags when enabled. Credential values and [recorded commands](VAULT.md#investigate-a-suspicious-launch) are encrypted. The database is not an encrypted filesystem. |
+| [Direct vault](DIRECT.md) machine key and matching bearer | A holder can claim approved project mappings, retain plaintext and exercise any delegated management or audit rights. The TLS endpoint must be the broker, not a gateway. |
 | Standalone database, `vault.key` and `operator.json` | The same metadata plus material for offline password guessing. Use a unique high-entropy passphrase. The operator file can impersonate the review server but does not contain the operator signing key or vault key. |
 | Standalone `client` file | The bearer for `local`. A holder with socket access can exercise its grants and request more, not approve a request with that token. |
 | Standalone `unlocked.json` | Served resource names and the broker deadline, not a credential. A leftover file is not evidence that the broker is running. |

@@ -144,6 +144,18 @@ func (r *Binding) eligible(tx *sql.Tx, c scope.Context, token string, visit func
 func (r *Binding) List(w io.Writer, bindings []*Binding, c scope.Context, token string) error {
 	permissions := []scope.Permission{}
 	err := r.write(func(tx *sql.Tx) error {
+		if c.Enrolled {
+			if err := active(tx, c); err != nil {
+				return err
+			}
+			grants, err := projectPermissions(tx, c)
+			if err != nil {
+				return err
+			}
+			for _, p := range grants {
+				permissions = append(permissions, p.Permission)
+			}
+		}
 		for _, binding := range bindings {
 			err := binding.eligible(tx, c, token, func(p scope.Permission, _ int) bool {
 				p.Resource = binding.name
@@ -227,13 +239,21 @@ func (v *vault) revoke(id string) error {
 	return v.write(func(tx *sql.Tx) error {
 		var name string
 		if err := tx.QueryRow(`DELETE FROM api_grants WHERE id=? RETURNING (SELECT name FROM resources WHERE revision=api_grants.revision)`, id).Scan(&name); err != nil {
-			return err
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if err = tx.QueryRow(`DELETE FROM project_grants WHERE id=? RETURNING 'project'`, id).Scan(&name); err != nil {
+				return err
+			}
 		}
 		return event(tx, "revoke", name+"/"+id, "operator")
 	})
 }
 
 func (v *vault) grants() error {
+	if err := v.printRows(`SELECT json_object('id',id,'machine',machine,'session',session,'directory',directory,'profile',profile,'mappings',json(mappings),'remaining',remaining,'expires',expires,'follow_rotation',follow) FROM project_grants WHERE remaining!=0 AND (expires=0 OR expires>?)`, time.Now().UnixNano()); err != nil {
+		return err
+	}
 	return v.printRows(`SELECT json_object('id',a.id,'resource',r.name,'subject',CASE WHEN a.client LIKE '@%' THEN substr(a.client,2) WHEN a.client LIKE 'session:%' THEN a.client ELSE 'identity:'||a.client END,'scope',a.rules,
  'version',CASE WHEN a.version=0 THEN 'follow' ELSE a.version END,
  'expires',CASE WHEN a.expires=0 THEN 'permanent' ELSE datetime(a.expires/1000000000,'unixepoch') END,
