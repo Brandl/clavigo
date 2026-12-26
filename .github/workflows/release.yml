@@ -32,7 +32,7 @@ jobs:
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: '1.26.5'
+          go-version-file: go.mod
           cache: false
       - run: go mod download && go mod verify
       - name: Build archives without release credentials
@@ -85,6 +85,8 @@ jobs:
           tar xzf "clavigo_${GITHUB_REF_NAME#v}_${TARGET}.tar.gz"
           test "$(./clavigo --version)" = "clavigo $GITHUB_REF_NAME"
           ./clavigo help agents | cmp - docs/AGENT-GUIDE.md
+          test -s LICENSE
+          grep -Fq 'CoreOS Project' THIRD-PARTY-NOTICES.txt
           HOME=$(mktemp -d)
           export HOME
           password=$(openssl rand -hex 32)

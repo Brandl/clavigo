@@ -1,5 +1,8 @@
 version: 2
 project_name: clavigo
+before:
+  hooks:
+    - bash .github/notices.sh
 
 # The workflow creates the draft only after native smoke tests pass.
 release:
@@ -19,6 +22,9 @@ archives:
   - formats: [tar.gz]
     name_template: 'clavigo_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
     files:
+      - LICENSE
+      - src: dist/THIRD-PARTY-NOTICES.txt
+        strip_parent: true
       - README.md
       - docs/**
 

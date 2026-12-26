@@ -28,7 +28,7 @@ awk -v file="$archive" '$2 == file' checksums.txt | shasum -a 256 -c - &&
   ./clavigo --version
 ```
 
-Expect `OK` and `clavigo v0.1.0-alpha.1`. Stop on any mismatch. The checksum detects damaged downloads, not a compromised publisher. The archive contains the binary and guides; no Go installation is needed. Put `clavigo` on your `PATH` and follow the [disposable example](../README.md#try-it-locally).
+Expect `OK` and `clavigo v0.1.0-alpha.1`. Stop on any mismatch. The checksum detects damaged downloads, not a compromised publisher. The archive contains the binary, guides, license and third-party notices; no Go installation is needed. Put `clavigo` on your `PATH` and follow the [disposable example](../README.md#try-it-locally).
 
 ## Cut an alpha (maintainers)
 
@@ -45,4 +45,4 @@ Tests run before [GoReleaser](../.github/goreleaser.yml) cross-compiles all four
 
 Review all four assets and their checksum file, test the downloads and check the release notes before manually publishing **as a prerelease**. If the code needs a fix, use a new tag. Never move a published tag.
 
-`clavigo --version` reads Go’s embedded module version. An untagged commit normally gets a pseudo-version, local changes add `+dirty`, and builds without version information report `(devel)`. For a local rehearsal, use a fresh checkout of the exact tag with full history, Go 1.26.5, GoReleaser 2.20.7 and a fresh Go module cache. Run `go mod download` then `goreleaser release -f .github/goreleaser.yml --skip=publish`. Inspect `dist/` and verify the packaged version matches the tag.
+`clavigo --version` reads Go’s embedded module version. An untagged commit normally gets a pseudo-version, local changes add `+dirty`, and builds without version information report `(devel)`. For a local rehearsal, use a fresh checkout of the exact tag with full history, the Go version from `go.mod`, GoReleaser 2.20.7 and a fresh Go module cache. Run `go mod download` then `goreleaser release -f .github/goreleaser.yml --skip=publish`. Inspect `dist/` and verify the packaged version matches the tag.
