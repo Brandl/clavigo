@@ -12,6 +12,22 @@ import (
 	"testing"
 )
 
+func withPassword(t *testing.T, cmd *exec.Cmd, pass string) *exec.Cmd {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.Close() })
+	if _, err = w.WriteString(pass + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	cmd.ExtraFiles = []*os.File{r}
+	cmd.Env = append(cmd.Env, "CLAVIGO_PASSWORD_FD=3")
+	return cmd
+}
+
 func TestStandalone(t *testing.T) {
 	binary, home := build(t), t.TempDir()
 	var calls atomic.Int32
@@ -28,21 +44,7 @@ func TestStandalone(t *testing.T) {
 		cmd.Env = []string{"HOME=" + home}
 		return cmd
 	}
-	unlock := func(cmd *exec.Cmd, pass string) *exec.Cmd {
-		t.Helper()
-		r, w, err := os.Pipe()
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { r.Close() })
-		if _, err = w.WriteString(pass + "\n"); err != nil {
-			t.Fatal(err)
-		}
-		w.Close()
-		cmd.ExtraFiles = []*os.File{r}
-		cmd.Env = append(cmd.Env, "CLAVIGO_PASSWORD_FD=3")
-		return cmd
-	}
+	unlock := func(cmd *exec.Cmd, pass string) *exec.Cmd { return withPassword(t, cmd, pass) }
 	run := func(input string, args ...string) string {
 		t.Helper()
 		cmd := command(args...)

@@ -20,6 +20,8 @@ var agentGuide string
 
 const usage = `usage: clavigo help agents
        clavigo init [OPERATOR_FILE]
+       clavigo import [--prefix PATH] FILE
+       clavigo run [--profile NAME] -- COMMAND [ARG...]   (personal plaintext delivery)
        clavigo unlock [NAME ...]       (select resources, 30 minutes)
        clavigo status [--json]
        clavigo lock
@@ -90,6 +92,18 @@ func run(args []string) error {
 		default:
 			return errors.New(usage)
 		}
+	}
+	if args[0] == "import" || args[0] == "run" && args[1] != "--secret" {
+		if _, supplied := os.LookupEnv("CLAVIGO_PASSWORD_FD"); supplied {
+			return errors.New("project commands require a trusted terminal, not CLAVIGO_PASSWORD_FD")
+		}
+		if err := standalone("project"); err != nil {
+			return err
+		}
+		if args[0] == "import" {
+			return importProject(args[1:])
+		}
+		return runProject(args[1:])
 	}
 	local := explicitSetting() == ""
 	if err := standalone(args[0]); err != nil {

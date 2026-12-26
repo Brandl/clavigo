@@ -12,6 +12,8 @@ This guide follows that request through the working broker. [The planned agent a
 
 ## What runs today
 
+A developer replacing a `.env` file can use [personal project mode](VAULT.md#replace-a-dotenv-file) without starting a broker. The [CLI](../project.go) resolves the nearest manifest once. The [vault](../internal/vault/project.go) checks the selected paths, asks for a terminal decision, then rechecks secret IDs and versions in the transaction that records `disclose` events. It closes the vault before replacing the launcher with the program. An event records authorized release, not proof that the program started. Connected clients cannot select this route.
+
 One Go binary runs as the administrator CLI, client, operator terminal or broker. SQLite runs inside the process that opens the vault. No database service or external identity provider is required.
 
 | Setup | Who starts the broker? | How it stops |

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 489" role="img" aria-labelledby="title desc">
-<desc id="desc">On the left, a developer, coding agent and build job depend on scattered project files, password managers, SSH keys, CI secrets and kubeconfig. On the right, the same callers use registered URLs or resource names. An operator approves a request or a plaintext handoff backed by the encrypted vault.</desc>
+<desc id="desc">On the left, a developer, coding agent and build job depend on scattered project files, password managers, SSH keys, CI secrets and kubeconfig. On the right, a developer releases selected values to a trusted application or approves an operation for a client that should only receive the result.</desc>
 <style>text{font-family:Inter,Arial,sans-serif;fill:#192931}path,circle,rect{stroke-linecap:round;stroke-linejoin:round}</style>
 <defs>
 <title id="title">From scattered credentials to named access</title>
@@ -95,8 +95,8 @@
 <path d="M720 146V183" stroke="#216958" stroke-width="1.6" fill="none" marker-end="url(#a216958)"/>
 <path d="M878 146V183" stroke="#216958" stroke-width="1.6" fill="none" marker-end="url(#a216958)"/>
 <rect x="505" y="190" width="430" height="54" rx="8" fill="#edf6f1" stroke="none" stroke-width="1.5"/>
-<text x="720" y="212" text-anchor="middle" style="font-size:17px;fill:#216958;font-weight:600">Use a registered URL or resource name</text>
-<text x="720" y="233" text-anchor="middle" style="font-size:16px;fill:#216958;font-weight:400">clavigo access request  ·  clavigo curl</text>
+<text x="720" y="212" text-anchor="middle" style="font-size:17px;fill:#216958;font-weight:600">Does the program need the key?</text>
+<text x="720" y="233" text-anchor="middle" style="font-size:16px;fill:#216958;font-weight:400">An API result or selected environment variables</text>
 <path d="M720 245V267" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
 <rect x="505" y="273" width="430" height="180" rx="8" fill="#eef3fc" stroke="#30579a" stroke-width="1.5"/>
 <text x="529" y="304" text-anchor="start" style="font-size:21px;fill:#30579a;font-weight:600">Clavigo</text>
@@ -104,13 +104,13 @@
 <circle cx="0" cy="0" r="15" stroke="#30579a" stroke-width="1.6" fill="white"/>
 <path d="M-8 0L-2 6 9 -6" stroke="#30579a" stroke-width="2" fill="none"/>
 </g>
-<text x="688" y="303" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:600">Operator approval</text>
+<text x="688" y="303" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:600">Review access</text>
 <rect x="520" y="319" width="192" height="52" rx="8" fill="white" stroke="none" stroke-width="1.5"/>
 <rect x="728" y="319" width="192" height="52" rx="8" fill="white" stroke="none" stroke-width="1.5"/>
 <text x="616" y="340" text-anchor="middle" style="font-size:17px;fill:#216958;font-weight:600">Broker</text>
 <text x="616" y="361" text-anchor="middle" style="font-size:15px;fill:#192931;font-weight:400">Return the result</text>
 <text x="824" y="340" text-anchor="middle" style="font-size:17px;fill:#ad491b;font-weight:600">Disclose</text>
-<text x="824" y="361" text-anchor="middle" style="font-size:15px;fill:#192931;font-weight:400">Release one field</text>
+<text x="824" y="361" text-anchor="middle" style="font-size:15px;fill:#192931;font-weight:400">Pass the values</text>
 <path d="M616 372V383H824V372M720 383V395" stroke="#30579a" stroke-width="1.6" fill="none"/>
 <rect x="520" y="395" width="400" height="44" rx="8" fill="white" stroke="none" stroke-width="1.5"/>
 <g transform="translate(548 417)">

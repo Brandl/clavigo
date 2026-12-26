@@ -25,11 +25,12 @@ func explicitSetting() string {
 // Standalone is one local trust domain. Never fill gaps in explicit configuration.
 func standalone(command string) error {
 	create := command == "init"
+	admin := isAdmin(command) || command == "project"
 	if key := explicitSetting(); key != "" {
 		if create {
 			return fmt.Errorf("%s is set; use a clean shell for standalone setup or specify an operator file", key)
 		}
-		if command == "unlock" || command == "lock" || command == "_serve" {
+		if command == "unlock" || command == "lock" || command == "_serve" || command == "project" {
 			return fmt.Errorf("%s is set; %s requires standalone mode", key, command)
 		}
 		return nil
@@ -65,7 +66,7 @@ func standalone(command string) error {
 	if command == "server" {
 		return errors.New("for standalone use, run clavigo unlock NAME [NAME ...]; server requires explicit configuration")
 	}
-	if command == "_serve" || command == "unlock" || create || isAdmin(command) {
+	if command == "_serve" || command == "unlock" || create || admin {
 		if err := os.Setenv("CLAVIGO_VAULT", path("vault.db")); err != nil {
 			return err
 		}
@@ -98,7 +99,7 @@ func standalone(command string) error {
 		fmt.Println("Trusted account only: this setup does not isolate agents running as you.")
 		return nil
 	}
-	if isAdmin(command) || command == "_serve" || command == "unlock" {
+	if admin || command == "_serve" || command == "unlock" {
 		info, err := os.Lstat(path("vault.key"))
 		if err != nil {
 			return err
@@ -107,7 +108,7 @@ func standalone(command string) error {
 			return errors.New("standalone mode requires a password-protected vault key")
 		}
 	}
-	if isAdmin(command) {
+	if admin {
 		return nil
 	}
 	if err := os.Setenv("CLAVIGO_SOCKET", path("broker.sock")); err != nil {

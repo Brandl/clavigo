@@ -2,6 +2,8 @@
 
 Run `clavigo help agents` to read this guide offline. You need a configured client, not the vault key or operator password. Never print tokens, dump the environment or put credentials in a prompt.
 
+`clavigo import` and `clavigo run -- COMMAND` are for a human using their own vault. Never use them to obtain plaintext or ask someone to enter a master password in your terminal. A `clavigo.toml` mapping is not permission.
+
 ## Check access before asking
 
 Run `clavigo status --json` first. In `connected` mode, check `identity` and any `project` or `session`. In `standalone` mode, `unlocked` describes the local broker, not permission to use a credential. If the mode is unexpected, the broker is locked or the connection fails, stop and ask the operator. Never initialize a vault, clear settings, change identity or start or stop a broker to get around a failure.

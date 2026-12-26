@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 	"syscall"
 
@@ -23,11 +22,9 @@ func borrow(socket, name, reason string) ([]byte, error) {
 	return value, err
 }
 
-var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
 func Run(socket, spec string, args []string) error {
 	name, variable, _ := strings.Cut(spec, ":")
-	if !credential.ValidName(name) || !variableName.MatchString(variable) || strings.HasPrefix(variable, "CLAVIGO_") {
+	if !credential.ValidName(name) || !credential.ValidVariable(variable) {
 		return errors.New("expected NAME:VARIABLE with a non-Clavigo environment variable")
 	}
 	binary, err := exec.LookPath(args[0])
@@ -38,16 +35,25 @@ func Run(socket, spec string, args []string) error {
 	if err != nil {
 		return err
 	}
-	if bytes.IndexByte(value, 0) >= 0 {
-		return errors.New("environment variables cannot contain NUL; use materialize")
-	}
+	return Exec(binary, args, map[string][]byte{variable: value})
+}
+
+// Exec replaces inherited values and strips Clavigo configuration in both delivery modes.
+func Exec(binary string, args []string, values map[string][]byte) error {
 	env := os.Environ()
 	keep := env[:0]
 	for _, entry := range env {
-		if !strings.HasPrefix(entry, "CLAVIGO_") && !strings.HasPrefix(entry, variable+"=") {
+		key, _, _ := strings.Cut(entry, "=")
+		if _, replace := values[key]; !replace && !strings.HasPrefix(key, "CLAVIGO_") {
 			keep = append(keep, entry)
 		}
 	}
+	for key, value := range values {
+		if bytes.IndexByte(value, 0) >= 0 {
+			return errors.New("environment variables cannot contain NUL; use materialize")
+		}
+		keep = append(keep, key+"="+string(value))
+	}
 	// Replace the wrapper so a container's PID 1 receives signals directly.
-	return syscall.Exec(binary, args, append(keep, variable+"="+string(value)))
+	return syscall.Exec(binary, args, keep)
 }

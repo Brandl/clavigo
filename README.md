@@ -1,18 +1,49 @@
 # Clavigo
 
-**A self-hosted secrets manager and access broker for developers, applications and AI agents.**
+**A local secrets manager for developers, applications and AI agents.**
 
-![A developer, coding agent and build job navigate scattered password vaults, .env files, SSH keys, CI secrets and kubeconfig. With Clavigo they ask for named resources backed by operator approval and an encrypted vault.](docs/figures/overview.svg)
+You rotated the shipping API key in the online store’s `.env`. Orders go through, but the warehouse can’t print labels. Its copy of the key is still in `inventory/.env.local`.
 
-You rotate an API key in your password manager. The app on your laptop still works. The build breaks. A week later you find the old key in a `.env` file on another machine.
+Clavigo stores the key once in an encrypted vault. Both applications can keep reading `SHIPPING_API_KEY` from their environment.
 
-Now a coding agent needs to debug the build. Giving it your shell may also give it the credentials `ssh` and `kubectl` use for entirely different projects. **Which of those does it actually need?**
+## Replace a `.env` file
 
-Clavigo gives you one place to organize and version secrets, and a common way to ask for access. You choose the secret paths. Callers use a registered URL or resource name. A resource can let an agent make a specific request without seeing the key, or let an application borrow a value after you explicitly approve disclosure.
+[Build Clavigo](#try-it-locally), then try it in a trusted project with disposable credentials. Run `init` once per account.
 
-[Try it locally](docs/README.md#try-it-locally) · [Agent guide](docs/AGENT-GUIDE.md) · [Documentation](docs/README.md) · [Security boundaries](docs/SECURITY.md) · [Roadmap](docs/PLAN.md)
+```bash
+clavigo init
+clavigo import .env
+clavigo run -- npm run dev
+```
 
-## What the agent asks for
+In a directory named `store`, import creates a `clavigo.toml` like this:
+
+```toml
+[env]
+DATABASE_URL = "store/DATABASE_URL"
+SHIPPING_API_KEY = "store/SHIPPING_API_KEY"
+```
+
+Those are vault paths. At launch, enter your master password, check the program and mappings, then type `disclose`. The program and its children get the actual values. No broker or application changes are required for programs that read environment variables.
+
+Import leaves `.env` untouched. **Test with the file moved out of the project** so you know the app isn’t still reading it. [Supported syntax, profiles and cleanup](docs/VAULT.md#replace-a-dotenv-file).
+
+## Share a key between projects
+
+In `inventory/clavigo.toml`, point the label printer at the same path:
+
+```toml
+[env]
+SHIPPING_API_KEY = "store/SHIPPING_API_KEY"
+```
+
+Run `clavigo run -- python print_labels.py` from `inventory`. Next time the provider issues a replacement, run `clavigo secrets put store/SHIPPING_API_KEY` once. Both applications pick up the new version on their next launch. Running processes keep the old one.
+
+![Scattered credentials on the left. On the right a trusted app receives selected values, while an agent can ask for an API response instead.](docs/figures/overview.svg)
+
+[Documentation](docs/README.md) · [Agent guide](docs/AGENT-GUIDE.md) · [Security boundaries](docs/SECURITY.md) · [Roadmap](docs/PLAN.md)
+
+## Let an agent use an API without handing it the key
 
 Suppose the build failed with `model_not_found`. The agent needs to check which models your project can use. Your project key also permits paid inference. Rather than export it into the agent’s shell, you register `openai-models` as a single GET to the model list endpoint.
 
@@ -122,21 +153,36 @@ After the operator verifies the recipient and types `disclose` in `clavigo revie
 
 ## Try it locally
 
-Use disposable credentials while Clavigo is a prototype. The example below needs no API key.
+Use disposable credentials while Clavigo is a prototype. The examples below need no provider account.
 
 Clavigo builds as one Go binary with an embedded approval page and a SQLite vault. No external database or identity provider is required. From the repository root on Linux with Go 1.26:
 
 ```bash
 go mod download
 CGO_ENABLED=0 GOPROXY=off go build -o clavigo .
-CGO_ENABLED=0 GOPROXY=off go test -v -count=1 -run '^TestApplicationProxy$' ./integration
+export PATH="$PWD:$PATH"
 ```
 
-The test makes real calls to two local HTTPS fixtures. To try the approval flow without a provider account, use a fresh shell on a trusted account. The following example uses a fictional service and stops at a deliberate denial:
+In the same shell, run `clavigo init` unless you already have a standalone vault. Try a throwaway project:
 
 ```bash
-export PATH="$PWD:$PATH"
-clavigo init
+(
+  set -e
+  demo=$(mktemp -d)
+  cd "$demo"
+  printf '%s\n' 'SHIPPING_API_KEY=disposable-example' > .env
+  clavigo import .env
+  mv .env .env.saved
+  unset SHIPPING_API_KEY
+  clavigo run -- sh -c 'test -n "$SHIPPING_API_KEY" && echo "Shipping key received"'
+)
+```
+
+Check the mapping and type `disclose`. Expect `Shipping key received`. The saved file still contains the disposable value.
+
+To try the broker separately, register a fictional service and attempt a read before asking for access:
+
+```bash
 printf %s 'disposable-example' | clavigo resources api builds https://ci.example.com --unlock
 clavigo status
 clavigo curl https://ci.example.com/runs
@@ -146,7 +192,7 @@ clavigo curl https://ci.example.com/runs
 
 Run `clavigo lock` when finished. Closing the terminal does not stop the broker. Next time, `clavigo unlock` lets you pick resources. Unexpired grants survive a lock. [Recovery](docs/VAULT.md#recover-without-reviving-access) requires your master password and `~/.clavigo/vault.key`.
 
-Today clients connect locally over a Unix socket or opt-in loopback HTTP. Remote agents, application profiles, SSH and Kubernetes brokering are [planned](docs/PLAN.md).
+Today clients connect locally over a Unix socket or opt-in loopback HTTP. Remote agents, automatic broker endpoint configuration, SSH and Kubernetes brokering are [planned](docs/PLAN.md).
 
 ## What you still have to trust
 

@@ -1,0 +1,151 @@
+package vault
+
+import (
+	"bytes"
+	"database/sql"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/pelletier/go-toml/v2"
+)
+
+const Manifest = "clavigo.toml"
+
+// A project launch is personal administration, never an unattended key open.
+func openProjectVault() (*vault, error) {
+	password, err := credential.ReadMaster(false)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(password)
+	return openForUnlock(password)
+}
+
+// ImportProject never rotates an existing secret, even one marked deleted.
+func ImportProject(prefix string, values map[string][]byte) error {
+	if !validPath(prefix) {
+		return errors.New("choose a vault path with --prefix PATH")
+	}
+	refs := make(map[string]string)
+	for name := range values {
+		refs[name] = prefix + "/" + name
+	}
+	data, err := toml.Marshal(map[string]map[string]string{"env": refs})
+	if err != nil {
+		return err
+	}
+	if len(data) > 65536 {
+		return errors.New("generated clavigo.toml exceeds 64 KiB")
+	}
+	v, err := openProjectVault()
+	if err != nil {
+		return err
+	}
+	defer v.db.Close()
+	dir, err := os.MkdirTemp(".", ".clavigo-import-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	stage := filepath.Join(dir, Manifest)
+	if err := writeNew(stage, data); err != nil {
+		return err
+	}
+	published := false
+	err = v.write(func(tx *sql.Tx) error {
+		for _, name := range slices.Sorted(maps.Keys(refs)) {
+			path := refs[name]
+			var exists bool
+			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM secrets WHERE path=?)`, path).Scan(&exists); err != nil {
+				return err
+			}
+			if exists {
+				return fmt.Errorf("secret %+q already exists; choose a different --prefix", path)
+			}
+			if err := v.putVersion(tx, path, fields{"value": values[name]}, nil, 0); err != nil {
+				return err
+			}
+		}
+		// Publish complete references without replacing a concurrent import. SQLite
+		// and the filesystem cannot commit atomically; never delete a user's file.
+		if err := os.Link(stage, Manifest); err != nil {
+			return err
+		}
+		published = true
+		return nil
+	})
+	if err != nil && published {
+		return fmt.Errorf("clavigo.toml published but vault commit failed; inspect secrets list before retrying: %w", err)
+	}
+	return err
+}
+
+type ProjectSecret struct {
+	Name, Path string
+	Version    int
+	id         string
+}
+
+// Personal disclosure uses master authentication, not a requester token. Do not
+// hold a write lock at the prompt or silently follow a change during review.
+func DiscloseProject(refs map[string]string, confirm func([]ProjectSecret) error) (map[string][]byte, error) {
+	v, err := openProjectVault()
+	if err != nil {
+		return nil, err
+	}
+	defer v.db.Close()
+	return v.discloseProject(refs, confirm)
+}
+
+func (v *vault) discloseProject(refs map[string]string, confirm func([]ProjectSecret) error) (map[string][]byte, error) {
+	const current = `SELECT secrets.id,secrets.version FROM secrets,vault WHERE path=? AND deleted=0 AND needs_review=0`
+	var review []ProjectSecret
+	for _, name := range slices.Sorted(maps.Keys(refs)) {
+		s := ProjectSecret{Name: name, Path: refs[name]}
+		if !credential.ValidVariable(name) || !validPath(s.Path) {
+			return nil, errors.New("invalid environment name or vault path in clavigo.toml")
+		}
+		if err := v.db.QueryRow(current, s.Path).Scan(&s.id, &s.Version); err != nil {
+			return nil, fmt.Errorf("secret %+q unavailable; check secrets list and vault activation", s.Path)
+		}
+		review = append(review, s)
+	}
+	if err := confirm(slices.Clone(review)); err != nil {
+		return nil, err
+	}
+	out := make(map[string][]byte)
+	err := v.write(func(tx *sql.Tx) error {
+		for _, s := range review {
+			var id string
+			var n int
+			if err := tx.QueryRow(current, s.Path).Scan(&id, &n); err != nil || id != s.id || n != s.Version {
+				return errors.New("secret changed during review; review again")
+			}
+			values, err := v.readVersion(tx, id, n)
+			if err != nil {
+				return err
+			}
+			value := values["value"]
+			if len(value) == 0 || bytes.IndexByte(value, 0) >= 0 {
+				return fmt.Errorf("%s requires a nonempty value field without NUL", s.Name)
+			}
+			out[s.Name] = value
+			if err := event(tx, "disclose", fmt.Sprintf("%s@%d", id, n), "operator"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		for _, b := range out {
+			clear(b)
+		}
+		return nil, err
+	}
+	return out, nil
+}

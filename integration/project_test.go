@@ -1,0 +1,123 @@
+package integration
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestPersonalProject(t *testing.T) {
+	binary, home := build(t), t.TempDir()
+	env := []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHIPPING_KEY=stale"}
+	admin := func(input string, args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), binary, args...)
+		cmd.Env = env
+		cmd.Stdin = strings.NewReader(input)
+		out, err := withPassword(t, cmd, password).Output()
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		return string(out)
+	}
+	admin("", "init")
+	t.Chdir(t.TempDir())
+	write := func(file, data string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(file string) string {
+		t.Helper()
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	mkdir := func(dir string) {
+		t.Helper()
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mkdir("bakery")
+	t.Chdir("bakery")
+	const source = "SHIPPING_KEY='disposable-one'\nREGION=west\n"
+	write(".env", source)
+	terminal := func(decision string, success bool, args ...string) string {
+		t.Helper()
+		out, err := runTerminal(t, binary, env, password, decision, args...)
+		if (err == nil) != success || strings.Contains(out, "disposable-") {
+			t.Fatalf("%s: unexpected status or credential exposure: %v", args[0], err)
+		}
+		return out
+	}
+	terminal("", true, "import", ".env")
+	manifest := read("clavigo.toml")
+	if read(".env") != source || strings.Contains(manifest, "disposable-") || !strings.Contains(manifest, "bakery/SHIPPING_KEY") {
+		t.Fatal("wrong import output")
+	}
+	importAgain := exec.Command(binary, "import", "--prefix", "other", ".env")
+	importAgain.Env = env
+	if out, err := importAgain.CombinedOutput(); err == nil || !strings.Contains(string(out), "never replaces") || read("clavigo.toml") != manifest {
+		t.Fatal("existing manifest not protected")
+	}
+	if err := os.Remove(".env"); err != nil {
+		t.Fatal(err)
+	}
+	mkdir("src")
+	t.Chdir("src")
+	write("shipping.sh", `set -eu
+[ "$SHIPPING_KEY" = disposable-one ]
+[ "$REGION" = west ]
+[ -z "${CLAVIGO_VAULT+x}${CLAVIGO_KEY_FILE+x}" ]
+echo delivered`)
+	if out, err := runTerminal(t, binary, env, "incorrect test passphrase", "disclose", "run", "--", "sh", "shipping.sh"); err == nil || strings.Contains(out, "SHIPPING_KEY") || strings.Contains(out, "delivered") {
+		t.Fatal("wrong password reached review or execution")
+	}
+	for _, decision := range []string{"deny", ""} {
+		out := terminal(decision, false, "run", "--", "sh", "shipping.sh")
+		if !strings.Contains(out, "disclosure cancelled") || strings.Contains(out, "delivered") {
+			t.Fatal("denial failed")
+		}
+	}
+	out := terminal("disclose", true, "run", "--", "sh", "shipping.sh")
+	if !strings.Contains(out, "delivered") || !strings.Contains(out, "bakery/SHIPPING_KEY") || !strings.Contains(out, "version 1") {
+		t.Fatal("missing delivery or review")
+	}
+	admin("disposable-two", "secrets", "put", "bakery/SHIPPING_KEY")
+	write("clavigo.toml", "[profiles.test]\nSHIPPING_KEY = 'bakery/SHIPPING_KEY'\n")
+	write("labels.sh", `test "$SHIPPING_KEY" = disposable-two && test -z "${REGION+x}"`)
+	out = terminal("disclose", true, "run", "--profile", "test", "--", "sh", "labels.sh")
+	if !strings.Contains(out, "version 2") {
+		t.Fatal("shared path did not follow rotation")
+	}
+	if strings.Count(admin("", "vault", "audit"), "disclose") != 3 {
+		t.Fatal("wrong disclosure audit count")
+	}
+	for _, setting := range []string{"CLAVIGO_SOCKET=/no-socket", "CLAVIGO_CLIENT_TOKEN=wrong", "CLAVIGO_PASSWORD_FD=3"} {
+		cmd := exec.Command(binary, "run", "--profile", "test", "--", "true")
+		cmd.Env = append(env, setting)
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "project") {
+			t.Fatal("accepted explicit authority or password descriptor")
+		}
+	}
+	mkdir("conflict")
+	t.Chdir("conflict")
+	write(".env", "A_NEW=first\nSHIPPING_KEY=last\n")
+	if out := terminal("", false, "import", "--prefix", "bakery", ".env"); !strings.Contains(out, "already exists") {
+		t.Fatal("wrong import failure")
+	}
+	admin("", "secrets", "delete", "bakery/SHIPPING_KEY")
+	terminal("", false, "import", "--prefix", "bakery", ".env")
+	if _, err := os.Stat("clavigo.toml"); !os.IsNotExist(err) || strings.Contains(admin("", "secrets", "list"), "A_NEW") {
+		t.Fatal("partial import")
+	}
+	if strings.Contains(read(filepath.Join(home, ".clavigo", "vault.db")), "disposable-") {
+		t.Fatal("plaintext in database")
+	}
+}

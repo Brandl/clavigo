@@ -1,0 +1,184 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/Brandl/clavigo/internal/client"
+	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/vault"
+	"github.com/pelletier/go-toml/v2"
+	"golang.org/x/sys/unix"
+)
+
+func projectFile(path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, errors.New("expected a regular project file")
+	}
+	return credential.Read(f)
+}
+
+// Dotenv dialects disagree about expansion and escapes. Accept only literals;
+// never interpret a file as shell code or echo an invalid line into diagnostics.
+func dotenv(data []byte) (map[string][]byte, error) {
+	values := map[string][]byte{}
+	for i, line := range bytes.Split(data, []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 || line[0] == '#' {
+			continue
+		}
+		key, v, ok := bytes.Cut(line, []byte("="))
+		name := string(bytes.TrimSpace(key))
+		v = bytes.TrimSpace(v)
+		invalid := fmt.Errorf("invalid .env line %d: expected a unique NAME and nonempty literal value (no expansion or escapes)", i+1)
+		if !ok || !credential.ValidVariable(name) || values[name] != nil || len(v) == 0 || !utf8.Valid(v) || bytes.ContainsAny(v, "\x00\r") {
+			return nil, invalid
+		}
+		if quote := v[0]; quote == '\'' || quote == '"' {
+			if len(v) < 3 || v[len(v)-1] != quote {
+				return nil, invalid
+			}
+			v = v[1 : len(v)-1]
+			if bytes.IndexByte(v, quote) >= 0 || quote == '"' && bytes.ContainsAny(v, "$\\`") {
+				return nil, invalid
+			}
+		} else if bytes.ContainsAny(v, "#'\"`$\\") {
+			return nil, invalid
+		}
+		values[name] = v
+	}
+	if len(values) == 0 {
+		return nil, errors.New("no assignments to import")
+	}
+	return values, nil
+}
+
+func importProject(args []string) error {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	prefix := filepath.Base(cwd)
+	if len(args) == 3 && args[0] == "--prefix" {
+		prefix = args[1]
+		args = args[2:]
+	}
+	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
+		return errors.New("usage: clavigo import [--prefix PATH] FILE")
+	}
+	if _, err := os.Lstat(vault.Manifest); !os.IsNotExist(err) {
+		return errors.New("cannot create clavigo.toml here; import never replaces a manifest")
+	}
+	data, err := projectFile(args[0])
+	if err != nil {
+		return err
+	}
+	defer clear(data)
+	values, err := dotenv(data)
+	if err != nil {
+		return err
+	}
+	if err := vault.ImportProject(prefix, values); err != nil {
+		return err
+	}
+	fmt.Printf("Imported %d secrets under %+q. Created clavigo.toml. The original file is unchanged.\n", len(values), prefix)
+	return nil
+}
+
+func projectRefs(profile string) (string, map[string]string, error) {
+	dir, err := filepath.Abs(".")
+	if err != nil {
+		return "", nil, err
+	}
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", nil, err
+	}
+	for {
+		path := filepath.Join(dir, vault.Manifest)
+		data, err := projectFile(path)
+		if os.IsNotExist(err) {
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				return "", nil, errors.New("no clavigo.toml found; run clavigo import .env in the project directory")
+			}
+			dir = parent
+			continue
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		var config struct {
+			Env      map[string]string            `toml:"env"`
+			Profiles map[string]map[string]string `toml:"profiles"`
+		}
+		if toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&config) != nil {
+			return "", nil, fmt.Errorf("invalid %+q; expected [env] or [profiles.NAME] with variable-to-path mappings", path)
+		}
+		refs := config.Env
+		if profile != "" {
+			refs = config.Profiles[profile]
+		}
+		if len(refs) == 0 {
+			return "", nil, errors.New("missing or empty environment in clavigo.toml; check [env] or the selected profile")
+		}
+		return path, refs, nil
+	}
+}
+
+func runProject(args []string) error {
+	profile := ""
+	if len(args) >= 2 && args[0] == "--profile" && credential.ValidName(args[1]) {
+		profile = args[1]
+		args = args[2:]
+	}
+	if len(args) < 2 || args[0] != "--" {
+		return errors.New("usage: clavigo run [--profile NAME] -- COMMAND [ARG...]")
+	}
+	args = args[1:]
+	binary, err := exec.LookPath(args[0])
+	if err != nil {
+		return err
+	}
+	path, refs, err := projectRefs(profile)
+	if err != nil {
+		return err
+	}
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return errors.New("personal disclosure requires a trusted terminal")
+	}
+	defer tty.Close()
+	fmt.Fprintf(tty, "Project: %+q\nExecutable: %+q\n", path, binary)
+	if profile != "" {
+		fmt.Fprintln(tty, "Profile:", profile)
+	}
+	values, err := vault.DiscloseProject(refs, func(review []vault.ProjectSecret) error {
+		for _, s := range review {
+			fmt.Fprintf(tty, "  %s <- %+q (version %d)\n", s.Name, s.Path, s.Version)
+		}
+		fmt.Fprint(tty, "This program and its children can copy these plaintext values. Type disclose or deny: ")
+		decision, err := bufio.NewReader(tty).ReadString('\n')
+		if err != nil || decision != "disclose\n" {
+			return errors.New("disclosure cancelled")
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return client.Exec(binary, args, values)
+}

@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [API access](ACCESS.md) · [Security](SECURITY.md)
 
-Run these commands on the broker host. Anyone who can unlock the database can manage all credentials without an operator review. Give workloads only their own client token and access to the broker socket. Keep the database, vault key and operator file outside client mounts and source repositories.
+Run these commands on the machine that holds the vault. You can manage secrets and launch trusted applications without running a broker. Anyone who can unlock the database can manage all credentials without an independent operator review. Give workloads only their own client token and access to the broker socket. Keep the database, vault key and operator file outside client mounts and source repositories.
 
 ## Initialize once
 
@@ -13,6 +13,48 @@ Vault administration prompts on the controlling terminal, leaving stdin availabl
 For trusted automation, `CLAVIGO_PASSWORD_FD` can name an inherited descriptor numbered 3 or higher. Standalone initialization, vault administration and broker startup can read one password line from that descriptor instead of prompting. For unattended unlock, supply resource names explicitly; the picker needs a terminal. `review` always requires a trusted terminal. Pass the descriptor number, never a password, in the environment. Client commands reject this setting. Do not supply the descriptor to applications or requesting agents.
 
 For explicit administration, set `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` to absolute file paths in separate, private directories. Run `clavigo vault init`. This unattended mode creates a SQLite database and an **unwrapped** random 32-byte key, both owner-only, without replacing existing files. Back up the key separately. The operator password cannot recover it.
+
+## Replace a dotenv file
+
+For an application you trust with plaintext, run these commands from its directory after [standalone setup](README.md#standalone-setup). Use disposable values for evaluation.
+
+```bash
+clavigo import .env
+clavigo secrets list
+clavigo run -- npm run dev
+```
+
+Import creates a secret for **every** assignment, including nonsecret settings. In `store/`, `DATABASE_URL` becomes `store/DATABASE_URL` with a single field named `value`. Use `clavigo import --prefix bakery/store .env.local` instead to choose a different prefix or source. Import never sources the file, deletes it or creates broker access.
+
+The new `clavigo.toml` contains paths, not values. Review its metadata before committing it. An existing manifest or secret path (even a deleted one) stops import. All secret writes commit together. The manifest and database are separate files: if interrupted after publication, check `clavigo secrets list` before using the manifest.
+
+### What can I import?
+
+Use a regular file up to 64 KiB with one `NAME=value` per line. Blank lines and full-line `#` comments are ignored. Names use ASCII letters, digits and underscores, cannot start with a digit and cannot start with `CLAVIGO_`. Surrounding whitespace is trimmed. Quote spaces you want to keep. Single quotes preserve literal `$`, `#` and backslashes. Double quotes allow `#` but no expansion or escapes.
+
+Duplicate names, empty values, inline comments, `export`, multiline strings, substitutions and escape syntax are rejected. An error identifies the line without printing the value. For unsupported files, use `clavigo secrets put PATH` for each required value and write the mappings yourself.
+
+### Choose which values to deliver
+
+```toml
+[env]
+DATABASE_URL = "store/DATABASE_URL"
+SHIPPING_API_KEY = "store/SHIPPING_API_KEY"
+
+[profiles.test]
+DATABASE_URL = "store/test/database"
+SHIPPING_API_KEY = "store/test/shipping"
+```
+
+`clavigo run -- npm run dev` selects `[env]`. `clavigo run --profile test -- npm test` selects **only** `[profiles.test]`. Create the referenced test secrets first. Add separate named tables for other environments. Clavigo never guesses from the branch or `NODE_ENV`. Missing profiles and unavailable secrets stop launch.
+
+The nearest `clavigo.toml` in the current directory or its parents wins. A broken or symlinked manifest stops discovery. Run from a trusted checkout. Check the displayed manifest, executable, names, paths and versions before typing `disclose`. Enter alone cancels. A rotation during review cancels the entire launch. Each launch requires a master password and a decision in the same terminal. This uses the vault directly, even when the standalone broker is locked. It does not work inside a connected session or with `CLAVIGO_PASSWORD_FD`.
+
+The program inherits your shell environment except for `CLAVIGO_*` and the variables replaced by the selected mappings. **Profiles do not scrub unrelated shell secrets.** The application and its children can read, log and retain the delivered values. Use a separate account and [brokered access](ACCESS.md) for untrusted agents.
+
+### Retire the old file
+
+Move the original outside the checkout temporarily, unset any exported copies, then exercise the application before deleting your old file. A framework may still load `.env.local` or require a file even if the variables are set. Keep a [recoverable vault backup](#recover-without-reviving-access). If a key reached source control, rotate it at the provider. Import cannot revoke earlier copies.
 
 ## Organize secrets
 

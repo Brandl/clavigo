@@ -4,7 +4,14 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"strings"
 )
+
+var variable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func ValidVariable(name string) bool {
+	return variable.MatchString(name) && !strings.HasPrefix(name, "CLAVIGO_")
+}
 
 var resourceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)
 var bearerToken = regexp.MustCompile(`^[a-zA-Z0-9._~+/-]+=*$`)

@@ -39,6 +39,12 @@ The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM using Go
 
 In standalone mode the wrapped key and database share a private directory. Keep an independent copy of the wrapped key separate from encrypted snapshots. For an unattended installation, store the raw key separately from both database and backups. Before storing a real credential, demonstrate recovery on a clean host and verify that logs, errors and audit exports contain no secret values.
 
+## Personal application launches
+
+`clavigo run -- COMMAND` is an administrator disclosing selected vault values to a trusted local program. It is not a broker grant. Anyone who controls the standalone account and knows the master password can also disclose a secret used by an HTTP binding. Broker restrictions protect against requesting clients, not the vault owner.
+
+Treat `clavigo.toml` like code. A checkout can request unexpected paths or change how programs load code through variables such as `PATH` or `LD_PRELOAD`. Review the executable and every mapping, including changes to scripts the executable runs. The review pins secret versions, not the executable, dependencies or contents of the checkout. The program still runs as you. Keep untrusted code outside this account.
+
 ## What standalone locking protects
 
 `clavigo resources api NAME HTTPS_ORIGIN --unlock` uses one password entry for registration and startup in one invocation. It does not cache authentication for later commands or grant access. The same standalone lifecycle applies as for `clavigo unlock`, which starts a detached process with a 30-minute lifetime. The broker holds key material in memory. The [lease file](../lifecycle.go) contains names and a deadline, not credentials. `clavigo lock` waits for that process to relinquish the standalone directory. It does not lock other brokers, revoke grants, end sessions or recall plaintext. It also does not prevent an administrator who knows the password from reopening the vault. Interrupted requests may already have spent a use. A process with control of the same OS account can interfere with the broker. For untrusted workloads, use a separately administered account and expose only the client interface.

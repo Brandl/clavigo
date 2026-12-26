@@ -2,6 +2,8 @@
 
 [Documentation](README.md) · [Vault](VAULT.md) · [Security](SECURITY.md)
 
+For your own trusted development process, use [project mappings](VAULT.md#replace-a-dotenv-file). This guide covers a separate requester that must not have the master password.
+
 If the workload needs an API response, use [`clavigo curl` or a configured HTTP client](ACCESS.md). Neither hands the provider key to the workload. Choose **disclosure** only when the application must authenticate for itself. A deadline limits when Clavigo will hand over a value. It cannot expire a copy the application kept.
 
 Suppose a bakery’s shipping SDK needs a key to print labels and cannot use a custom API endpoint. With a key stored at `bakery/shipping`, run `clavigo resources bind shipping bakery/shipping value --disclose`, then `clavigo server shipping` with the [broker settings](README.md#broker-settings). Only the broker needs the vault files. Use explicitly provisioned client credentials for workloads; a process with access to the standalone owner’s home directory could open the vault itself.

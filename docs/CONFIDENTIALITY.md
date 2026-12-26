@@ -13,6 +13,7 @@
 | Standalone `client` file | The bearer for `local`. A holder with socket access can exercise its grants and request more, not approve a request with that token. |
 | Standalone `unlocked.json` | Served resource names and the broker deadline, not a credential. A leftover file is not evidence that the broker is running. |
 | Explicit unattended key and database | Full credential access. File permissions and independent custody are the protection in this mode. |
+| Original `.env` and `clavigo.toml` | Import leaves the original plaintext in place. The generated manifest reveals variable names and vault paths. Local launches put selected values into the process environment. |
 | Encrypted snapshot | The snapshot contents require the matching key. A wrapped key also requires the password. A snapshot can restore an obsolete disclosure binding. |
 | Client or session bearer | All operations that bearer can authorize, not just the URL configured in one application. A parent can enter assigned projects. |
 | Broker host administration | Access to unlocked process memory and the ability to replace code, alter policy or capture later passwords. A local shell is not containment. |
@@ -49,6 +50,7 @@
 | [Review identities](../internal/broker/local_test.go) and [terminal](../integration/review_test.go) | Unrelated broker and operator identities, missing certificate, socket permissions and non-echoing password entry. |
 | [Standalone](../integration/standalone_test.go) and [lifecycle](../lifecycle_test.go) | Wrong and damaged keys, descriptor rejection, atomic registration, selection cancellation, locking, grant persistence, lease expiry and stale socket recovery. |
 | [Review selection](../internal/broker/terminal_test.go) and [decision freshness](../internal/broker/freshness_test.go) | Pending versus decided requests, one-read limits, expired proofs and rejection of malformed decisions. |
+| [Personal project](../integration/project_test.go) | Literal import, collision rollback, explicit terminal decision, shared path rotation and audit before plaintext handoff. |
 | [Vault lifecycle](../integration/vault_test.go) | Known disposable values and their base64 forms in selected outputs, database and snapshot; wrong key, version and secret-ID binding, rotation and restore gating. |
 | [HTTP clients](../integration/proxy_test.go) and [approval boundaries](../integration/integration_test.go) | Header separation, ambiguity, fixed-scope rejection, lost responses, single-use races, redirects and withheld upstream errors. |
 | [Sessions](../integration/session_test.go) and [workloads](../integration/workload_linux_test.go) | Context isolation, expiry, revocation, exact delivery and mount boundaries. The rootless container check requires the opt-in image. |

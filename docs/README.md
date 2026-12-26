@@ -4,6 +4,7 @@
 
 | I want to… | Start here |
 | --- | --- |
+| Replace a `.env` file and launch an existing application | [Import, project mappings and profiles](VAULT.md#replace-a-dotenv-file) |
 | Start, inspect or lock the local broker | [Standalone setup](#standalone-setup) · [Check what is running](#check-what-is-running) |
 | Review a pending request | [Terminal and OIDC review](#operator-authentication) |
 | Use Clavigo as an agent or recover from a failed call | [Agent guide](AGENT-GUIDE.md) · `clavigo help agents` |
@@ -59,7 +60,7 @@ The background broker runs for up to 30 minutes. Use does not reset the clock. R
 
 ### Review a scope without calling an upstream
 
-If you already ran the root README example, [continue with the request](#request-and-narrow-access). Otherwise, imagine a build helper needs to investigate a failed job. Register a fictional CI origin and a dummy credential. No connection is made to that origin when requesting or reviewing access.
+If you already registered `builds` in the root README’s broker example, [continue with the request](#request-and-narrow-access). Otherwise, imagine a build helper needs to investigate a failed job. Register a fictional CI origin and a dummy credential. No connection is made to that origin when requesting or reviewing access.
 
 ```bash
 printf %s 'disposable-example' | clavigo resources api builds https://ci.example.com --unlock
