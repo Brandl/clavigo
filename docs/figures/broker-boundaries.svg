@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 493" role="img" aria-labelledby="title desc">
+<title id="title">Three ways into the broker, one place to spend a grant</title>
+<desc id="desc">The browser reviews requests. The CLI asks for access over a private socket. Applications call the broker through the socket or a loopback proxy. The broker commits the use in SQLite before sending the upstream key. A host administrator manages the vault directly.</desc>
+<style>text{font-family:Inter,Arial,sans-serif;fill:#192931}path,circle,rect{stroke-linecap:round;stroke-linejoin:round}</style>
+<defs>
+<marker id="a216958" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#216958" stroke-width="1.4" fill="none"/></marker>
+<marker id="a30579a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#30579a" stroke-width="1.4" fill="none"/></marker>
+<marker id="aad491b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#ad491b" stroke-width="1.4" fill="none"/></marker>
+<marker id="a52636d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 9 5 1 9" stroke="#52636d" stroke-width="1.4" fill="none"/></marker>
+</defs>
+<rect x="0" y="0" width="960" height="493" rx="0" fill="white" stroke="none" stroke-width="1.5"/>
+<text x="28" y="39" text-anchor="start" style="font-size:24px;fill:#192931;font-weight:600">Three ways into the broker, one place to spend a grant</text>
+<text x="24" y="82" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Local callers</text>
+<path d="M24 94h277" stroke="#192931" stroke-width="1" fill="none"/>
+<text x="326" y="82" text-anchor="start" style="font-size:18px;fill:#30579a;font-weight:600">Broker process</text>
+<path d="M326 94h322" stroke="#30579a" stroke-width="1" fill="none"/>
+<text x="678" y="82" text-anchor="start" style="font-size:18px;fill:#216958;font-weight:600">Upstream service</text>
+<path d="M678 94h256" stroke="#216958" stroke-width="1" fill="none"/>
+<rect x="326" y="110" width="322" height="227" rx="8" fill="#eef3fc" stroke="none" stroke-width="1.5"/>
+<g transform="translate(50 147)">
+<circle cx="0" cy="0" r="15" stroke="#30579a" stroke-width="1.6" fill="white"/>
+<path d="M-8 0L-2 6 9 -6" stroke="#30579a" stroke-width="2" fill="none"/>
+</g>
+<text x="84" y="142" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Operator</text>
+<text x="84" y="164" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Review listener</text>
+<path d="M258 147H351" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
+<text x="369" y="153" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:600">Review and decide</text>
+<g transform="translate(50 223)">
+<rect x="-18" y="-14" width="36" height="28" rx="4" fill="white" stroke="#30579a" stroke-width="1.5"/>
+<path d="M-18 -7H18M-10 -1L-5 4 -10 9M0 9H8" stroke="#30579a" stroke-width="2" fill="none"/>
+</g>
+<text x="84" y="218" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Client CLI</text>
+<text x="84" y="240" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Unix socket</text>
+<path d="M258 223H351" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
+<text x="369" y="229" text-anchor="start" style="font-size:17px;fill:#30579a;font-weight:600">Request access</text>
+<g transform="translate(50 299)">
+<rect x="-18" y="-14" width="36" height="28" rx="4" fill="white" stroke="#216958" stroke-width="1.5"/>
+<path d="M-18 -7H18M-10 -1L-5 4 -10 9M0 9H8" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="84" y="294" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">Application</text>
+<text x="84" y="316" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Socket or local HTTP</text>
+<path d="M258 299H351" stroke="#216958" stroke-width="1.6" fill="none" marker-end="url(#a216958)"/>
+<text x="369" y="305" text-anchor="start" style="font-size:17px;fill:#216958;font-weight:600">Check the operation</text>
+<path d="M350 185H622 M350 261H622" stroke="#c8d6ed" stroke-width="1" fill="none"/>
+<g transform="translate(789 178)">
+<path d="M-15 -13H15Q18 -13 18 -10V-3H-18V-10Q-18 -13 -15 -13ZM-18 3H18V10Q18 13 15 13H-15Q-18 13 -18 10ZM-12 -8H-9M-12 8H-9" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="789" y="222" text-anchor="middle" style="font-size:18px;fill:#192931;font-weight:600">Registered origin</text>
+<path d="M600 299H771Q789 299 789 281V239" stroke="#216958" stroke-width="1.6" fill="none" marker-end="url(#a216958)"/>
+<g transform="translate(686 272)">
+<circle cx="-9" cy="0" r="7" stroke="#216958" stroke-width="1.6" fill="white"/>
+<path d="M-2 0H17V6M10 0V5" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="779" y="326" text-anchor="middle" style="font-size:16px;fill:#216958;font-weight:400">Bearer over HTTPS</text>
+<path d="M486 339V384" stroke="#30579a" stroke-width="1.6" fill="none" marker-end="url(#a30579a)"/>
+<path d="M536 384V339" stroke="#216958" stroke-width="1.6" fill="none" marker-end="url(#a216958)"/>
+<text x="466" y="367" text-anchor="end" style="font-size:16px;fill:#30579a;font-weight:400">Charge</text>
+<text x="551" y="367" text-anchor="start" style="font-size:16px;fill:#216958;font-weight:400">Commit</text>
+<rect x="326" y="391" width="322" height="78" rx="8" fill="#edf6f1" stroke="#216958" stroke-width="1.5"/>
+<g transform="translate(361 430)">
+<path d="M-15 -10A15 6 0 1 0 15 -10A15 6 0 1 0 -15 -10V10A15 6 0 0 0 15 10V-10M-15 0A15 6 0 0 0 15 0" stroke="#216958" stroke-width="2" fill="none"/>
+</g>
+<text x="395" y="422" text-anchor="start" style="font-size:18px;fill:#192931;font-weight:600">SQLite vault</text>
+<text x="395" y="446" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Versions, grants, audit</text>
+<g transform="translate(50 430)">
+<rect x="-18" y="-14" width="36" height="28" rx="4" fill="white" stroke="#52636d" stroke-width="1.5"/>
+<path d="M-18 -7H18M-10 -1L-5 4 -10 9M0 9H8" stroke="#52636d" stroke-width="2" fill="none"/>
+</g>
+<text x="84" y="425" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:600">Host admin</text>
+<text x="84" y="447" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Management CLI</text>
+<path d="M240 430H317" stroke="#52636d" stroke-width="1.6" fill="none" marker-end="url(#a52636d)"/>
+<rect x="678" y="391" width="256" height="78" rx="8" fill="#fff3e9" stroke="none" stroke-width="1.5"/>
+<g transform="translate(708 430)">
+<circle cx="-9" cy="0" r="7" stroke="#ad491b" stroke-width="1.6" fill="white"/>
+<path d="M-2 0H17V6M10 0V5" stroke="#ad491b" stroke-width="2" fill="none"/>
+</g>
+<text x="740" y="423" text-anchor="start" style="font-size:17px;fill:#192931;font-weight:600">Unlock key</text>
+<text x="740" y="446" text-anchor="start" style="font-size:16px;fill:#52636d;font-weight:400">Separate private file</text>
+<path d="M923 391V360Q923 350 913 350H671Q658 350 658 337V322H640" stroke="#ad491b" stroke-width="1.6" fill="none" marker-end="url(#aad491b)" stroke-dasharray="5 5"/>
+</svg>

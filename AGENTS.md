@@ -3,6 +3,8 @@
 - Keep the root README focused on the project and getting started. Put guides, architecture, security and the roadmap under `docs/`, illustrations under `docs/figures/`, and link new guides from `docs/README.md`.
 - Start with a task someone needs to finish. State what they can do afterward and what still requires their trust.
 - Use fictional projects, identities, machines and disposable credentials in examples, tests and screenshots. Never borrow private details from the operator’s environment or other conversations. Introduce the task before showing the permissions it needs.
+- Give each task one clear public workflow. Reuse existing terms and commands. Add a concept or option only when an existing one cannot express a concrete need. Keep internal bookkeeping out of routine use.
+- When the design changes, remove the superseded API, implementation and examples in the same milestone. Update help, tests, guides and diagrams together. Keep a compatibility path only for a documented migration need with a removal condition.
 - Give each line a job. Delete prose that repeats the code, tests that repeat one another, and options without a caller. Prefer a clear name over a clever shortcut.
 - Write for the peer who will maintain this next year. Explain surprising choices in plain language. Skip sales copy, decorative formatting and emoji.
 - Minimize the complexity we own, not the dependency count. Weigh the code a dependency replaces against the work of integrating, updating and trusting it.

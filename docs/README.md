@@ -1,6 +1,6 @@
 # Clavigo documentation
 
-[Project overview](../README.md) · [Security boundaries](SECURITY.md) · [Code map](ARCHITECTURE.md) · [Roadmap](PLAN.md)
+[Project overview](../README.md) · [Security boundaries](SECURITY.md) · [Architecture](ARCHITECTURE.md) · [Code map](ARCHITECTURE.md#code-map) · [Roadmap](PLAN.md)
 
 | I want to… | Start here |
 | --- | --- |
@@ -10,6 +10,8 @@
 | Approve operations for a limited time or until revoked | [Scoped API access](ACCESS.md) |
 | Share permissions across machines, projects or sessions | [Sessions and inherited access](SESSIONS.md) |
 | Organize, rotate or recover credentials | [Vault administration](VAULT.md) |
+| Understand why a request used a particular account | [Follow one API call](ARCHITECTURE.md#follow-one-api-call) |
+| Compare planned standalone, remote and hybrid deployments | [Where the local agent fits](ARCHITECTURE.md#where-the-local-agent-fits) |
 | Supply a credential to a process or container | [Workload delivery](WORKLOADS.md) |
 
 ## Try it locally

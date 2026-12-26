@@ -1,66 +1,203 @@
-# Code map
+# Clavigo architecture
 
-[Documentation](README.md) · [Security](SECURITY.md) · [Roadmap](PLAN.md)
+[Documentation](README.md) · [Trust boundaries](SECURITY.md) · [Roadmap](PLAN.md) · [Code map](#code-map)
 
-[main.go](../main.go) routes commands. To audit a vault-backed request, follow these steps:
+A bakery uses the same CI provider for its online store and inventory system. A coding agent investigating a failed checkout deployment needs the store’s build logs. It doesn't need the CI token, the inventory account or permission to rerun a deployment.
 
-1. [broker](../internal/broker) authenticates clients on the Unix socket or optional proxy listener and operators on a separate loopback listener. `approval.go` creates the request; `operator.go` checks the review form and records the decision.
-2. [vault](../internal/vault) owns SQLite, encryption, recovery and grant accounting. In `binding.go`, `Authorize` checks the reviewed version and `Spend` commits consumption before returning the selected field. `manage.go` is the separate host administration entry point.
-3. Fixed requests and disclosures use `dispatch` in [approval.go](../internal/broker/approval.go). For reusable API grants, [api.go](../internal/broker/api.go) validates the inbound request and [access.go](../internal/vault/access.go) checks the [scope](../internal/scope/http.go) and charges a use. Only then does [relay](../internal/relay) receive the upstream bearer. The relay has no vault dependency.
-4. [client](../internal/client) handles the Unix socket, process launch and file handoff. It shares [credential](../internal/credential) input limits and validation with the server, but imports neither broker nor vault.
+The interesting question is what happens when the agent sends `GET /broker/ci.example.com/runs/42/jobs`. The URL identifies a service, but **it doesn't tell Clavigo which account to use or whether the caller is allowed to use one at all**.
 
-[Integration tests](../integration) build the root command and exercise it across process boundaries. Package boundaries help review dependencies; they do not isolate privileges inside the binary.
+This guide follows that request through the working broker. [The planned agent architecture](#where-the-local-agent-fits) explains how the same decision could move off the workstation. There is no separate agent daemon or remote broker transport today.
+
+[Runtime](#what-runs-today) · [Approvals](#what-an-approval-means) · [Sessions](#how-a-session-gets-its-permissions) · [Request trace](#follow-one-api-call) · [Failure semantics](#why-the-broker-spends-before-dispatch) · [Recovery](#what-survives-a-restart-or-restore) · [Future deployments](#where-the-local-agent-fits)
+
+## What runs today
+
+Clavigo ships as one Go binary. An installation can run a broker, several client processes and a local administrator CLI without a database service or external identity provider. The broker embeds the review page. A process serves an explicit set of scoped API resources, **or** one fixed GET or disclosure resource.
+
+![The review page, client CLI and application use distinct broker interfaces. The host administrator manages SQLite directly. The broker commits the use before sending a bearer to the registered service.](figures/broker-boundaries.svg)
+
+| Interface | Who uses it | What it can do |
+| --- | --- | --- |
+| Private Unix socket, `CLAVIGO_SOCKET` | Authenticated clients | Request and collect approvals. In API mode, start and end sessions, inspect effective access and make calls. |
+| Optional loopback HTTP, `CLAVIGO_PROXY_LISTEN` | Applications with a client or session token | Call `/broker/…` only. No session creation, approval forms or vault administration. |
+| Loopback review UI, `CLAVIGO_LISTEN` | The operator | Authenticate locally or through OIDC and decide a particular request. The review link is not a bearer credential. |
+| Host CLI with database and key files | The vault administrator | Manage secrets and bindings, issue shared grants, revoke access and recover the vault. These operations do not require browser approval. |
+
+The application listener and Unix socket use the **same authorization and dispatch code**. Adding a local HTTP endpoint lets existing clients use the broker without creating another way to grant access. The listener is off by default. Local HTTP does not authenticate the server; prefer the private socket on shared hosts.
+
+The Unix socket also carries **control operations** such as issuing a child session and submitting a proposal. Keeping these off the application listener reduces the exposed interface. It does not turn a parent token into a restricted token: a holder with socket access can still exercise its full authority. Give an application a child session when it should not be able to start one itself.
+
+The administrator is deliberately outside the client authorization model. A user who controls the database and unlock key can read the credentials or change their destinations. Running both sides under the same unrestricted OS account is useful for evaluation, not a way to contain an untrusted agent.
 
 ## What an approval means
 
-A broker pins the revisions of an explicit set of API resources, or a single fixed GET or disclosure resource. A vault binding selects a stable secret ID and one field. Review pins the current credential version. An operator can explicitly allow an API grant to follow later versions. Standalone environment and file resources remain process-local.
+A resource, a grant and a session answer different questions. Consider the bakery’s CI account:
 
-Client and session tokens authenticate API calls on a Unix socket or an optional loopback proxy. Local password and OIDC sign-in both produce a one-request review form on a separate loopback listener. Only the authenticated form can record a decision; only the requesting machine can collect the result.
+| Object | Example | What it determines |
+| --- | --- | --- |
+| Secret | `bakery/ci`, version 3, field `value` | Which bytes authenticate upstream. A stable internal ID survives path changes. |
+| Resource | `store-builds` → `https://ci.example.com` | The destination, selected secret field and delivery mode. Rebinding creates a new revision. |
+| Identity | `build-helper` | Which configured client token authenticated the caller. |
+| Session | Project `bakery`, expires in 30 minutes | The context in which this process can exercise permissions. |
+| Access request | Read jobs and rerun builds | What the client proposes. The supplied reason is not an enforceable restriction. |
+| Grant | `GET /runs/*/jobs`, 10 uses, 15 minutes | What was actually authorized, for whom and for how long. |
+| Operation | `GET /runs/42/jobs` | A single attempt to use that authority. |
 
-### One-shot grants
+The secret path is for organization. The resource name is for callers. A grant ID is for administration and accounting. Changing `bakery/ci` to `providers/ci/bakery` does not require changing the application or its permissions.
 
-![A pending request lives in memory. An approved grant survives a restart. SQLite commits the spend before Clavigo contacts the provider or releases plaintext.](figures/grant-lifecycle.svg)
+### Three ways to use a secret
+
+| Binding | What the operator authorizes | What reaches the caller |
+| --- | --- | --- |
+| Fixed GET | One request to an administrator-selected URL | The successful response, not the injected header |
+| Scoped API | Matching operations against a registered origin, possibly until revoked | Each successful response, subject to a fresh access check |
+| Disclosure | One handoff of the selected field | Plaintext the recipient can retain and reuse |
+
+These are separate bindings, not options a caller can switch between. A reporting SDK that cannot use a custom endpoint may need [disclosure](WORKLOADS.md). Choosing an environment variable or a file changes delivery, not the recipient's authority. Clavigo cannot recall a copy.
+
+### How a proposal becomes a grant
+
+An administrator can issue a shared API grant directly. Otherwise a client asks for access over the Unix socket. The broker records the authenticated context, resource revision, current credential version, proposal and review deadline. Pending reviews live in memory.
+
+For a scoped request, `POST /access/NAME` returns a review link. The client waits on `POST /decision/ID`. Opening the link does not approve anything. Local password authentication or OIDC produces a review form with a one-request proof. The operator can remove rules and reduce limits. The broker takes the selected rules from the original proposal, not new permission text submitted by the browser.
+
+At approval, Clavigo checks that the binding and reviewed secret version still match. If the key changed while the operator was reading the page, the client must ask again. An approved API scope starts its own clock at approval. A five-minute **review deadline** can therefore lead to a thirty-minute **grant**, but a grant requested inside a session cannot outlive that session.
+
+An unmatched API call returns a refusal rather than generating a browser prompt. This keeps a retrying application from repeatedly asking the operator for access. General automatic approval policies and configurable resource ceilings are [planned](PLAN.md), not implicit in a resource registration.
+
+## How a session gets its permissions
+
+The broker maps an authenticated client token to a name. The operator may assign that name a machine, workload, eligible projects and resource denials through `CLAVIGO_CONTEXTS`. These are assertions about the token holder, **not proof of physical location, hardware or executable identity**.
+
+`clavigo session run` can select an explicit project or discover one from the nearest mapped ancestor of the resolved working directory. `CLAVIGO_PROJECTS` is a launcher preference. The broker checks membership independently. Moving to another folder after launch cannot change the active project, and the repository cannot grant itself access.
+
+The launcher passes the child a fresh session token and socket instead of the parent’s `CLAVIGO_*` settings. The vault stores a digest of the random token, the session context and a fingerprint of the issuing client configuration. On each call the broker checks the session against its current configuration. A session token cannot start another session.
+
+### Inheritance is a lookup, not a copy
+
+Suppose `dev-box` has `GET /status`, project `bakery` has `GET /runs/*/jobs`, and the operator gives the current session one use of `GET /diagnostics/42`.
+
+- A different project on `dev-box` can check service health but cannot inherit the bakery's build access.
+- An isolated session starts with none of these grants, including global ones. It can ask for its own access.
+- Ending the original session removes its diagnostic grant. The machine and project grants belong to their respective subjects and remain available elsewhere.
+- Revoking the bakery grant affects the next operation in an already running session. An independent matching grant could still authorize it.
+
+A browser approval outside a session is bound to the original client name **and token**. An administrator grant to `identity:build-helper` matches the configured **name**, including a replacement token. Revoke name-based grants before reassigning an identity. A shared grant's finite budget is shared across all eligible callers.
+
+A compound subject such as `project:bakery,machine:dev-box` requires both conditions. Separate grants are alternatives: adding a narrower grant never shrinks an existing broad grant. Resource denials take precedence. Clavigo never combines the method from one grant with a path or condition from another.
+
+See [Sessions and inherited access](SESSIONS.md) for executable examples and the limits of process isolation.
+
+## Follow one API call
+
+The bakery and inventory projects each have a separate credential for `ci.example.com`. Both bindings are served by the same broker. The application sends:
+
+```http
+GET /broker/ci.example.com/runs/42/jobs HTTP/1.1
+Host: 127.0.0.1:8788
+Authorization: Bearer <Clavigo session token>
+```
+
+1. **Authenticate the caller.** Reject missing, duplicate or invalid bearer credentials. A session must still be active and have a matching parent configuration.
+2. **Resolve a route, not a destination URL.** At startup the broker builds a table from the administrator's selected bindings. `ci.example.com` looks up candidates; it never tells the broker what host to dial. An alias such as `store-builds` selects only that registered binding. Remove denied resources.
+3. **Validate the operation.** Check the raw request target before router normalization. Reject encoded paths, traversal, query strings and unsupported methods. Read and validate any permitted JSON body before spending a use. A matching POST rule authorizes any valid JSON payload within the size limit, not a reviewed body.
+4. **Select authority in SQLite.** Recheck session validity in the transaction. For each candidate, check revision, version, recipient, expiry, budget, method and path. One grant must cover the entire operation.
+5. **Charge and commit.** Once exactly one binding matches, decrypt the version, select the field, decrement a finite budget and record the use. Return the field to the relay only if the transaction commits.
+6. **Dispatch over HTTPS.** Construct a fresh request from the pinned origin and validated path. Set the upstream bearer and, for requests with a body, the JSON content type. Do not copy client credentials, cookies or arbitrary headers. Do not follow redirects. Return successful response bodies, not upstream cookies or error bodies.
+
+### Two grants are different from two credentials
+
+If several grants match **one binding**, Clavigo charges one: session grants first, then personal browser approvals, then administrator grants. Within a tier, the earliest expiry comes first, with permanent grants last. This is a spending order, not a restriction on broader grants.
+
+If **two bindings** match, the question is which upstream account to use. The broker cannot infer intent from a grant’s expiry or remaining budget.
+
+| Eligible bindings for the requested operation | Result |
+| --- | --- |
+| No registered route | `404`; nothing is dialed |
+| Registered route, no eligible binding | `403`; no approval prompt |
+| Only `store-builds` | Use the store credential and charge one matching grant |
+| Both `store-builds` and `stock-builds` | `409`; neither key is decrypted and neither budget is charged |
+
+If a job must always use the store account, configure `/broker/store-builds` as its base path. A host route can resolve differently after a grant expires or is revoked. An alias cannot silently switch to the other binding.
+
+The [application proxy test](../integration/proxy_test.go) exercises this distinction with two local TLS services. See [API access](ACCESS.md) for the exact path grammar, limits and setup.
+
+## Why the broker spends before dispatch
+
+![A pending request lives in memory. An approved one-shot grant survives a restart. SQLite commits the spend before Clavigo contacts the provider or releases plaintext.](figures/grant-lifecycle.svg)
+
+The vault uses SQLite with immediate write transactions. If two brokers sharing a vault race for the last use, one writer checks and charges it first. The next writer sees the committed state. No transaction stays open while a human reviews a form or a provider responds.
+
+SQLite puts credential versions and consumption records in the same failure domain. The trade-off is that writers serialize, even for unrelated resources. Clavigo keeps network I/O out of that critical section. Sharing a local database between broker processes is not a distributed grant store or a high-availability design.
+
+The diagram shows a one-shot approval. For a reusable scope the broker charges one use instead of deleting the grant. An unlimited grant still produces a `use` event. A request rejected before authorization costs nothing; a provider failure after commit costs a use.
 
 ### If the connection drops
 
-Consider two failures that look identical to a client waiting for a model list:
+Two failures look identical to a caller waiting for a model list:
 
-- **The broker stops after approval, before committing the spend.** The original client can use `clavigo resume APPROVAL_ID` against the same vault-backed relay, provided the grant has not expired and the binding, credential version and client token still match.
-- **The broker commits, then stops before the response arrives.** The client cannot redeem again. The provider might have processed the call, or the broker might have stopped before sending a single byte. A `spend` audit event cannot distinguish those outcomes.
+- **Before commit:** an uncommitted spend rolls back. The original client can try `clavigo resume APPROVAL_ID` for a still-valid vault-backed fixed GET. Pending browser reviews do not survive restart.
+- **After commit:** the provider may have completed the operation, or the broker may have stopped before sending a byte. A `spend` or `use` event proves authorization was consumed, not that the provider acted.
 
-This ordering limits a one-shot grant to **at most one dispatch**. It does not guarantee delivery. `resume` redeems an unused relay grant; it does not fetch a cached response or resume a disclosure.
+A one-shot grant permits **at most one dispatch**, not guaranteed delivery. `resume` does not retrieve a cached response or resume disclosure. Repeating a scoped POST is a new operation that could duplicate an earlier side effect. A request budget does not provide application-level idempotency.
 
-### Reusable API grants
+Revocation has the same boundary. If the use commits first, revocation cannot recall it, even if the network write is still pending. Current revocation and expiry block new uses; they do not stop a running process or cancel in-flight calls.
 
-For [scoped access](ACCESS.md), the client proposes permissions rather than a specific call. The operator selects a subset of the original rules by index and can reduce the duration or count. The client receives confirmation. `POST /access/NAME` and `POST /decision/ID` stay on the Unix socket. Applications call `/broker/NAME/PATH` or `/broker/HOST/PATH` on the Unix socket or loopback proxy. Callers never need a grant ID.
+## What survives a restart or restore
 
-At startup [the router](../internal/broker/api.go) builds an allowlist from the selected API bindings. An alias selects one revision. A host selects candidate revisions, never a URL to dial. After excluding denied resources, [the vault](../internal/vault/access.go) resolves the candidates and charges a use in one write transaction. If a second binding matches, it aborts before decryption or dispatch.
+The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM. Authenticated data includes the stable secret ID and version, so moving a path does not require rewriting ciphertext. The separate unlock key is not the operator password. Paths, field names, resource bindings, grant rules and audit metadata remain readable in the live database.
 
-A [session](SESSIONS.md) is a temporary access context; an operation is one exercise of authority. [Session authentication](../internal/broker/session.go) checks the child token against a stored digest and verifies that the parent identity, token and assigned context still match. The client can select an eligible project but cannot assert its own machine or workload.
+| Change | Effect on authority |
+| --- | --- |
+| Ordinary restart | Pending forms disappear. Vault grants, consumed budgets and unexpired sessions persist, subject to current configuration. Standalone file and environment approvals disappear. |
+| Move a secret | Its ID and bindings remain unchanged. |
+| Rotate or roll back | Both append a version. Pinned grants stop matching. Only API grants explicitly approved to follow replacements continue. |
+| Unbind and recreate a name | The new revision cannot use the old grants. Restart the broker to serve the new binding. |
+| Restore an encrypted snapshot | No grants or sessions return. Serving stays disabled until explicit administrator review and activation. |
 
-Browser approvals bind to the client token and identity or session. Administrator grants instead match a [conjunction of subject conditions](../internal/scope/context.go). Isolation excludes all inherited grants. A broker-side resource denial takes precedence over every grant. `Use` checks session validity, revision, recipient, version, expiry, method, path and remaining calls in a single immediate transaction. It selects one complete match and charges only that grant. Two brokers sharing a vault cannot both consume the final use. Revocation prevents the next dispatch; it cannot recall the previous one.
+Clavigo cannot tell whether two opaque bearer tokens represent the same account. Following rotation delegates that judgment to whoever writes future versions, including rollbacks. Change accounts by replacing the binding instead.
 
-## Shared decisions
+Recovery deliberately differs from restart. A backup can contain a disclosure binding removed yesterday. Even without its old grants, activating it would allow **new** requests for that disclosure. Review the destinations and delivery modes before activation. Copying an old live database bypasses the [recovery procedure](VAULT.md#recover-without-reviving-access) and can resurrect consumed authority.
 
-A resource names a destination, an upstream identity and the operations a connector can enforce. The operator configures it. The client asks for access by name.
+## Where the local agent fits
 
-1. Resolve the name to an immutable revision. Show the operator the authenticated client, effective operation, destination, account and limits. Label the client’s reason as unverified.
-2. A vault approval persists only if the binding and version still match. Unreviewed requests and browser forms disappear on restart. A one-shot redemption requires the original token and request ID. For API calls, the broker resolves grants from the authenticated context.
-3. Remove a one-shot grant or charge the API budget in the same transaction that reads the selected credential. Commit the audit event before contacting the upstream or releasing plaintext. A lost response costs a use.
-4. Rotation invalidates pinned grants. Unbinding removes the revision, so recreating a resource of the same name cannot recover its grants. Neither operation stops a request already dispatched.
+**Design direction, not implemented.** The current application listener belongs to the broker. A future local agent would let an application keep the same interface when the broker holding a production credential moves to a separately administered host.
 
-Sessions do not copy inherited permissions. The next operation sees revocation immediately, although a different grant may still authorize it. Ending a session deletes only its own grants.
+![Planned hybrid deployment: a workstation agent routes development calls to a local broker and production calls over authenticated TLS to an independently managed broker. Each broker authorizes and injects its own credential.](figures/hybrid-brokering.svg)
 
-Snapshots omit grants and sessions. A restored vault refuses to serve resources until an administrator reviews its bindings and explicitly activates it.
+| Deployment | Where the key lives | Who must be trusted |
+| --- | --- | --- |
+| Standalone | A local vault. The agent and broker could share a process. | The workstation administrator controls the vault. |
+| Remote | Only the remote broker holds the provider credential for brokered calls. | The remote administrator controls binding and authorization. The workstation still sees requests and responses. |
+| Hybrid | Development and production bindings belong to different brokers. | Each broker controls its own resources. Route selection must preserve that separation. |
 
-## What the client receives
+The **agent** would discover context, configure applications, select a broker and manage short-lived connections. The **broker** must independently authenticate the caller, verify delegation, enforce scope, account for use and inject the upstream credential. A statement from the agent that an operation was approved is not sufficient.
 
-A resource fixes the result of redemption. A relay returns the upstream response; disclosure returns the credential itself. Both spend a grant before sending anything. The client cannot switch modes. Environment variables and files are [client delivery choices](WORKLOADS.md), not enforceable restrictions on a disclosed value.
+Three design constraints follow:
 
-## Protocol boundaries
+- **Machine authentication is not human approval.** Mutual TLS can identify an enrolled peer. It does not establish who is at the keyboard or which program is running. Sensitive elevation may require fresh human confirmation on a separately trusted device.
+- **A remote outage is not permission to fall back.** If the production broker is unavailable, the agent must fail the call. A same-named local resource is not a substitute. Routes spanning administrative domains need explicit ownership.
+- **A compromised workstation can still exercise its grants.** It can copy session tokens, alter requests and read responses. Remote brokering limits exposure of the provider key; it does not make the endpoint trustworthy. Explicit disclosure would cross that boundary by design.
 
-**HTTP:** The administrator fixes either one HTTPS GET or an HTTPS origin for scoped calls. The latter accepts only approved methods and canonical paths, with bounded JSON for writes. The broker rejects encoded or ambiguous targets before routing, constructs a fresh request and injects the bearer. Neither mode accepts a caller-selected origin, forwards caller headers or follows redirects. Only successful response bodies are returned.
+Application profiles should configure supported base URLs and token variables. A conventional HTTPS forward proxy cannot inject a header inside an encrypted tunnel. The current design uses an explicit application endpoint, not transparent TLS interception.
 
-**SSH (planned):** One session connects to one pinned host key and account. The broker owns the upstream connection so it can close it on expiry. An interactive shell grants the account’s effective powers. Disabling forwarding does not make that shell read-only.
+### Future protocol connectors
 
-Both connectors must reject limits they cannot enforce. Define their common Go interface after both paths exist.
+Share identities, context, review, grant accounting and audit semantics. Keep enforcement specific to the protocol. An HTTP broker can check a method and path before dispatch. An SSH broker would need to verify a pinned host key, constrain the account and own the connection so it could terminate a shell. A shell does not become read-only because forwarding is disabled.
+
+The same distinction applies to containers and Kubernetes: a label can describe a workload, but it cannot prove its identity. A connector must reject limits it cannot enforce. The [roadmap](PLAN.md) defers a common connector interface until another protocol demonstrates which behavior is actually shared.
+
+## Code map
+
+Start with [CLI dispatch](../main.go). The following are the shortest audit paths through the implementation:
+
+| Question | Implementation | Boundary test |
+| --- | --- | --- |
+| Which listener accepts which operation? | [Server](../internal/broker/server.go), [client routes](../internal/broker/approval.go) | [Application proxy](../integration/proxy_test.go) |
+| Who can approve a proposal? | [Review and decision](../internal/broker/operator.go), [password login](../internal/broker/local.go), [OIDC](../internal/broker/oidc.go) | [Operator login](../integration/oidc_test.go) |
+| Can a child switch projects or keep revoked access? | [Launcher](../internal/client/session.go), [broker context](../internal/broker/session.go), [session records](../internal/vault/sessions.go) | [Session access](../integration/session_test.go) |
+| Which grant and credential are selected? | [Subject matching](../internal/scope/context.go), [HTTP rules](../internal/scope/http.go), [routing](../internal/broker/api.go), [accounting](../internal/vault/access.go) | [Scoped API](../integration/access_test.go) |
+| What leaves the broker? | [One-shot spend](../internal/vault/binding.go), [HTTPS relay](../internal/relay/https.go), [workload handoff](../internal/client/workload.go) | [Lost response](../integration/integration_test.go), [Linux delivery](../integration/workload_linux_test.go) |
+| What survives recovery? | [Base schema](../internal/vault/vault.sql), [vault](../internal/vault/vault.go), [versions](../internal/vault/secrets.go), [backup](../internal/vault/backup.go) | [Vault lifecycle](../integration/vault_test.go) |
+
+The [integration suite](../integration) builds the binary and observes real clients, brokers and local services. Go package boundaries make the dependencies easier to inspect; OS accounts, process isolation and independent administration determine who can bypass them.

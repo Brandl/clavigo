@@ -12,11 +12,11 @@ These examples apply to **vault-backed API resources**. Fixed GET and disclosure
 
 ## Broker host: establish membership
 
-Use the [vault setup](VAULT.md) and [broker environment](README.md#broker-settings). Register the trusted CI origin as `builds` using [resources api](ACCESS.md#register-the-origin-once). The examples use fictional CI routes; substitute your service's actual paths.
-
-If you used the quickstart, its client is named `build-helper`. For this example use that same client and assign the workload label `diagnostics`. Set the following **on the broker**, not in the repository:
+In a fresh shell, follow [Try it locally](README.md#try-it-locally) **through Broker settings only**. Use the fresh vault so earlier approvals don’t affect the comparison. Register a fictional API and assign the `build-helper` client to both projects. Set membership on the broker, never in the checkout.
 
 ```bash
+printf %s 'disposable-example' | clavigo secrets put website/ci
+clavigo resources api builds website/ci value https://ci.example.com
 export CLAVIGO_CONTEXTS='{
   "build-helper": {
     "machine": "dev-box",
@@ -33,7 +33,8 @@ This says which projects the client may enter. It grants no API operations by it
 ```bash
 clavigo grants add builds machine:dev-box permanent unlimited 'GET /status'
 clavigo grants add builds project:bakery permanent unlimited 'GET /bakery/runs'
-clavigo server --vault builds
+clavigo server --vault builds &
+broker=$!
 ```
 
 `grants add RESOURCE SUBJECT DURATION USES RULE...` is a host administration command. Each rule is a quoted method and path. These grants pin the current secret version. `permanent` removes the time limit; it does not override rotation, unbinding or revocation.
@@ -51,27 +52,35 @@ Multiple grants provide alternatives. Adding a narrower grant does not restrict 
 
 ## Client: use the context
 
-Give the launcher the broker socket and the `build-helper` client token. No vault files are needed. A machine-wide operation works directly:
+After `Listening`, start a shell for the inventory project. The launcher needs only the socket and the `build-helper` token. It gives the shell `CLAVIGO_SOCKET` and a temporary `CLAVIGO_CLIENT_TOKEN`. It does not configure the application’s base URL.
 
 ```bash
-clavigo call builds GET /status
+clavigo session run --project stock --duration 30m -- sh
 ```
 
-Enter a project for a shell. The same session token works with [ordinary HTTP clients](ACCESS.md#connect-an-ordinary-http-client) and the CLI:
+Inside that shell, check the permissions and try reading the **other** project’s builds with curl:
+
+```bash
+clavigo access list
+printf 'Authorization: Bearer %s\n' "$CLAVIGO_CLIENT_TOKEN" | \
+  curl --noproxy '*' --unix-socket "$CLAVIGO_SOCKET" -i -H @- \
+    http://clavigo/broker/builds/bakery/runs
+exit
+```
+
+Expect only `GET /status` and a local `403`. The broker never contacts the fictional CI service. Back in the parent shell, compare the online store:
 
 ```bash
 clavigo session run --project bakery --duration 30m -- sh
-# Inside the new shell:
-clavigo access list
-clavigo call builds GET /bakery/runs
-exit
 ```
+
+Run `clavigo access list` inside this shell. Both `GET /status` and `GET /bakery/runs` should appear. Type `exit`. Don’t repeat the curl request here: it would now attempt upstream delivery. For successful calls, use the [application proxy with a service you control](ACCESS.md#connect-an-ordinary-http-client).
 
 `clavigo access list` reports the current identity, context and matching grants for the API broker on `CLAVIGO_SOCKET`. `remaining: -1` means unlimited. Expiry values are Unix nanoseconds; `0` means no grant deadline. Switching directories inside a running session does not switch projects. Exit the shell to end the session.
 
 ### Discover a project from a folder
 
-In the launcher's trusted environment, map canonical absolute paths to names. For example, suppose both checkouts live under `/home/demo/projects`:
+Optional: if both checkouts live under `/home/demo/projects`, map their canonical absolute paths in the parent environment. Substitute your own paths. Only `session run` performs discovery, not `cd`, `access list` or an HTTP request.
 
 ```bash
 export CLAVIGO_PROJECTS='{"/home/demo/projects/bakery":"bakery","/home/demo/projects/stock":"stock"}'
@@ -98,9 +107,11 @@ Inside it, `clavigo access list` initially shows no grants. Even `/status` is un
 ```bash
 clavigo access request builds --allow 'GET /diagnostics/42' \
   --duration 10m --uses 1 --reason 'Check the failed confirmation email step'
-clavigo call builds GET /diagnostics/42
+clavigo access list
 exit
 ```
+
+Approve the request in the browser. The list should now show just the report, with one use remaining. Exiting discards that unused permission. Back in the parent shell, run `clavigo access list`: only the machine grant applies.
 
 The operator sees the session as the recipient. Approvals requested inside **any** session stay with that session and never outlive it. Outside a session, a browser approval belongs to the original client name and token and can be inherited by its non-isolated sessions. Only a vault administrator can grant access to a whole project or machine.
 
@@ -112,5 +123,7 @@ The operator sees the session as the recipient. Approvals requested inside **any
 - Expiry and revocation block new calls. They do not kill processes, cancel calls already dispatched or recall data.
 
 **A session is not an OS sandbox.** The launcher replaces `CLAVIGO_*` settings with a socket and a short-lived session token. Other environment variables, files, mounts and same-user process access can still expose credentials. A child token cannot create another session, but a process that obtains the parent token can. Run untrusted agents under separate OS controls.
+
+Stop the example broker from the parent shell with `kill "$broker"; wait "$broker"`. Remove the two disposable directories from the quickstart. For [plaintext delivery](WORKLOADS.md), `clavigo run --secret` is a separate command: it gives the application the upstream credential, not a session token.
 
 To verify these boundaries locally, run `CGO_ENABLED=0 GOPROXY=off go test -count=1 -run '^TestSessionAccess$' ./integration` after `go mod download`.
