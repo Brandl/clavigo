@@ -251,7 +251,7 @@ func TestVaultLifecycle(t *testing.T) {
 			t.Fatal("wrong version or secret accepted")
 		}
 	}
-	if _, err := database.Exec(`PRAGMA user_version=1; DROP TABLE sessions`); err != nil {
+	if _, err := database.Exec(`PRAGMA user_version=2; DROP TABLE sessions`); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Close(); err != nil {

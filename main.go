@@ -35,7 +35,7 @@ const usage = `usage: clavigo --version
        ` + client.CurlUsage + `
        clavigo access list [--json]
        clavigo access request NAME [--json] --allow 'METHOD /path' [--duration 5m] [--uses 1] [--reason TEXT]
-       clavigo run --secret NAME:VARIABLE -- COMMAND [ARG...]
+       clavigo run --secret NAME:VARIABLE [--report-command] -- COMMAND [ARG...]
        clavigo materialize NAME PATH
 ` + vault.Usage
 
@@ -62,7 +62,7 @@ func commandHelp(command string) error {
 	case "secrets":
 		fmt.Println("\nList, inspect and history show metadata only. Use --json for automation.")
 	case "run":
-		fmt.Println("\nPersonal runs read clavigo.toml and require your master password and disclosure confirmation.\n--secret requests one credential from a broker instead.")
+		fmt.Println("\nPersonal runs read clavigo.toml and require your master password and disclosure confirmation.\n--secret requests one credential from a broker instead.\n--report-command permits sending arguments to that broker for redaction and audit. Unrelated secrets may be visible.")
 	case "status":
 		fmt.Println("\nShows broker availability, not permission to read a secret or call an API.")
 	}
@@ -177,8 +177,13 @@ func run(argv []string) error {
 	case "shell":
 		invoke = func(socket string) error { return client.Session(socket, args, true) }
 	case "run":
-		if n >= 4 && args[2] == "--" {
-			invoke = func(socket string) error { return client.Run(socket, args[1], args[3:]) }
+		sep := 2
+		report := n > 2 && args[2] == "--report-command"
+		if report {
+			sep++
+		}
+		if n > sep+1 && args[sep] == "--" {
+			invoke = func(socket string) error { return client.Run(socket, args[1], args[sep+1:], report) }
 		}
 	case "materialize":
 		if n == 2 && credential.ValidName(first) {

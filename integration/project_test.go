@@ -125,10 +125,10 @@ echo delivered`)
 		t.Fatal("wrong disclosure or denial audit count")
 	}
 	log := admin("", "vault", "audit", "--action", "disclose", "--json")
-	if strings.Count(log, `"command":"sh"`) != 2 || strings.Count(log, `"command":"sh [redacted]"`) != 1 || strings.Count(log, `"credential_in_argv":true`) != 1 {
+	if strings.Count(log, `"command":"sh"`) != 2 || strings.Count(log, `"command":"sh labels.sh --token=[redacted] unmanaged-test-input"`) != 1 || strings.Count(log, `"credential_in_argv":true`) != 1 {
 		t.Fatal("wrong command context")
 	}
-	if strings.Contains(log, "unmanaged-test-input") || strings.Contains(log, "labels.sh") || strings.Contains(log, "disposable-") || strings.Contains(log, "shipping.sh") || strings.Contains(log, home) {
+	if strings.Contains(log, "disposable-") || strings.Contains(log, "shipping.sh") || strings.Contains(log, home) {
 		t.Fatal("audit leaked launch input")
 	}
 	launches := map[string]int{}

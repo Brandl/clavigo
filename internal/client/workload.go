@@ -23,7 +23,7 @@ func borrow(socket, name, reason string, args []string) ([]byte, error) {
 	return value, err
 }
 
-func Run(socket, spec string, args []string) error {
+func Run(socket, spec string, args []string, report bool) error {
 	name, variable, _ := strings.Cut(spec, ":")
 	if !credential.ValidName(name) || !credential.ValidVariable(variable) {
 		return errors.New("expected NAME:VARIABLE with a non-Clavigo environment variable")
@@ -32,7 +32,11 @@ func Run(socket, spec string, args []string) error {
 	if err != nil {
 		return err
 	}
-	value, err := borrow(socket, name, "Supply process environment variable "+variable, args)
+	auditArgs := args
+	if !report {
+		auditArgs = credential.CommandArgs("executable", args)
+	}
+	value, err := borrow(socket, name, "Supply process environment variable "+variable, auditArgs)
 	if err != nil {
 		return err
 	}

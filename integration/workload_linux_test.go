@@ -65,16 +65,17 @@ func TestWorkload(t *testing.T) {
 		t.Fatal("expected denial before launching child")
 	}
 	check(client(args...))
+	reported := append([]string{"run", "--secret", "example:APP_KEY", "--report-command"}, args[3:]...)
+	check(client(append(reported, "--key="+secret)...))
 
 	t.Run("untrusted command report", func(t *testing.T) {
 		post := func(path, command string, status int) string {
 			t.Helper()
-			req, err := http.NewRequestWithContext(t.Context(), "POST", "http://clavigo"+path, nil)
+			req, err := http.NewRequestWithContext(t.Context(), "POST", "http://clavigo"+path, strings.NewReader(command))
 			if err != nil {
 				t.Fatal(err)
 			}
 			req.Header.Set("Authorization", "Bearer "+clientToken)
-			req.Header.Set("Clavigo-Command", command)
 			resp, err := unixTransport(d.socket).RoundTrip(req)
 			if err != nil {
 				t.Fatal(err)
@@ -87,12 +88,12 @@ func TestWorkload(t *testing.T) {
 		}
 		link := post("/disclosures/example", "", http.StatusCreated)
 		d.review(t, link, "disclose")
-		post("/collect/"+strings.TrimPrefix(link, "/approve/"), "curl --token=untrusted-input", http.StatusOK)
+		post("/collect/"+strings.TrimPrefix(link, "/approve/"), "tool\x00--token="+clientToken+"\x00"+secret+"\x00forged\nline", http.StatusOK)
 		cmd := exec.CommandContext(t.Context(), binary, "vault", "audit", "--action", "spend", "--json")
 		cmd.Env = env
 		data, err := cmd.Output()
 		log := string(data)
-		if err != nil || strings.Count(log, "\n") != 2 || strings.Count(log, `"client_reported":true`) != 1 || !strings.Contains(log, `"command":"sh -c [redacted]"`) || strings.Contains(log, "untrusted-input") || strings.Contains(log, "APP_KEY") {
+		if err != nil || strings.Count(log, "\n") != 3 || strings.Count(log, `"client_reported":true`) != 3 || strings.Count(log, `"credential_in_argv":true`) != 2 || !strings.Contains(log, `"command":"sh"`) || !strings.Contains(log, `/bin/sh -c`) || !strings.Contains(log, "--key=[redacted]") || !strings.Contains(log, "tool --token=[redacted]") || strings.Contains(log, clientToken) || strings.Contains(log, strings.TrimSpace(secret)) {
 			t.Fatal("wrong or unsafe command reports")
 		}
 	})

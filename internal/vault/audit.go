@@ -51,7 +51,8 @@ func CommandPolicy() (string, error) {
 // reasons, raw HTTP paths or provider responses into the readable event log.
 type auditDetail struct {
 	Mode        string `json:"mode,omitempty"`
-	Command     string `json:"command,omitempty"`
+	Command     string `json:"command,omitempty"` // populated only when reading
+	sealed      []byte
 	Reported    bool   `json:"client_reported,omitempty"`
 	Exposure    bool   `json:"credential_in_argv,omitempty"`
 	Version     int    `json:"version,omitempty"`
@@ -68,12 +69,28 @@ func event(tx *sql.Tx, action, object, actor string) error {
 	return (auditDetail{}).record(tx, action, object, actor)
 }
 
+func (d auditDetail) commandLabel(action, object, actor string) []byte {
+	return fmt.Appendf(nil, "clavigo/v1/audit-command/%q/%q/%q/%q/%d", action, object, actor, d.Launch, d.Version)
+}
+
+func (v *vault) recordCommand(tx *sql.Tx, d auditDetail, action, object, actor, command string) error {
+	if command != "" {
+		plain := []byte(command)
+		defer clear(plain)
+		d.sealed = v.box.Seal(nil, nil, plain, d.commandLabel(action, object, actor))
+	}
+	return d.record(tx, action, object, actor)
+}
+
 func (d auditDetail) record(tx *sql.Tx, action, object, actor string) error {
+	if d.Command != "" {
+		return errors.New("cannot store plaintext audit command")
+	}
 	data, err := json.Marshal(d)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT INTO events(action,object,actor,detail) VALUES(?,?,?,?)`, action, object, actor, string(data))
+	_, err = tx.Exec(`INSERT INTO events(action,object,actor,detail,command) VALUES(?,?,?,?,?)`, action, object, actor, string(data), d.sealed)
 	return err
 }
 
@@ -145,27 +162,55 @@ func audit(args []string) error {
 		return err
 	}
 	defer v.db.Close()
-	const filter = ` FROM events WHERE (?='' OR action=?) ORDER BY seq`
-	if asJSON {
-		return v.printRows(`SELECT json_object('seq',seq,'at',at,'action',action,'object',object,'actor',actor,'detail',json(detail))`+filter, action, action)
-	}
-	rows, err := v.db.Query(`SELECT seq,at,action,actor,object,detail`+filter, action, action)
+	return v.showAudit(os.Stdout, action, asJSON)
+}
+
+func (v *vault) showAudit(w io.Writer, action string, asJSON bool) error {
+	rows, err := v.db.Query(`SELECT seq,at,action,actor,object,detail,command FROM events WHERE (?='' OR action=?) ORDER BY seq`, action, action)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	fmt.Println("SEQ  TIME (UTC)                ACTION      ACTOR  OBJECT  DETAILS")
+	if !asJSON {
+		fmt.Fprintln(w, "SEQ  TIME (UTC)                ACTION      ACTOR  OBJECT  DETAILS")
+	}
+	enc := json.NewEncoder(w)
+	var launch, command string
 	for rows.Next() {
-		var seq int64
-		var at, verb, actor, object, detail string
-		if err := rows.Scan(&seq, &at, &verb, &actor, &object, &detail); err != nil {
+		var e struct {
+			Seq    int64       `json:"seq"`
+			At     string      `json:"at"`
+			Action string      `json:"action"`
+			Actor  string      `json:"actor"`
+			Object string      `json:"object"`
+			Detail auditDetail `json:"detail"`
+		}
+		var detail, sealed []byte
+		if err := rows.Scan(&e.Seq, &e.At, &e.Action, &e.Actor, &e.Object, &detail, &sealed); err != nil {
 			return err
 		}
-		var d auditDetail
-		if err := json.Unmarshal([]byte(detail), &d); err != nil {
-			return err
+		d := &e.Detail
+		if json.Unmarshal(detail, d) != nil || d.Command != "" {
+			return errors.New("invalid audit metadata")
 		}
-		if _, err := fmt.Printf("%3d  %s  %-10s  %s  %s  %s\n", seq, at, verb, actor, object, d); err != nil {
+		if len(sealed) > 0 {
+			plain, err := v.box.Open(nil, nil, sealed, d.commandLabel(e.Action, e.Object, e.Actor))
+			if err != nil {
+				return fmt.Errorf("cannot authenticate command at audit event %d", e.Seq)
+			}
+			d.Command = string(plain)
+			clear(plain)
+		} else if e.Action == "disclose" && d.Launch != "" && d.Launch == launch {
+			d.Command = command
+		}
+		launch, command = d.Launch, d.Command
+		if asJSON {
+			if err := enc.Encode(e); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := fmt.Fprintf(w, "%3d  %s  %-10s  %s  %s  %s\n", e.Seq, e.At, e.Action, e.Actor, e.Object, d); err != nil {
 			return err
 		}
 	}

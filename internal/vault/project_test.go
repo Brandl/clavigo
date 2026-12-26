@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -95,7 +96,7 @@ func TestProjectReview(t *testing.T) {
 	if err := v.db.QueryRow(`SELECT count(*) FROM events WHERE action='disclose'`).Scan(&count); err != nil || count != 0 {
 		t.Fatal("partial disclosure audit")
 	}
-	// Even an allowlisted program name can itself be a credential. Do not
+	// Even a program name can itself be a credential. Do not
 	// record it on a different row belonging to the same launch.
 	if err := v.put(refs["B"], fields{"value": []byte("git")}, nil, 0); err != nil {
 		t.Fatal(err)
@@ -103,8 +104,15 @@ func TestProjectReview(t *testing.T) {
 	if _, err := v.discloseProject(refs, []string{"git", "status"}, func([]ProjectSecret, time.Time) (bool, error) { return true, nil }); err != nil {
 		t.Fatal(err)
 	}
-	if err := v.db.QueryRow(`SELECT count(*) FROM events WHERE action='disclose' AND json_extract(detail,'$.command')='[redacted]'`).Scan(&count); err != nil || count != 2 {
+	var log bytes.Buffer
+	if err := v.showAudit(&log, "disclose", true); err != nil || bytes.Count(log.Bytes(), []byte(`"command":"[redacted]"`)) != 2 {
 		t.Fatal("command exposed a credential across rows")
+	}
+	if _, err := v.db.Exec(`UPDATE events SET command=(SELECT command FROM events WHERE command IS NOT NULL LIMIT 1) WHERE action='disclose' AND command IS NULL`); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.showAudit(&log, "disclose", false); err == nil {
+		t.Fatal("accepted transplanted command ciphertext")
 	}
 	if _, err := v.db.Exec(`CREATE TRIGGER reject_audit BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'audit unavailable'); END;`); err != nil {
 		t.Fatal(err)

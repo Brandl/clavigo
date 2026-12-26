@@ -154,19 +154,14 @@ func (v *vault) discloseProject(refs map[string]string, args []string, confirm f
 			}
 			out[s.Name] = value
 		}
-		detail.Command = credential.Command(mode, args)
-		for _, value := range out {
-			if credential.InCommand([]string{detail.Command}, value) {
-				detail.Command = "[redacted]"
-				break
-			}
-		}
+		command := credential.Command(credential.CommandArgs(mode, args), out)
 		for _, s := range review {
 			detail.Version = s.Version
 			detail.Exposure = mode != "off" && credential.InCommand(args, out[s.Name])
-			if err := detail.record(tx, "disclose", fmt.Sprintf("%s@%d", s.id, s.Version), "operator"); err != nil {
+			if err := v.recordCommand(tx, detail, "disclose", fmt.Sprintf("%s@%d", s.id, s.Version), "operator", command); err != nil {
 				return err
 			}
+			command = "" // Contiguous rows share one encrypted command per launch.
 		}
 		return nil
 	})

@@ -1,4 +1,4 @@
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;
 
 CREATE TABLE vault (
     id INTEGER PRIMARY KEY CHECK(id=1),
@@ -72,5 +72,6 @@ CREATE TABLE events (
     action TEXT NOT NULL,
     object TEXT NOT NULL,
     actor TEXT NOT NULL,
-    detail TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(detail))
+    detail TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(detail)),
+    command BLOB
 ) STRICT;

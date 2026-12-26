@@ -8,7 +8,15 @@ If the workload needs an API response, use [`clavigo curl` or a configured HTTP 
 
 Suppose a bakery’s shipping SDK needs a key to print labels and cannot use a custom API endpoint. With a key stored at `bakery/shipping`, run `clavigo resources bind shipping bakery/shipping value --disclose`, then `clavigo server shipping` with the [broker settings](README.md#broker-settings). Only the broker needs the vault files. Use explicitly provisioned client credentials for workloads; a process with access to the standalone owner’s home directory could open the vault itself.
 
-A `run --secret` [audit entry](VAULT.md#investigate-a-suspicious-launch) can include a client-reported command label. It is not proof of which process received the key and never grants access.
+## Report a command
+
+`run --secret` reports at most the executable basename by default. To allow arguments when the broker has [redacted command auditing](VAULT.md#investigate-a-suspicious-launch) enabled:
+
+```bash
+clavigo run --secret shipping:SHIPPING_API_KEY --report-command -- python print_labels.py
+```
+
+This sends the original arguments to the broker over its Unix socket when requesting collection, **before the operator may have decided**. Only use it with a trusted broker. Reports are limited to 64 KiB. On a successful handoff the broker masks the supplied credential and client bearer before encrypting the command. Other private information may appear in audit exports. The report never grants access and is not proof of what ran.
 
 ## Try a disposable disclosure
 

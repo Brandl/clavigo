@@ -6,7 +6,7 @@ Run these commands on the machine that holds the vault. You can manage secrets a
 
 ## Initialize once
 
-This alpha uses vault schema 2. Schema 1 vaults and snapshots are rejected, not upgraded. Keep the matching older binary and key for old data; never overwrite an existing vault.
+This alpha uses vault schema 3. Older vaults and snapshots are rejected, not upgraded. Keep the matching older binary and key for old data; never overwrite an existing vault.
 
 For a single trusted account, [standalone setup](README.md#standalone-setup) creates `~/.clavigo/vault.db` and `~/.clavigo/vault.key`. The master password protects a randomly generated 256-bit vault key. The same password derives a separate terminal review key. Replacing the operator file cannot unlock the vault. Do not run `vault init` again.
 
@@ -183,13 +183,13 @@ Events are ordered by local sequence number, with UTC timestamps. `--json` emits
 
 `actor` identifies the recipient of a broker decision or the local operator for administrative actions, not a verified human approver. `review_until` bounds a decision; `expires` bounds permission. Neither expires a copied credential. A committed event precedes dispatch or release: it does not prove a program started or a provider completed an operation.
 
-The local audit log is readable and mutable. It omits raw argument lists, request reasons, HTTP paths, payloads and credential values. Protect exports. Sequence numbers are local to one database history; restoring a backup also restores its history.
+Audit metadata is readable and mutable. Commands are encrypted separately and decrypted by `vault audit`. Treat terminal output and JSON exports as sensitive. Sequence numbers are local to one database history; restoring a backup also restores its history.
 
 ### Investigate a suspicious launch
 
 Look at `clavigo vault audit --action disclose --json` for personal launches or `clavigo vault audit --action spend --json` for broker handoffs. Check the actor, time, `object`, `detail.version` and `detail.command`. For a personal launch, check **all** entries with the same `detail.launch`. These credentials were authorized together.
 
-By default, `run` records a recognized executable name such as `git` or `sh`, not a path. Unrecognized programs appear as `[other]`. To include recognized operations, put this in the operator’s private `audit.toml` beside the vault database (`~/.clavigo/audit.toml` for standalone use), with permissions `0600`:
+By default, `run` records the executable basename, including custom tools. To include arguments, put this in the operator’s private `audit.toml` beside the vault database (`~/.clavigo/audit.toml` for standalone use), with permissions `0600`:
 
 ```toml
 commands = "redacted"
@@ -198,11 +198,13 @@ commands = "redacted"
 | Setting | `npm run dev` | `git push origin main` | `sh -c '…'` |
 | --- | --- | --- | --- |
 | `executable` (default) | `npm` | `git` | `sh` |
-| `redacted` | `npm run dev` | `git push [redacted]` | `sh -c [redacted]` |
+| `redacted` | `npm run dev` | `git push origin main` | `sh -c …` (script included) |
 | `off` | No command context | No command context | No command context |
 
-Only a fixed vocabulary is retained. There is no raw mode. Personal launches read the policy each time. Restart a disclosure broker after changing it. The policy is not part of `clavigo.toml` or the database backup.
+**Only known credentials in this launch are masked.** A supplied value in `--token=VALUE` becomes `--token=[redacted]`. An unrelated password, URL, script or personal data stays visible, regardless of the option name. Clavigo checks exact, URL-escaped and common Base64 representations, not arbitrary transformations. It does not decrypt the rest of the vault. Commands are display text, not shell instructions. Oversized display strings are replaced rather than truncated.
 
-Both `run` paths warn on stderr if an argument appears to contain a credential being supplied, including common URL and Base64 encodings. This check is local, even with logging off. Personal launches with logging enabled mark matching versions with `detail.credential_in_argv`. Clavigo does not scan unrelated vault entries. Short values can match by coincidence, and transformed or unrelated credentials can go undetected.
+Personal launches read the policy each time. Restart a disclosure broker after changing it. The policy is not part of `clavigo.toml` or the database backup.
 
-For `run --secret`, the broker receives only a restricted label at collection, marked `detail.client_reported`. A requester can omit or misrepresent it. **Neither a label nor a handoff proves execution or theft.** Compare provider activity with the timeline. If exposure is plausible, revoke or rotate the affected credentials at the provider; locking Clavigo cannot recall a copy.
+Both `run` paths warn locally on stderr about matching arguments, even with logging off. With logging enabled, `detail.credential_in_argv` flags the affected version. The broker can only check the command information it receives. Short values can match by coincidence.
+
+For `run --secret`, the client reports at most the executable basename unless you explicitly [allow reporting arguments](WORKLOADS.md#report-a-command). Reports are marked `detail.client_reported`. A requester can omit or misrepresent them. **Neither a report nor a handoff proves execution or theft.** Compare provider activity with the timeline. If exposure is plausible, revoke or rotate the affected credentials at the provider; locking Clavigo cannot recall a copy.

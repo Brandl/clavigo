@@ -84,18 +84,15 @@ func exchange(socket, create, redeem, reason string, args []string, consume func
 	transport := unixTransport(socket)
 	ctx, cancel := context.WithTimeout(context.Background(), 16*time.Minute)
 	defer cancel()
-	post := func(path, body, command string) (*http.Response, error) {
+	post := func(path, body string) (*http.Response, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://clavigo"+path, strings.NewReader(body))
 		if err != nil {
 			return nil, err
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
-		if command != "" {
-			req.Header.Set("Clavigo-Command", command)
-		}
 		return transport.RoundTrip(req)
 	}
-	created, err := post(create, reason, "")
+	created, err := post(create, reason)
 	if err != nil {
 		return err
 	}
@@ -113,8 +110,12 @@ func exchange(socket, create, redeem, reason string, args []string, consume func
 	} else {
 		fmt.Fprintln(os.Stderr, "Waiting for approval:", link)
 	}
-	command := credential.Command(created.Header.Get("Clavigo-Audit-Commands"), args)
-	resp, err := post(redeem+path.Base(link.Path), "", command)
+	// Unix arguments cannot contain NUL. Keep the report out of HTTP headers.
+	command := strings.Join(credential.CommandArgs(created.Header.Get("Clavigo-Audit-Commands"), args), "\x00")
+	if len(command) > credential.MaxCommand {
+		return errors.New("command report exceeds 64 KiB; collection not attempted")
+	}
+	resp, err := post(redeem+path.Base(link.Path), command)
 	if err != nil {
 		return err
 	}

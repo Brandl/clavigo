@@ -231,10 +231,18 @@ func (b *broker) create(w http.ResponseWriter, r *http.Request, actor scope.Cont
 func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Context) {
 	client := actor.Client
 	id := r.PathValue("id")
-	// Collection metadata is untrusted, never part of the authorization decision.
-	command := r.Header.Get("Clavigo-Command")
-	if len(command) > 64 || credential.Command(b.commandPolicy, strings.Fields(command)) != command {
-		command = ""
+	// Reports are untrusted metadata, never evidence of executable identity.
+	var command []string
+	if !b.api() && b.commandPolicy != "off" {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, credential.MaxCommand))
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if len(body) > 0 {
+			command = credential.CommandArgs(b.commandPolicy, strings.Split(string(body), "\x00"))
+		}
+		clear(body)
 	}
 	b.mu.Lock()
 	a := b.pending[id]
@@ -290,7 +298,7 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Cont
 	b.collect(w, id, client, command)
 }
 
-func (b *broker) collect(w http.ResponseWriter, id, client, command string) {
+func (b *broker) collect(w http.ResponseWriter, id, client string, command []string) {
 	value, err := b.binding.Spend(id, client, b.identities[client], command)
 	if err == sql.ErrNoRows {
 		w.WriteHeader(http.StatusNotFound)
