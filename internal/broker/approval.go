@@ -104,6 +104,9 @@ func newBroker(names []string) (*broker, error) {
 	} else {
 		b.commandPolicy, err = vault.CommandPolicy()
 	}
+	if err == nil && !direct {
+		err = binding.ReserveGatewayNames(clients)
+	}
 	if err != nil {
 		binding.Close()
 		return nil, err

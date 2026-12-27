@@ -39,7 +39,7 @@ func TestKeyRecovery(t *testing.T) {
 	if bytes.Contains(data, first) || bytes.Contains(data, second) {
 		t.Fatal("snapshot retained sealed seed")
 	}
-	// Simulate an older schema 6 backup that still includes private keys.
+	// Simulate a current-schema snapshot that still includes private keys.
 	old := filepath.Join(dir, "old")
 	raw, err := os.ReadFile(db)
 	must(err)

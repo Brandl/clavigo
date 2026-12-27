@@ -177,7 +177,7 @@ func UpdateSchema() (string, error) {
 	}
 	// We cannot import a live machine's bearer from an old service environment.
 	// Never silently disconnect it or transfer its permissions to a new key.
-	if from >= 4 {
+	if from >= 4 && from < 6 {
 		var active bool
 		if err := v.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM machines WHERE revoked=0)`).Scan(&active); err != nil {
 			return "", err

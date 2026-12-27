@@ -14,6 +14,26 @@ import (
 	"github.com/Brandl/clavigo/internal/credential"
 )
 
+// ReserveGatewayNames serializes gateway startup with pairing completion.
+// A name is a permanent audit identity even when the gateway is offline.
+func (r *Binding) ReserveGatewayNames(clients map[string]string) error {
+	return r.write(func(tx *sql.Tx) error {
+		for name := range clients {
+			var taken bool
+			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM machines WHERE name=?)`, name).Scan(&taken); err != nil {
+				return err
+			}
+			if taken {
+				return fmt.Errorf("client %q is reserved for a machine; configure a distinct gateway identity", name)
+			}
+			if _, err := tx.Exec(`INSERT INTO gateway_names(name) VALUES(?) ON CONFLICT DO NOTHING`, name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // The short code only selects a request for the local administrator. The
 // initiating handler keeps the random ID and TLS peer; the client gets neither ID nor authority.
 type Pairing struct {
@@ -35,7 +55,8 @@ func (r *Binding) BeginPairing(peer *x509.Certificate) (*Pairing, error) {
 		if err := tx.QueryRow(`SELECT needs_review=0 AND (SELECT count(*) FROM pairings WHERE state!='closed')<32
             AND (SELECT count(*) FROM pairings)<256
 			AND NOT EXISTS(SELECT 1 FROM pairings WHERE name=? AND state!='closed')
-			AND NOT EXISTS(SELECT 1 FROM machines WHERE name=? OR certificate=?) FROM vault`, name, name, peer.Raw).Scan(&available); err != nil || !available {
+			AND NOT EXISTS(SELECT 1 FROM gateway_names WHERE name=?)
+ AND NOT EXISTS(SELECT 1 FROM machines WHERE name=? OR certificate=?) FROM vault`, name, name, name, peer.Raw).Scan(&available); err != nil || !available {
 			return errors.New("pairing unavailable")
 		}
 		for {
@@ -127,7 +148,8 @@ func (r *Binding) FinishPairing(p *Pairing, digest []byte) error {
 		fingerprint := sha256.Sum256(p.peer.Raw)
 		var name string
 		if err := tx.QueryRow(`UPDATE pairings SET state='closed' WHERE id=? AND fingerprint=? AND state='approved' AND expires>?
-			AND EXISTS(SELECT 1 FROM vault WHERE needs_review=0) RETURNING name`, p.id, fingerprint[:], now.UnixNano()).Scan(&name); err != nil {
+			AND NOT EXISTS(SELECT 1 FROM gateway_names WHERE name=pairings.name)
+ AND EXISTS(SELECT 1 FROM vault WHERE needs_review=0) RETURNING name`, p.id, fingerprint[:], now.UnixNano()).Scan(&name); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`INSERT INTO machines(name,certificate,management,auditor) VALUES(?,?,'',0)`, name, p.peer.Raw); err != nil {

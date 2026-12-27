@@ -41,6 +41,20 @@ func TestPairingDecision(t *testing.T) {
 		t.Fatal("approved expired review")
 	}
 	digest := sha256.Sum256([]byte("fixture"))
+	race := begin("register")
+	if err := approve(race.Code); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ReserveGatewayNames(map[string]string{"register": "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	if r.FinishPairing(race, digest[:]) == nil {
+		t.Fatal("pairing took a gateway name during review")
+	}
+	r.CancelPairing(race)
+	if _, err := r.BeginPairing(race.peer); err == nil {
+		t.Fatal("gateway name available for pairing")
+	}
 	first, other := begin("bakery"), begin("shop")
 	if _, err := r.BeginPairing(first.peer); err == nil {
 		t.Fatal("issued a second code for a pending name")
@@ -69,6 +83,12 @@ func TestPairingDecision(t *testing.T) {
 	p = begin("store")
 	if err := approve(p.Code); err != nil {
 		t.Fatal(err)
+	}
+	if err := r.FinishPairing(p, digest[:]); err != nil {
+		t.Fatal(err)
+	}
+	if r.ReserveGatewayNames(map[string]string{"store": "fixture"}) == nil {
+		t.Fatal("gateway acquired enrolled machine name")
 	}
 	snapshot := filepath.Join(dir, "backup")
 	if err := r.backup(snapshot); err != nil {

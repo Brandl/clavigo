@@ -8,6 +8,40 @@ import (
 	"testing"
 )
 
+func TestUpgradeFromSix(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "vault.db")
+	t.Setenv("CLAVIGO_VAULT", path)
+	t.Setenv("CLAVIGO_KEY_FILE", filepath.Join(dir, "key"))
+	if err := initVault(nil); err != nil {
+		t.Fatal(err)
+	}
+	v, err := openVault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = v.db.Exec(`DROP TABLE gateway_names; PRAGMA user_version=6;
+ INSERT INTO machines VALUES ('store',x'01','shipping',0,0);
+ INSERT INTO machine_tokens VALUES ('store',zeroblob(32));`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.db.Close()
+	file, err := UpdateSchema()
+	if err != nil || file != path+".schema6.backup" {
+		t.Fatal("schema 6 upgrade", err)
+	}
+	v, err = openVault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.db.Close()
+	var n int
+	if err := v.db.QueryRow(`SELECT count(*) FROM machines JOIN machine_tokens USING(name) WHERE name='store' AND management='shipping' AND revoked=0`).Scan(&n); err != nil || n != 1 {
+		t.Fatal("lost paired machine", err)
+	}
+}
+
 func TestUpgradeFromFive(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "vault.db")
@@ -20,7 +54,7 @@ func TestUpgradeFromFive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.db.Exec(`DROP TABLE pairings; DROP TABLE machine_tokens; PRAGMA user_version=5;
+	if _, err := v.db.Exec(`DROP TABLE gateway_names; DROP TABLE pairings; DROP TABLE machine_tokens; PRAGMA user_version=5;
 		INSERT INTO machines(name,certificate,management,auditor) VALUES('shop',X'00','bakery',1)`); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +100,7 @@ func TestSchemaUpdate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := v.db.Exec(`DROP TABLE pairings; DROP TABLE machine_tokens; DROP TABLE managed_keys; DROP TABLE project_grants; DROP TABLE machines; PRAGMA user_version=3`); err != nil {
+	if _, err := v.db.Exec(`DROP TABLE gateway_names; DROP TABLE pairings; DROP TABLE machine_tokens; DROP TABLE managed_keys; DROP TABLE project_grants; DROP TABLE machines; PRAGMA user_version=3`); err != nil {
 		t.Fatal(err)
 	}
 	v.db.Close()

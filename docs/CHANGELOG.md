@@ -11,7 +11,8 @@
 
 - Generate and rotate [managed Ed25519 keys](VAULT.md#managed-ed25519-keys) on the vault host. Inspect version states, retire or revoke individual versions and export public keys only. No signing operation is enabled.
 - Backups retain public key history but exclude managed private keys. Restore marks all recovered key versions revoked, including versions active when the backup was taken.
-- Schema 6 accepts [explicit offline upgrades](RELEASES.md#upgrade-a-vault) from schemas 3–5. Revoke active manual enrollments with the original binary first. Keep the matching original executable and key for recovery.
+- Pairing requires terminal confirmation of the name and fingerprint. Configured gateway and Unix client names become reserved at startup.
+- Schema 7 accepts [explicit offline upgrades](RELEASES.md#upgrade-a-vault) from schemas 3–6. Revoke active manual enrollments with the original binary first. Keep the matching original executable and key for recovery.
 
 ## v0.3 — source only, not published
 
