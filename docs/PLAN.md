@@ -4,6 +4,17 @@
 
 Review one milestone at a time. Checked entries describe work at the referenced commit, not necessarily today’s interface. Use the [current walkthrough](README.md#try-it-locally) for commands. Record each completed item in the next commit with the resolving short hash.
 
+## Personal use first, organizations later
+
+A developer should be able to run one vault, pair devices and review a request from a trusted device without SSH, an identity provider or a second service. Keep the same commands and authorization checks as the vault grows into a team service.
+
+- [ ] Start with one owner. Model the owner as an operator with explicit authority, not a password bypass or a property of the first paired device.
+  - [ ] Pair every machine as a client. Require an explicit, revocable decision to let a device present owner credentials. Never confer owner authority through management prefixes, sessions or account names.
+  - [ ] Use `clavigo access review` locally and remotely. Authenticate each review with the owner password on the trusted terminal. Never send the password, copy the broker private key or cache administrative access.
+  - [ ] Bring machine enrollment, access decisions, key management and backup to the same owner workflow. Keep vault unlocking, machine authentication, operator authentication and permission checks separate.
+  - [ ] Record the requester, operator, device and outcome separately. Distinguish self-confirmation from independent approval. Keep the offline release root outside ordinary administration.
+- [ ] Extend the same identities and checks when teams need them. Add named operators, scoped delegation, SSO or passkeys, and multiple approvals without changing how applications consume credentials. Do not require tenants, roles or approval hierarchies for personal use.
+
 ## First alpha release
 
 - [x] ~~Require a patched Go toolchain and include the Apache 2.0 license and third-party notices in the release configuration.~~ (96181cc)
@@ -41,7 +52,7 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
 - [ ] Use Clavigo to sign its own releases only after independent review and recovery testing.
   - [ ] Keep the root of trust offline. Evaluate TUF for delegation, rollback protection, revocation and compromise recovery while preserving offline verification.
   - [ ] Authenticate GitHub Actions through OIDC bound to the repository, workflow and release tag. Keep private keys out of CI.
-  - [ ] Bootstrap a dedicated signing service independently from reviewed source. Do not update it through the channel it signs.
+  - [ ] Bootstrap the signer independently from reviewed source. Support one vault for application secrets and managed keys with distinct permissions. Do not update the signer through the channel it signs.
   - [ ] Rehearse a signed draft with a separate operator before granting production signing authority.
 
 ## 0. Define what the operator approves
