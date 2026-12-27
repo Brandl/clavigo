@@ -16,6 +16,7 @@ import (
 
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 	"github.com/theupdateframework/go-tuf/v2/metadata/config"
+	"github.com/theupdateframework/go-tuf/v2/metadata/trustedmetadata"
 	"github.com/theupdateframework/go-tuf/v2/metadata/updater"
 )
 
@@ -85,7 +86,29 @@ func TestInterop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, change := range []string{"valid", "timestamp.json", "snapshot.json", "targets.json"} {
+	changes := []string{"valid", "timestamp.json", "snapshot.json", "targets.json"}
+	trusted, err := trustedmetadata.New(anchor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Stationary repositories have no successor. For rotating fixtures test
+	// the exact next root, not an assumed version or a later root in the chain.
+	next := fmt.Sprintf("%d.root.json", trusted.Root.Signed.Version+1)
+	successor, err := root.ReadFile("metadata/" + next)
+	if err == nil {
+		changes = append(changes, next)
+		t.Run("rotation", func(t *testing.T) {
+			if _, err := trusted.UpdateRoot(successor); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := trusted.UpdateRoot(successor); err == nil {
+				t.Fatal("accepted replayed root")
+			}
+		})
+	} else if !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	for _, change := range changes {
 		t.Run(change, func(t *testing.T) {
 			cfg, err := config.New(origin, anchor)
 			if err != nil {

@@ -92,7 +92,7 @@ The grant ends after ten calls or fifteen minutes, whichever comes first. The pr
 
 ## Try it locally
 
-On a trusted account, [choose and verify a Linux or macOS alpha build](docs/RELEASES.md), or build from the repository root with Go 1.26.12 or later:
+On a trusted account, [choose and verify a Linux or macOS alpha build](docs/RELEASES.md), or build from the repository root with Go 1.27.5 or later:
 
 ```bash
 go mod download

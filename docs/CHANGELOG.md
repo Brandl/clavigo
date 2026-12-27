@@ -15,6 +15,8 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 ## Unreleased
 
+- Building from source now requires Go 1.27.5 or later.
+
 ### v0.4 in development — machine pairing and managed keys
 
 - [Pair a workstation](DIRECT.md) with `clavigo connect HTTPS_ORIGIN` and `clavigo server machines approve CODE` on the vault host. Direct listeners no longer use manually enrolled certificates, `CLAVIGO_CLIENTS` or `CLAVIGO_CONTEXTS`. API gateways still use separately provisioned credentials.
