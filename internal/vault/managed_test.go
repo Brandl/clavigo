@@ -122,7 +122,7 @@ func TestUpgradeFromFour(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.db.Exec(`DROP TABLE gateway_names; DROP TABLE pairings; DROP TABLE machine_tokens; DROP TABLE managed_keys; PRAGMA user_version=4`); err != nil {
+	if _, err := v.db.Exec(`DROP TABLE operator_devices; DROP TABLE gateway_names; DROP TABLE pairings; DROP TABLE machine_tokens; DROP TABLE managed_keys; PRAGMA user_version=4`); err != nil {
 		t.Fatal(err)
 	}
 	v.db.Close()

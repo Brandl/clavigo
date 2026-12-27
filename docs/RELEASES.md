@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Changelog](CHANGELOG.md) · [Security review](CONFIDENTIALITY.md)
 
-**Distribution is on hold.** v0.3 remains source-only. Build from reviewed source and use disposable credentials. No release key should be provisioned during v0.4 development. This build uses schema 7.
+**Distribution is on hold.** v0.3 remains source-only. Build from reviewed source and use disposable credentials. No release key should be provisioned during v0.4 development. This build uses schema 8.
 
 ## Update policy
 
@@ -13,6 +13,8 @@
 ### Upgrade a vault
 
 For an older binary without self-update, install the new binary separately. Stop **all** processes using the vault, including any independently managed server.
+
+Schema 8 preserves paired machines and permissions. No machine is automatically marked as an owner device.
 
 Schema 7 keeps existing paired machines. When sharing a vault, start all configured gateway and Unix brokers before enabling pairing after upgrade. Their client names are permanently reserved on startup; the vault cannot discover offline configurations.
 
@@ -25,9 +27,9 @@ clavigo update --database --check --json
 clavigo update --database
 ```
 
-This path works offline without release credentials. The local broker directory lock and SQLite exclusive lock protect the migration, but cannot detect an idle older service. The updater validates the old database and key, writes and verifies an encrypted `.schema3.backup`, `.schema4.backup`, `.schema5.backup` or `.schema6.backup` beside the database, then applies the schema change and integrity checks in one transaction. Normal opens never migrate. The live vault retains permissions; the recovery snapshot excludes grants and sessions.
+This path works offline without release credentials. The local broker directory lock and SQLite exclusive lock protect the migration, but cannot detect an idle older service. The updater validates the old database and key, writes and verifies an encrypted `.schema3.backup`, `.schema4.backup`, `.schema5.backup`, `.schema6.backup` or `.schema7.backup` beside the database, then applies the schema change and integrity checks in one transaction. Normal opens never migrate. The live vault retains permissions; the recovery snapshot excludes grants and sessions.
 
-If interrupted, keep both binaries and all recovery material. Check the schema before starting any service. Database commit and binary replacement are separate operations. If schema 7 committed, use the new binary. If still at 3, 4, 5 or 6, preserve any existing snapshot elsewhere before retrying. To recover an older snapshot, restore with the matching old binary and key into a fresh location, then upgrade and review before activation. Never reactivate an old live database to recover access.
+If interrupted, keep both binaries and all recovery material. Check the schema before starting any service. Database commit and binary replacement are separate operations. If schema 8 committed, use the new binary. If still at 3 through 7, preserve any existing snapshot elsewhere before retrying. To recover an older snapshot, restore with the matching old binary and key into a fresh location, then upgrade and review before activation. Never reactivate an old live database to recover access.
 
 ## Choose an archive
 

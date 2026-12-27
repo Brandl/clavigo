@@ -272,7 +272,24 @@ func TestDirectVault(t *testing.T) {
 	// A second, valid machine key cannot present the first machine's bearer.
 	files := func(env []string) string { return strings.TrimPrefix(env[0], "HOME=") + "/.clavigo/" }
 	run([]string{"CLAVIGO_BROKER=" + url, "CLAVIGO_CLIENT_TOKEN_FILE=" + files(store) + "client", "CLAVIGO_MACHINE_FILE=" + files(stock) + "machine.pem", "CLAVIGO_SERVER_CERT=" + files(store) + "server.crt"}, false, "", "status")
+	ownerCount := func(want int) {
+		t.Helper()
+		list := run(host, true, "", "server", "machines", "list")
+		if strings.Count(list, `"owner_device":1`) != want {
+			t.Fatal("unexpected owner eligibility", list)
+		}
+	}
+	ownerCount(0)
+	run(store, false, "", "server", "machines", "permissions", "store", "--owner-device")
+	run(host, true, "", "server", "machines", "permissions", "store", "--owner-device")
+	ownerCount(1)
+	run(store, false, "", "vault", "audit")
+	run(store, false, "", "secrets", "list")
+	run(store, false, "", "server", "machines", "permissions", "stock", "--owner-device")
 	run(host, true, "", "server", "machines", "permissions", "store", "--manage", "shared", "--audit")
+	ownerCount(0)
+	run(host, true, "", "server", "machines", "permissions", "stock", "--owner-device")
+	ownerCount(1)
 	write(".env", []byte("KEY=sample-old\n"))
 	run(store, true, "", "secrets", "import", "shared/shipping", ".env")
 	if err := os.Remove(".env"); err != nil {
@@ -396,6 +413,8 @@ func TestDirectVault(t *testing.T) {
 	run(store, false, "", "secrets", "list")
 	run(store, false, "", "vault", "audit")
 	run(host, true, "", "server", "machines", "revoke", "stock")
+	ownerCount(0)
+	run(host, false, "", "server", "machines", "permissions", "stock", "--owner-device")
 	run(append(clean, "SSL_CERT_FILE="+ca), false, "", "connect", url, "--name", "stock")
 	run(stock, false, "", "status")
 	launch(stock, false, "sample-new")

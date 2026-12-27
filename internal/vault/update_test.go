@@ -8,7 +8,13 @@ import (
 	"testing"
 )
 
-func TestUpgradeFromSix(t *testing.T) {
+func TestUpgradePairedMachines(t *testing.T) {
+	for _, version := range []string{"6", "7"} {
+		t.Run(version, func(t *testing.T) { upgradePairedMachines(t, version) })
+	}
+}
+
+func upgradePairedMachines(t *testing.T, version string) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "vault.db")
 	t.Setenv("CLAVIGO_VAULT", path)
@@ -20,7 +26,11 @@ func TestUpgradeFromSix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = v.db.Exec(`DROP TABLE gateway_names; PRAGMA user_version=6;
+	drop := `DROP TABLE operator_devices;`
+	if version == "6" {
+		drop += `DROP TABLE gateway_names;`
+	}
+	_, err = v.db.Exec(drop + `PRAGMA user_version=` + version + `;
  INSERT INTO machines VALUES ('store',x'01','shipping',0,0);
  INSERT INTO machine_tokens VALUES ('store',zeroblob(32));`)
 	if err != nil {
@@ -28,8 +38,8 @@ func TestUpgradeFromSix(t *testing.T) {
 	}
 	v.db.Close()
 	file, err := UpdateSchema()
-	if err != nil || file != path+".schema6.backup" {
-		t.Fatal("schema 6 upgrade", err)
+	if err != nil || file != path+".schema"+version+".backup" {
+		t.Fatal("paired machine upgrade", err)
 	}
 	v, err = openVault()
 	if err != nil {
@@ -39,6 +49,9 @@ func TestUpgradeFromSix(t *testing.T) {
 	var n int
 	if err := v.db.QueryRow(`SELECT count(*) FROM machines JOIN machine_tokens USING(name) WHERE name='store' AND management='shipping' AND revoked=0`).Scan(&n); err != nil || n != 1 {
 		t.Fatal("lost paired machine", err)
+	}
+	if err := v.db.QueryRow(`SELECT count(*) FROM operator_devices`).Scan(&n); err != nil || n != 0 {
+		t.Fatal("upgrade assigned owner devices", err)
 	}
 }
 
@@ -54,7 +67,7 @@ func TestUpgradeFromFive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.db.Exec(`DROP TABLE gateway_names; DROP TABLE pairings; DROP TABLE machine_tokens; PRAGMA user_version=5;
+	if _, err := v.db.Exec(`DROP TABLE operator_devices; DROP TABLE gateway_names; DROP TABLE pairings; DROP TABLE machine_tokens; PRAGMA user_version=5;
 		INSERT INTO machines(name,certificate,management,auditor) VALUES('shop',X'00','bakery',1)`); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +77,8 @@ func TestUpgradeFromFive(t *testing.T) {
 	if snapshot, err := UpdateSchema(); err == nil || snapshot != "" {
 		t.Fatal("migrated an active manual enrollment")
 	}
-	if err := v.machines("revoke", []string{"shop"}); err != nil {
+	// The old host must revoke with its matching binary before migration.
+	if _, err := v.db.Exec(`UPDATE machines SET revoked=1 WHERE name='shop'`); err != nil {
 		t.Fatal(err)
 	}
 	v.db.Close()
@@ -100,7 +114,7 @@ func TestSchemaUpdate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := v.db.Exec(`DROP TABLE gateway_names; DROP TABLE pairings; DROP TABLE machine_tokens; DROP TABLE managed_keys; DROP TABLE project_grants; DROP TABLE machines; PRAGMA user_version=3`); err != nil {
+	if _, err := v.db.Exec(`DROP TABLE operator_devices; DROP TABLE gateway_names; DROP TABLE pairings; DROP TABLE machine_tokens; DROP TABLE managed_keys; DROP TABLE project_grants; DROP TABLE machines; PRAGMA user_version=3`); err != nil {
 		t.Fatal(err)
 	}
 	v.db.Close()

@@ -30,7 +30,10 @@ var migration6 string
 //go:embed 007.sql
 var migration7 string
 
-const currentSchema = 7
+//go:embed 008.sql
+var migration8 string
+
+const currentSchema = 8
 
 func schemaSteps(from, to int) string {
 	var ddl string
@@ -48,6 +51,9 @@ func schemaSteps(from, to int) string {
 	}
 	if from < 7 && to >= 7 {
 		ddl += migration7
+	}
+	if from < 8 && to >= 8 {
+		ddl += migration8
 	}
 	return ddl
 }
