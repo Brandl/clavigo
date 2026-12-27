@@ -11,6 +11,7 @@
 | Share one credential across existing projects | [Consolidate existing projects](VAULT.md#consolidate-existing-projects) |
 | List secrets or check older versions | [Inspect vault metadata](VAULT.md#check-what-is-in-the-vault) |
 | Manage Ed25519 key versions | [Host-only key management](VAULT.md#managed-ed25519-keys) |
+| Sign a test receipt and verify it offline | [Review one detached signature](VAULT.md#sign-a-test-receipt-without-sharing-the-key) |
 | Verify a public TUF fixture | [Offline interoperability test](RELEASES.md#check-a-public-tuf-fixture) |
 | Rotate an application credential | [Store and rotate](VAULT.md#store-and-rotate) |
 | Back up the vault or recover it on another host | [Backup and recovery](VAULT.md#recover-without-reviving-access) |
@@ -58,7 +59,7 @@ Use the same password for vault administration, broker startup and terminal appr
 
 `clavigo status` shows the configured vault path and whether the standalone broker is running. A locked broker is normal when you only use `clavigo secrets` or `clavigo run -- COMMAND`. Status does not open the vault or verify the password. While the broker is unlocked, status also shows the served resources and deadline. `clavigo status --json` is for automation. Inside a session, after [`clavigo connect`](ARCHITECTURE.md#remote-api-clients) or with explicit client settings, status contacts that broker and shows the authenticated identity and context instead. A connection failure never switches to local administration.
 
-After registration, `clavigo unlock` lists resources. Enter their numbers separated by commas, or press Enter to cancel. To skip the picker, use `clavigo unlock NAME [NAME ...]`. Serve any combination of HTTP resources or **one disclosure resource alone**.
+After registration, `clavigo unlock` lists resources. Enter their numbers separated by commas, or press Enter to cancel. To skip the picker, use `clavigo unlock NAME [NAME ...]`. Serve HTTP and signing resources together, or **one disclosure resource alone**.
 
 The background broker runs for up to 30 minutes. Use does not reset the clock. Run `clavigo lock` before leaving or changing the resource list. Closing the terminal is **not** a lock. Locking stops only this broker, not other installations or direct administration. It does not revoke grants, expire sessions or undo dispatches.
 

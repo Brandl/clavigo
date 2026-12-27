@@ -58,6 +58,8 @@ type auditDetail struct {
 	Exposure    bool   `json:"credential_in_argv,omitempty"`
 	Version     int    `json:"version,omitempty"`
 	Method      string `json:"method,omitempty"`
+	SecretID    string `json:"secret_id,omitempty"`
+	SHA256      string `json:"sha256,omitempty"`
 	Launch      string `json:"launch,omitempty"`
 	Subject     string `json:"subject,omitempty"`
 	Uses        int    `json:"uses,omitempty"`
@@ -121,6 +123,12 @@ func (d auditDetail) String() string {
 	}
 	if d.Method != "" {
 		parts = append(parts, d.Method)
+	}
+	if d.SecretID != "" {
+		parts = append(parts, "key "+d.SecretID)
+	}
+	if d.SHA256 != "" {
+		parts = append(parts, "SHA-256 "+d.SHA256)
 	}
 	if d.Version > 0 && d.Launch == "" {
 		parts = append(parts, fmt.Sprintf("v%d", d.Version))

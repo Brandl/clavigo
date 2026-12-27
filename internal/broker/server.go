@@ -28,6 +28,9 @@ func Serve(parent context.Context, socket string, args []string, ready func() er
 	if b.direct != tlsFile || b.direct && (socket != "" || os.Getenv("CLAVIGO_PROXY_LISTEN") != "") {
 		return errors.New("configure CLAVIGO_TLS_LISTEN and CLAVIGO_TLS_FILE together without a client socket or application proxy")
 	}
+	if b.api() && len(b.routes.signers) > 0 && local == "" {
+		return errors.New("signing requires terminal review with CLAVIGO_OPERATOR_FILE")
+	}
 	if len(args) == 0 {
 		if local != "" || os.Getenv("CLAVIGO_OIDC_ISSUER") != "" {
 			return errors.New("project-only mode uses host grants, not an operator listener")
@@ -63,7 +66,7 @@ func Serve(parent context.Context, socket string, args []string, ready func() er
 	}
 	var proxy net.Listener
 	if addr := os.Getenv("CLAVIGO_PROXY_LISTEN"); addr != "" {
-		if !b.api() {
+		if !b.api() || len(b.routes.bindings) == 0 {
 			return errors.New("CLAVIGO_PROXY_LISTEN requires an API resource")
 		}
 		if host, _, err := net.SplitHostPort(addr); err != nil || host != "127.0.0.1" {

@@ -95,6 +95,8 @@ func UnlockChoices(password []byte) ([]ResourceChoice, error) {
 		switch {
 		case target == credential.Disclosure:
 			choice.Destination = "PLAINTEXT disclosure (serve alone)"
+		case strings.HasPrefix(target, signTarget):
+			choice.Destination = "Detached Ed25519 signature, version " + strings.TrimPrefix(target, signTarget)
 		case strings.HasPrefix(target, "api+"):
 			choice.Destination = fmt.Sprintf("API %q", strings.TrimPrefix(target, "api+"))
 		default:

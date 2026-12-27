@@ -36,6 +36,8 @@ const usage = `usage: clavigo --version
        clavigo status [--json]
        clavigo lock
        clavigo access review [ID]             (list pending requests or review one)
+       clavigo crypto sign NAME PUBLIC_KEY < MESSAGE > SIGNATURE
+       clavigo crypto verify PUBLIC_KEY SIGNATURE < MESSAGE
        clavigo server start [NAME ...]   (omit names only for a direct project vault)
        clavigo shell [--project NAME | --isolated] [--duration 1h]
        clavigo run --session [--project NAME | --isolated] [--duration 1h] -- COMMAND [ARG...]
@@ -76,8 +78,14 @@ func commandHelp(command string) error {
 		fmt.Println("\nReplace management and vault-wide audit permissions on the vault host. Omit both flags to remove both. This never grants plaintext access.")
 	case "secrets":
 		fmt.Println("\nScan is offline. Check compares with a personal vault. List, inspect and history show metadata only.")
-	case "crypto", "crypto public-key":
-		fmt.Println("\nPrint a public key in PEM format on the vault host. Check the version state with secrets history. No signing endpoint is enabled.")
+	case "crypto", "crypto sign", "crypto verify":
+		fmt.Println("\nUse a trusted Ed25519 PUBLIC KEY PEM and 1 to 65536 exact bytes on stdin. Sign requests one detached signature via access review; stdout is 64 raw bytes. Verify works offline and does not check revocation, release policy or TUF roles.")
+	case "crypto public-key":
+		fmt.Println("\nPrint a public key in PEM format on the vault host. Check the version state with secrets history.")
+	case "server resources add":
+		fmt.Println("\n--sign binds one active Ed25519 version for detached signatures. Use a disposable key, never a release key. Serving the resource enables requests, not permission to sign.")
+	case "access review":
+		fmt.Println("\nAuthenticate at the operator terminal. For a signature, compare the key and supply the absolute path of an independently reviewed file before typing sign.")
 	case "secrets generate", "secrets rotate", "secrets retire", "secrets revoke":
 		fmt.Println("\nHost administration only. Rotation generates a new key and retires the previous version. Retirement and revocation cannot be undone. Private keys cannot be borrowed.")
 	case "secrets scan":
@@ -155,6 +163,9 @@ func run(argv []string) error {
 		first = args[0]
 	}
 	argv = append([]string{cmd}, args...)
+	if cmd == "verify" {
+		return client.Verify(first, args[1])
+	}
 	if cmd == "secrets" {
 		switch first {
 		case "scan", "check":
@@ -206,6 +217,10 @@ func run(argv []string) error {
 				return err
 			}
 			return (client.Endpoint{Broker: remote}).Vault(q, os.Stdout)
+		case cmd == "sign":
+			if !direct {
+				return errors.New("remote signing requires a paired direct connection, not an API gateway")
+			}
 		case direct && cmd == "run" && first != "--secret":
 		case cmd == "status" || cmd == "access" || cmd == "curl" || cmd == "session" || cmd == "shell":
 		default:
@@ -253,6 +268,11 @@ func run(argv []string) error {
 	// prompt the caller to unlock anything.
 	var invoke func(client.Endpoint) error
 	switch cmd {
+	case "sign":
+		if !credential.ValidName(first) {
+			return errors.New("expected a registered signing resource name")
+		}
+		invoke = func(e client.Endpoint) error { return e.Sign(first, args[1]) }
 	case "access":
 		switch {
 		case first == "request" && n >= 2:

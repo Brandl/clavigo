@@ -68,11 +68,15 @@ func (b *broker) review(w http.ResponseWriter, id string) {
 
 func (b *broker) decide(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	if r.ParseForm() != nil || r.PostForm.Get("proof") == "" {
+	if r.ParseForm() != nil || len(r.PostForm["proof"]) != 1 || r.PostForm.Get("proof") == "" || len(r.PostForm["decision"]) != 1 {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 	form := r.PostForm
+	if form.Get("decision") == "sign" && len(form) != 2 {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	d := decision{proof: form.Get("proof"), action: form.Get("decision"), duration: form.Get("duration"), uses: form.Get("uses"), rules: form["rule"], follow: form.Get("follow") == "yes"}
 	switch err := b.applyDecision(r.PathValue("id"), d); err {
 	case errInvalidReview:

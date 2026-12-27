@@ -83,15 +83,24 @@ func ReadFile(file string) ([]byte, error) {
 	return Read(f)
 }
 
+const MaxSignBytes = 64 << 10
+
+func ReadMessage(r io.Reader) ([]byte, error) {
+	return readBounded(r, MaxSignBytes, "message")
+}
+
 // Read a complete value before starting a process or publishing a file.
 func Read(r io.Reader) ([]byte, error) {
-	const limit = 64 << 10
+	return readBounded(r, 64<<10, "credential")
+}
+
+func readBounded(r io.Reader, limit int64, label string) ([]byte, error) {
 	value, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(value) == 0 || len(value) > limit {
-		return nil, errors.New("credential must contain 1 to 65536 bytes")
+	if len(value) == 0 || int64(len(value)) > limit {
+		return nil, fmt.Errorf("%s must contain 1 to %d bytes", label, limit)
 	}
 	return value, nil
 }

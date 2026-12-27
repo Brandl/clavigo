@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Brandl/clavigo/internal/scope"
 )
 
 func TestKeyRecovery(t *testing.T) {
@@ -25,6 +27,7 @@ func TestKeyRecovery(t *testing.T) {
 	const path = "bakery/builds"
 	must(v.manageKey("generate", []string{path, "--type", "ed25519"}))
 	must(v.manageKey("rotate", []string{path}))
+	must(v.bindSigner("builds", path, "2"))
 	var first, second []byte
 	must(v.db.QueryRow(`SELECT ciphertext FROM versions WHERE version=1`).Scan(&first))
 	must(v.db.QueryRow(`SELECT ciphertext FROM versions WHERE version=2`).Scan(&second))
@@ -62,6 +65,13 @@ func TestKeyRecovery(t *testing.T) {
 			t.Fatal("lost public history")
 		}
 		must(recovered.manageKey("rotate", []string{path}))
+		stale, err := recovered.binding("builds")
+		must(err)
+		var public []byte
+		must(recovered.db.QueryRow(`SELECT public FROM managed_keys WHERE state='active'`).Scan(&public))
+		if _, err := stale.RequestSignature(scope.Context{Client: "worker"}, public, []byte("test")); err == nil {
+			t.Fatal("restored signing resource accepted the replacement key")
+		}
 		must(recovered.db.Close())
 	}
 }

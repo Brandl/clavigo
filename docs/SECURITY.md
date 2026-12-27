@@ -55,6 +55,12 @@ The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM using Go
 
 In standalone mode the wrapped key and database share a private directory. Keep an independent copy of the wrapped key separate from encrypted snapshots. For an unattended installation, store the raw key separately from both database and backups. Before storing a real credential, demonstrate recovery on a clean host and verify that logs, errors and audit exports contain no secret values.
 
+## Keep signing purposes separate
+
+A [detached signing resource](VAULT.md#sign-a-test-receipt-without-sharing-the-key) signs arbitrary bytes after one terminal review. The operator must compare a separately trusted copy and check the key and recipient. The resulting Ed25519 signature covers only the message. Anyone can reuse it wherever that key is trusted. Never authorize the same key for TUF, release manifests, login or another protocol. Role constraints belong in a separate signing operation and must also be verified by the consumer.
+
+The broker sees the message. Audit events retain its SHA-256, which can identify known or guessable content. The private key is software-held: the unlocked broker and an administrator with the database and unlock key remain trusted. A raw database rollback can restore stale authority. Local revocation cannot recall signatures or update external trust. Use only disposable keys.
+
 ## Personal application launches
 
 `clavigo run -- COMMAND` is an administrator disclosing selected vault values to a trusted local program. It is not a broker grant. Anyone who controls the standalone account and knows the master password can also disclose a secret used by an HTTP binding. Broker restrictions protect against requesting clients, not the vault owner.
@@ -94,6 +100,7 @@ The [decision handler](../internal/broker/decision.go) limits how long an authen
 | --- | --- | --- |
 | Fixed GET or scoped API access | 2 minutes | Review the same pending request again. |
 | Broker disclosure | 1 minute | Review again and explicitly choose disclosure. |
+| Detached signing | 1 minute | Both approval and collection must finish within the window. An unapproved request may be reviewed again. |
 | Personal `run` | 1 minute | Start the command again and authenticate. |
 
 Personal launches use the same terminal disclosure prompt but no broker proof. The vault checks the deadline inside the release transaction and records the reviewed versions together in the [audit log](VAULT.md#review-access-history). A decision permits one launch, not one use of a copied key.

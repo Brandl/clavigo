@@ -47,6 +47,12 @@ Keep the command running. Review instructions and the request ID or OIDC link ap
 
 Read the receipt on stdout only on success. Use the actual rules and limits in `grants`; `removed` lists omitted rules. Approval does not make the API call. If the receipt is lost, check `clavigo access list --json` before requesting again. The grant may already exist.
 
+## Verify or request a detached signature
+
+`clavigo crypto verify PUBLIC_KEY SIGNATURE < MESSAGE` works offline. Use an independently trusted Ed25519 public key, not one from an untrusted artifact. Success checks the bytes only, not key status, a TUF role or permission to publish.
+
+Only when explicitly authorized, use `clavigo crypto sign NAME PUBLIC_KEY < MESSAGE > SIGNATURE` with a dedicated test resource and a new output file. The broker sees the exact input (1–65,536 bytes) and audits its SHA-256. Never send secrets or request a release signature. Each request needs its own operator review, not an API grant. Pass the request ID privately. Do not select the operator’s comparison file or approve your own request. Use the raw signature only on successful exit. On denial stop; on a lost response or partial file ask the operator to check the audit before any retry.
+
 ## Recover without guessing
 
 - Certificate failure: stop. Never disable verification, remove the machine file setting or retry with just a bearer. A remote operator reviews on the broker host, not in your shell.

@@ -19,28 +19,38 @@ import (
 type apiRoutes struct {
 	bindings []*vault.Binding
 	names    map[string]*vault.Binding
+	signers  map[string]*vault.Binding
 	hosts    map[string][]*vault.Binding
 	origins  map[*vault.Binding]*url.URL
 }
 
-func registerAPIs(first *vault.Binding, others []string) (*apiRoutes, error) {
+func registerResources(first *vault.Binding, others []string) (*apiRoutes, error) {
 	routes := &apiRoutes{
-		bindings: []*vault.Binding{first},
-		names:    make(map[string]*vault.Binding),
-		hosts:    make(map[string][]*vault.Binding),
-		origins:  make(map[*vault.Binding]*url.URL),
+		names:   make(map[string]*vault.Binding),
+		signers: make(map[string]*vault.Binding),
+		hosts:   make(map[string][]*vault.Binding),
+		origins: make(map[*vault.Binding]*url.URL),
 	}
+	bindings := []*vault.Binding{first}
 	for _, name := range others {
 		binding, err := first.Sibling(name)
 		if err != nil {
 			return nil, err
 		}
-		routes.bindings = append(routes.bindings, binding)
+		bindings = append(bindings, binding)
 	}
-	for _, binding := range routes.bindings {
-		if !binding.API() || routes.names[binding.Name()] != nil {
-			return nil, errors.New("multi-resource mode requires distinct API resources")
+	for _, binding := range bindings {
+		if routes.names[binding.Name()] != nil || routes.signers[binding.Name()] != nil {
+			return nil, errors.New("expected distinct resource names")
 		}
+		if binding.Signing() {
+			routes.signers[binding.Name()] = binding
+			continue
+		}
+		if !binding.API() {
+			return nil, errors.New("serve a disclosure resource alone on a local socket")
+		}
+		routes.bindings = append(routes.bindings, binding)
 		origin, err := credential.HTTPS(binding.Target())
 		if err != nil {
 			return nil, err
@@ -49,8 +59,8 @@ func registerAPIs(first *vault.Binding, others []string) (*apiRoutes, error) {
 		routes.origins[binding] = origin
 		routes.hosts[origin.Host] = append(routes.hosts[origin.Host], binding)
 	}
-	for alias, binding := range routes.names {
-		for _, other := range routes.hosts[alias] {
+	for _, binding := range bindings {
+		for _, other := range routes.hosts[binding.Name()] {
 			if other != binding {
 				return nil, errors.New("resource alias conflicts with a registered host")
 			}

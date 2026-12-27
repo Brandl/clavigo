@@ -37,7 +37,8 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
   - [ ] Prevent stale recovery snapshots from restoring signing authority. Test reconciliation against independent revocation records.
 - [ ] Add `crypto sign` and `crypto verify`. Keep permissions and operator review under `access`.
   - [ ] Bind each approval to the exact payload, key version, recipient and purpose. Reject substitutions, expired decisions and replay.
-  - [ ] Separate generic detached signing from constrained release-manifest signing. Record attributable decisions without storing payloads in audit metadata.
+  - [ ] Review one detached Ed25519 signature against an independently supplied file. Verify offline and record the decision and use without storing the payload in audit metadata.
+  - [ ] Keep release keys out of generic detached signing. Enforce the repository, TUF role, version and delegated target paths before signing canonical metadata. Test those limits with an independent updater.
 - [ ] Use Clavigo to sign its own releases only after independent review and recovery testing.
   - [ ] Keep the root of trust offline. Evaluate TUF for delegation, rollback protection, revocation and compromise recovery while preserving offline verification.
   - [ ] Authenticate GitHub Actions through OIDC bound to the repository, workflow and release tag. Keep private keys out of CI.

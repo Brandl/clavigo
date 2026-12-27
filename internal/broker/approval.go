@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -21,7 +22,7 @@ import (
 	"github.com/Brandl/clavigo/internal/vault"
 )
 
-// Serve HTTP resources together, but keep plaintext disclosure separate.
+// HTTP and signing resources can share a broker. Serve plaintext disclosure alone.
 type broker struct {
 	direct        bool
 	origin        string
@@ -43,6 +44,8 @@ type approval struct {
 	reason      string
 	proposal    *scope.Proposal
 	granted     scope.Permission
+	signing     *vault.SignatureRequest
+	signGrant   *vault.SignatureGrant
 	path        string
 	version     int
 	expires     time.Time
@@ -99,8 +102,8 @@ func newBroker(names []string) (*broker, error) {
 		return nil, err
 	}
 	b.binding = binding
-	if direct || binding.API() || len(names) > 1 {
-		b.routes, err = registerAPIs(binding, names[1:])
+	if direct || binding.API() || binding.Signing() || len(names) > 1 {
+		b.routes, err = registerResources(binding, names[1:])
 	} else {
 		b.commandPolicy, err = vault.CommandPolicy()
 	}
@@ -117,6 +120,9 @@ func newBroker(names []string) (*broker, error) {
 func (b *broker) api() bool { return b.routes != nil }
 
 func (a *approval) action() string {
+	if a.signing != nil {
+		return "sign"
+	}
 	if a.proposal == nil {
 		return "disclose"
 	}
@@ -170,6 +176,10 @@ func (b *broker) clientAPI() http.Handler {
 		mux.HandleFunc("GET /access", auth(b.accessList))
 		mux.HandleFunc("POST /access/{resource}", auth(b.create))
 		mux.HandleFunc("POST /decision/{id}", auth(b.redeem))
+		if len(b.routes.signers) > 0 {
+			mux.HandleFunc("POST /sign/{resource}/{public}", auth(b.requestSignature))
+			mux.HandleFunc("POST /signature/{signature}", auth(b.redeem))
+		}
 		call := auth(b.call)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Inspect the original target before ServeMux can normalize or redirect it.
@@ -200,9 +210,7 @@ func (b *broker) create(w http.ResponseWriter, r *http.Request, actor scope.Cont
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	id := rand.Text()
-	a := &approval{actor: actor, binding: b.binding,
-		reason: string(reason), expires: time.Now().Add(b.ttl), decided: make(chan struct{})}
+	a := &approval{actor: actor, binding: b.binding, reason: string(reason)}
 	if b.api() {
 		name := r.PathValue("resource")
 		a.binding = b.routes.names[name]
@@ -230,6 +238,46 @@ func (b *broker) create(w http.ResponseWriter, r *http.Request, actor scope.Cont
 		w.WriteHeader(http.StatusGone)
 		return
 	}
+	b.offer(w, a, time.Now().Add(b.ttl))
+}
+
+func (b *broker) requestSignature(w http.ResponseWriter, r *http.Request, actor scope.Context) {
+	name := r.PathValue("resource")
+	binding := b.routes.signers[name]
+	if binding == nil || slices.Contains(b.contexts[actor.Client].Deny, name) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	message, err := credential.ReadMessage(r.Body)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	defer clear(message)
+	public, err := hex.DecodeString(r.PathValue("public"))
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	signing, err := binding.RequestSignature(actor, public, message)
+	if err != nil {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	expires := time.Now().Add(b.ttl)
+	if actor.Session != "" && time.Unix(0, actor.Expires).Before(expires) {
+		expires = time.Unix(0, actor.Expires)
+	}
+	if b.direct && r.TLS.PeerCertificates[0].NotAfter.Before(expires) {
+		expires = r.TLS.PeerCertificates[0].NotAfter
+	}
+	path, version := signing.Key()
+	b.offer(w, &approval{actor: actor, binding: binding, path: path, version: version, signing: signing}, expires)
+}
+
+func (b *broker) offer(w http.ResponseWriter, a *approval, expires time.Time) {
+	id := rand.Text()
+	a.expires, a.decided = expires, make(chan struct{})
 	b.mu.Lock()
 	if len(b.pending) >= 128 {
 		b.mu.Unlock()
@@ -238,10 +286,10 @@ func (b *broker) create(w http.ResponseWriter, r *http.Request, actor scope.Cont
 	}
 	b.pending[id] = a
 	b.mu.Unlock()
-	time.AfterFunc(b.ttl, func() {
+	time.AfterFunc(time.Until(expires), func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		if b.pending[id] == a {
+		if a := b.pending[id]; a != nil {
 			delete(b.pending, id)
 			if a.decision == "" {
 				close(a.decided)
@@ -258,6 +306,14 @@ func (b *broker) create(w http.ResponseWriter, r *http.Request, actor scope.Cont
 func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Context) {
 	client := actor.Client
 	id := r.PathValue("id")
+	signing := r.PathValue("signature") != ""
+	if signing {
+		if r.ContentLength != 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		id = r.PathValue("signature")
+	}
 	// Reports are untrusted metadata, never evidence of executable identity.
 	var command []string
 	if !b.api() && b.commandPolicy != "off" {
@@ -280,7 +336,7 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Cont
 		b.collect(w, id, client, command)
 		return
 	}
-	if a == nil || a.actor != actor {
+	if a == nil || a.actor != actor || signing != (a.signing != nil) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -289,11 +345,12 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Cont
 		return
 	case <-a.decided:
 	}
-	// API decisions confirm access. Only a later matching call spends a use.
+	// Claim this decision once before any signature or plaintext can leave.
 	b.mu.Lock()
 	status := 0
 	switch {
-	case !time.Now().Before(a.expires):
+	case !time.Now().Before(a.expires) || signing && a.decision == "failed":
+		delete(b.pending, id)
 		status = http.StatusGone
 	case a.decision != a.action():
 		delete(b.pending, id)
@@ -307,6 +364,22 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Cont
 	if status != 0 {
 		w.Header().Set("Clavigo-Decision", "rejected")
 		w.WriteHeader(status)
+		return
+	}
+	if signing {
+		sig, err := a.signGrant.Sign(r.Context(), actor)
+		if errors.Is(err, vault.ErrPermission) {
+			w.Header().Set("Clavigo-Decision", "rejected")
+			w.WriteHeader(http.StatusGone)
+			return
+		}
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Write(sig)
 		return
 	}
 	if b.api() {

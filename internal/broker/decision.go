@@ -9,6 +9,7 @@ import (
 
 	"github.com/Brandl/clavigo/internal/credential"
 	"github.com/Brandl/clavigo/internal/scope"
+	"github.com/Brandl/clavigo/internal/vault"
 )
 
 // A decision selects from the original proposal. The operator cannot supply a
@@ -28,6 +29,7 @@ var (
 type reviewDetails struct {
 	Actor                                              scope.Context
 	Proposal                                           *scope.Proposal
+	Signing                                            *vault.SignatureReview
 	ID, Proof, Client, Name, Endpoint, Expires, Reason string
 	Path, Field, DecideBy                              string
 	Version                                            int
@@ -49,7 +51,9 @@ func (b *broker) pendingReviews() []pendingReview {
 			continue
 		}
 		r := pendingReview{ID: id, Client: a.actor.Client, Resource: a.binding.Name(), Expires: a.expires.UTC()}
-		if a.proposal != nil {
+		if a.signing != nil {
+			r.FirstRule = "SIGN DETACHED ED25519"
+		} else if a.proposal != nil {
 			r.FirstRule = a.proposal.Rules[0]
 			r.Additional = len(a.proposal.Rules) - 1
 		}
@@ -94,7 +98,10 @@ func (b *broker) beginReview(id string) (reviewDetails, bool) {
 	view := reviewDetails{ID: id, Proof: a.reviewToken, Client: a.actor.Client, Actor: a.actor, Name: a.binding.Name(),
 		Path: a.path, Field: a.binding.Field(), Version: a.version, Reason: a.reason,
 		Expires: a.expires.UTC().Format(time.RFC3339), DecideBy: a.reviewUntil.UTC().Format(time.RFC3339)}
-	if a.proposal != nil {
+	if a.signing != nil {
+		details := a.signing.Review()
+		view.Signing = &details
+	} else if a.proposal != nil {
 		view.Endpoint = b.routes.origins[a.binding].String()
 		if a.binding.FixedRule() == "" {
 			p := *a.proposal
@@ -130,13 +137,20 @@ func (b *broker) applyDecision(id string, d decision) error {
 		a.granted, err = a.binding.Grant(id, a.actor, b.identity(a.actor.Client), a.version, approved, d.follow, a.expires)
 	case "disclose":
 		err = a.binding.AuthorizeDisclosure(id, a.actor.Client, b.identities[a.actor.Client], a.version, a.expires)
-	case "deny":
-		err = a.binding.Deny(id, a.actor.Recipient(), a.version)
+	case "sign", "deny":
+		if a.signing != nil {
+			if d.follow || d.duration != "" || d.uses != "" || len(d.rules) != 0 {
+				return errors.New("a signing decision cannot grant further access")
+			}
+			a.signGrant, err = a.signing.Decide(id, d.action == "sign", a.reviewUntil)
+		} else {
+			err = a.binding.Deny(id, a.actor.Recipient(), a.version)
+		}
 	default:
 		return errors.New("unknown decision")
 	}
 	if err != nil {
-		a.decision = "deny"
+		a.decision = "failed"
 		close(a.decided)
 		return errRecordApproval
 	}

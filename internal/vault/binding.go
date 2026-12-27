@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -82,6 +83,7 @@ func (v *vault) unbind(name string) error {
 type Binding struct {
 	*vault
 	name, revision, secret, field, target, fixed string
+	signVersion                                  int
 }
 
 func OpenBinding(name string) (*Binding, error) {
@@ -105,7 +107,12 @@ func (v *vault) binding(name string) (*Binding, error) {
 		}
 		return nil, err
 	}
-	if r.API() && !strings.HasPrefix(r.target, "api+") {
+	if version, ok := strings.CutPrefix(r.target, signTarget); ok {
+		r.signVersion, err = strconv.Atoi(version)
+		if err != nil || r.signVersion < 1 || strconv.Itoa(r.signVersion) != version || r.field != "" {
+			return nil, errors.New("invalid signing binding")
+		}
+	} else if r.API() && !strings.HasPrefix(r.target, "api+") {
 		r.fixed, err = fixedRule(r.target)
 		if err != nil {
 			return nil, err
@@ -121,14 +128,15 @@ func (r *Binding) Name() string                          { return r.name }
 func (r *Binding) Close() error                          { return r.db.Close() }
 func (r *Binding) Field() string                         { return r.field }
 func (r *Binding) Target() string                        { return strings.TrimPrefix(r.target, "api+") }
-func (r *Binding) API() bool                             { return r.target != credential.Disclosure }
+func (r *Binding) Signing() bool                         { return r.signVersion > 0 }
+func (r *Binding) API() bool                             { return !r.Signing() && r.target != credential.Disclosure }
 func (r *Binding) FixedRule() string                     { return r.fixed }
 func (r *Binding) Accepts(p scope.Proposal) bool {
 	return r.API() && (r.fixed == "" || len(p.Rules) == 1 && p.Rules[0] == r.fixed && p.Uses == "1" && p.Duration != "permanent")
 }
 
-// A server pins the binding, not the credential version. Rotation is visible
-// on the next request; replacing a binding requires a server restart.
+// HTTP and disclosure requests follow the current credential version.
+// A signing request instead checks the version pinned in its binding.
 func (r *Binding) Current() (string, int, error) {
 	var path string
 	var version int
@@ -144,7 +152,7 @@ func (r *Binding) proof(id, client, token string) []byte {
 }
 
 func (r *Binding) AuthorizeDisclosure(id, client, token string, version int, expires time.Time) error {
-	if r.API() {
+	if r.target != credential.Disclosure {
 		return errors.New("not a disclosure binding")
 	}
 	return r.write(func(tx *sql.Tx) error {
@@ -166,7 +174,7 @@ func (r *Binding) AuthorizeDisclosure(id, client, token string, version int, exp
 }
 
 func (r *Binding) Spend(id, client, token string, args []string) ([]byte, error) {
-	if r.API() {
+	if r.target != credential.Disclosure {
 		return nil, errors.New("not a disclosure binding")
 	}
 	var value []byte

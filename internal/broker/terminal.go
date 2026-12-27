@@ -3,6 +3,7 @@ package broker
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -139,6 +141,8 @@ func submitDecision(client *http.Client, tty io.Writer, endpoint string, fields 
 		fmt.Fprintln(tty, "Request denied.")
 	case "disclose":
 		fmt.Fprintln(tty, "Plaintext disclosure approved.")
+	case "sign":
+		fmt.Fprintln(tty, "One detached signature approved. Check the audit for use.")
 	default:
 		fmt.Fprintln(tty, "Access granted. No upstream call was made by this approval.")
 	}
@@ -147,7 +151,13 @@ func submitDecision(client *http.Client, tty io.Writer, endpoint string, fields 
 
 func terminalDecision(tty io.ReadWriter, v reviewDetails) (url.Values, error) {
 	// Quote untrusted text, including control characters and bidirectional marks.
-	fmt.Fprintf(tty, "\nRequest %s · %s\nClient: %s\nCredential: %q · %s · version %d\nDecide before: %s\nRequest expires: %s\n", v.ID, v.Name, v.Client, v.Path, v.Field, v.Version, v.DecideBy, v.Expires)
+	fmt.Fprintf(tty, "\nRequest %s · %s\nClient: %s\n", v.ID, v.Name, v.Client)
+	if s := v.Signing; s != nil {
+		fmt.Fprintf(tty, "Detached Ed25519 signature · %q · version %d\nPublic key (PEM body): %s\nMessage: %d bytes · SHA-256 %s\n", v.Path, v.Version, s.PublicKey, s.Bytes, s.SHA256)
+	} else {
+		fmt.Fprintf(tty, "Credential: %q · %s · version %d\n", v.Path, v.Field, v.Version)
+	}
+	fmt.Fprintf(tty, "Decide before: %s\nRequest expires: %s\n", v.DecideBy, v.Expires)
 	if v.Actor.Machine != "" {
 		fmt.Fprintln(tty, "Machine:", v.Actor.Machine)
 	}
@@ -181,7 +191,24 @@ func terminalDecision(tty io.ReadWriter, v reviewDetails) (url.Values, error) {
 	}
 	fields := url.Values{"proof": {v.Proof}}
 	action := "approve"
-	if p := v.Proposal; p != nil {
+	if s := v.Signing; s != nil {
+		fmt.Fprintln(tty, "The signature is reusable. No release or file format policy is enforced.")
+		path := ask("Absolute path to an independently reviewed copy or deny: ", "")
+		if path == "deny" {
+			fields.Set("decision", "deny")
+			return fields, nil
+		}
+		if !filepath.IsAbs(path) {
+			return nil, errors.New("expected an absolute path; no decision sent")
+		}
+		data, err := credential.ReadFile(path)
+		defer clear(data)
+		if err != nil || len(data) != s.Bytes || fmt.Sprintf("%x", sha256.Sum256(data)) != s.SHA256 {
+			return nil, errors.New("cannot confirm identical bytes; no decision sent")
+		}
+		fmt.Fprintln(tty, "File matches. Authorize one signature for this recipient only.")
+		action = "sign"
+	} else if p := v.Proposal; p != nil {
 		action = "grant"
 		fmt.Fprintf(tty, "Broker API access at %q (no credential disclosure)\n", v.Endpoint)
 		if v.Actor.Session == "" {
