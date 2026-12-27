@@ -24,14 +24,23 @@ func (v *vault) manageKey(action string, args []string) error {
 	}
 	path := args[0]
 	version := 0
+	var policy tufPolicy
+	if (action == "generate" || action == "rotate") && len(args) >= 3 && args[len(args)-2] == "--tuf" {
+		var err error
+		policy, err = readPolicy(args[len(args)-1])
+		if err != nil {
+			return err
+		}
+		args = args[:len(args)-2]
+	}
 	switch action {
 	case "generate":
 		if len(args) != 3 || args[1] != "--type" || args[2] != "ed25519" {
-			return errors.New("usage: clavigo secrets generate PATH --type ed25519")
+			return errors.New("usage: clavigo secrets generate PATH --type ed25519 [--tuf POLICY]")
 		}
 	case "rotate":
 		if len(args) != 1 {
-			return errors.New("usage: clavigo secrets rotate PATH")
+			return errors.New("usage: clavigo secrets rotate PATH [--tuf POLICY]")
 		}
 	case "retire", "revoke":
 		if len(args) != 2 {
@@ -74,6 +83,14 @@ func (v *vault) manageKey(action string, args []string) error {
 				}
 				return event(tx, action, fmt.Sprintf("%s@%d", id, version), "operator")
 			}
+			previous, err := policyFor(tx, id, current)
+			if err != nil {
+				return err
+			}
+			previous.Until = policy.Until
+			if previous != policy {
+				return errors.New("rotation must preserve signing purpose; supply the matching --tuf policy with a fresh deadline")
+			}
 			if _, err := tx.Exec(`UPDATE managed_keys SET state='retired' WHERE secret=? AND state='active'`, id); err != nil {
 				return err
 			}
@@ -84,12 +101,17 @@ func (v *vault) manageKey(action string, args []string) error {
 		}
 		defer clear(private)
 		next := current + 1
-		sealed := v.box.Seal(nil, nil, private[:ed25519.SeedSize], managedLabel(id, next, public))
+		sealed := v.box.Seal(nil, nil, private[:ed25519.SeedSize], policy.label(id, next, public))
 		if _, err := tx.Exec(`INSERT INTO versions(secret,version,fields,ciphertext) VALUES(?,?,'[]',?)`, id, next, sealed); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`INSERT INTO managed_keys(secret,version,public,state) VALUES(?,?,?,'active')`, id, next, public); err != nil {
 			return err
+		}
+		if policy.Role != "" {
+			if _, err := tx.Exec(`INSERT INTO tuf_keys(secret,version,policy) VALUES(?,?,?)`, id, next, policy.encoded()); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(`UPDATE secrets SET version=? WHERE id=?`, next, id); err != nil {
 			return err

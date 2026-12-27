@@ -1,0 +1,157 @@
+package integration
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/secure-systems-lab/go-securesystemslib/cjson"
+	"github.com/sigstore/sigstore/pkg/signature"
+	"github.com/theupdateframework/go-tuf/v2/metadata"
+	"github.com/theupdateframework/go-tuf/v2/metadata/config"
+	"github.com/theupdateframework/go-tuf/v2/metadata/updater"
+)
+
+// A fresh stock updater must accept the three signatures collected by the
+// requesting machine. Only the disposable offline root lives outside the vault.
+func TestPairedTUF(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := build(t)
+	dir := socketDir(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	host := []string{"CLAVIGO_VAULT=" + dir + "/vault.db", "CLAVIGO_KEY_FILE=" + dir + "/key"}
+	admin := func(args ...string) { t.Helper(); vaultCommand(t, bin, host, "", args...) }
+	admin("server", "init")
+	vaultCommand(t, bin, host, password, "server", "init", "--operator", dir+"/operator.json")
+	expires := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	root := metadata.Root(expires)
+	pub, private, err := ed25519.GenerateKey(rand.Reader)
+	check(err)
+	offline, err := metadata.KeyFromPublicKey(pub)
+	check(err)
+	check(root.Signed.AddKey(offline, "root"))
+	roles := []string{"targets", "snapshot", "timestamp"}
+	for _, role := range roles {
+		path := "bakery/" + role
+		file := filepath.Join(dir, role+".json")
+		prefix := ""
+		if role == "targets" {
+			prefix = `,"prefix":"store_"`
+		}
+		policy := fmt.Sprintf(`{"repository":"bakery/store","role":%q,"until":%q%s}`, role, expires.Format(time.RFC3339), prefix)
+		check(os.WriteFile(file, []byte(policy), 0600))
+		admin("secrets", "generate", path, "--type", "ed25519", "--tuf", file)
+		admin("server", "resources", "add", "--tuf", role, path, "1")
+		cmd := exec.CommandContext(ctx, bin, "crypto", "public-key", path, "1")
+		cmd.Env = host
+		data, err := cmd.Output()
+		check(err)
+		check(os.WriteFile(filepath.Join(dir, role+".pem"), data, 0600))
+		block, _ := pem.Decode(data)
+		if block == nil {
+			t.Fatal("missing public key")
+		}
+		key, err := x509.ParsePKIXPublicKey(block.Bytes)
+		check(err)
+		k, err := metadata.KeyFromPublicKey(key)
+		check(err)
+		check(root.Signed.AddKey(k, role))
+	}
+	signer, err := signature.LoadED25519Signer(private)
+	check(err)
+	_, err = root.Sign(signer)
+	check(err)
+	anchor, err := root.ToBytes(false)
+	check(err)
+	pair, ca := directTLS(t)
+	origin := startDirect(t, ctx, bin, append(host, "CLAVIGO_OPERATOR_FILE="+dir+"/operator.json"), pair, roles...)
+	worker := pairClient(t, ctx, bin, host, origin, ca, "worker")
+	desk := pairClient(t, ctx, bin, host, origin, ca, "desk")
+	admin("server", "machines", "permissions", "desk", "--operator")
+	d := deployment{binary: bin, key: bearer}
+	sign := func(role string, doc any) []metadata.Signature {
+		t.Helper()
+		message, err := cjson.EncodeCanonical(doc)
+		check(err)
+		file := filepath.Join(dir, "review-"+role)
+		check(os.WriteFile(file, message, 0600))
+		cmd := exec.CommandContext(ctx, bin, "crypto", "sign", role, filepath.Join(dir, role+".pem"))
+		cmd.Env = worker
+		cmd.Stdin = bytes.NewReader(message)
+		sig, diagnostic, err := d.approvedCommand(t, cmd, func(link string) {
+			text, err := runTerminal(t, bin, desk, password, file+"\nsign", "access", "review", strings.TrimPrefix(link, "clavigo access review "))
+			check(err)
+			if !strings.Contains(text, "TUF bakery/store · "+role+" · metadata v1") {
+				t.Fatal("missing purpose in terminal review")
+			}
+		})
+		if err != nil {
+			t.Fatal(err, diagnostic)
+		}
+		return []metadata.Signature{{KeyID: root.Signed.Roles[role].KeyIDs[0], Signature: []byte(sig)}}
+	}
+	body := []byte("disposable package")
+	const name = "store_probe.txt"
+	targets := metadata.Targets(expires)
+	targets.Signed.UnrecognizedFields = map[string]any{"repository": "bakery/store"}
+	targets.Signed.Targets[name], err = metadata.TargetFile().FromBytes(name, body, "sha256")
+	check(err)
+	targets.Signatures = sign("targets", targets.Signed)
+	targetBytes, err := targets.ToBytes(false)
+	check(err)
+	ref := func(data []byte) *metadata.MetaFiles {
+		digest := sha256.Sum256(data)
+		return &metadata.MetaFiles{Version: 1, Length: int64(len(data)), Hashes: metadata.Hashes{"sha256": digest[:]}}
+	}
+	snapshot := metadata.Snapshot(expires)
+	snapshot.Signed.UnrecognizedFields = map[string]any{"repository": "bakery/store"}
+	snapshot.Signed.Meta["targets.json"] = ref(targetBytes)
+	snapshot.Signatures = sign("snapshot", snapshot.Signed)
+	snapshotBytes, err := snapshot.ToBytes(false)
+	check(err)
+	timestamp := metadata.Timestamp(expires)
+	timestamp.Signed.UnrecognizedFields = map[string]any{"repository": "bakery/store"}
+	timestamp.Signed.Meta["snapshot.json"] = ref(snapshotBytes)
+	timestamp.Signatures = sign("timestamp", timestamp.Signed)
+	timestampBytes, err := timestamp.ToBytes(false)
+	check(err)
+	files := map[string][]byte{"/timestamp.json": timestampBytes, "/1.snapshot.json": snapshotBytes, "/1.targets.json": targetBytes}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, ok := files[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(data)
+	}))
+	defer server.Close()
+	cfg, err := config.New(server.URL+"/", anchor)
+	check(err)
+	cfg.LocalMetadataDir = t.TempDir()
+	cfg.LocalTargetsDir = t.TempDir()
+	u, err := updater.New(cfg)
+	check(err)
+	check(u.Refresh())
+	info, err := u.GetTargetInfo(name)
+	check(err)
+	check(info.VerifyLengthHashes(body))
+}

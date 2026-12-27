@@ -181,6 +181,9 @@ func terminalDecision(tty io.ReadWriter, v reviewDetails) (url.Values, error) {
 		}
 	}
 	if s := v.Signing; s != nil {
+		if s.Purpose != "" {
+			fmt.Fprintln(tty, s.Purpose)
+		}
 		fmt.Fprintf(tty, "Detached Ed25519 signature · %q · version %d\nPublic key (PEM body): %s\nMessage: %d bytes · SHA-256 %s\n", v.Path, v.Version, s.PublicKey, s.Bytes, s.SHA256)
 	} else {
 		fmt.Fprintf(tty, "Credential: %q · %s · version %d\n", v.Path, v.Field, v.Version)

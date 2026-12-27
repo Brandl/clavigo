@@ -197,6 +197,27 @@ A different receipt must fail. Trust the public key independently: a valid signa
 
 On an explicit broker, register the binding on the vault host and serve it with `clavigo server start receipts` and [terminal review](README.md#operator-authentication). Use a private socket or [direct connection](DIRECT.md), not an API gateway. Deliver only the authenticated public key to the requester. To switch versions, remove the old resource, explicitly bind the new version and restart the broker. Rotation, retirement or revocation blocks outstanding signatures, not verification of old ones.
 
+### Restrict a disposable key to one TUF role
+
+Suppose a bakery publishes a small inventory tool. A key that signs its update metadata must not also sign receipts. In a disposable vault, create `targets.json` outside the checkout. Replace `UNTIL` with a future UTC time within 90 days, in `YYYY-MM-DDTHH:MM:SSZ` format.
+
+```json
+{"repository":"bakery/store","role":"targets","prefix":"store_","until":"UNTIL"}
+```
+
+```sh
+clavigo secrets generate bakery/targets --type ed25519 --tuf targets.json
+clavigo secrets inspect bakery/targets
+clavigo server resources add --tuf packages bakery/targets 1
+clavigo crypto public-key bakery/targets 1 > targets.pem
+```
+
+`--sign` cannot bind this key. Use separate policy files and keys for `snapshot` and `timestamp`, omitting `prefix`. There is no online `root` role. Rotation requires `secrets rotate PATH --tuf POLICY` with the same repository, role and prefix, plus a new binding and independent authorization of the new public key. The deadline stops new signatures; it does not invalidate existing metadata or remove a key from the trusted root.
+
+Use the same `crypto sign` and `access review` workflow as for receipts, with the canonical TUF `signed` object as input. For remote approval, use a different paired machine. The broker checks the signed `repository` extension, role, spec version used by the bundled go-tuf, increasing metadata version, UTC expiration and SHA-256 file records. Targets must use flat names with the approved prefix and no delegations. Snapshot and timestamp each reference one child with a version, length and digest. Maximum lifetimes are 90 days for targets, 14 days for snapshot and 48 hours for timestamp.
+
+Check the build, repository, commit and exact content independently. The signed repository field is not proof of who built an artifact. Signing consumes the version even if collection fails. Inspect the audit before proceeding. After recovery, reconcile versions with independent published records before authorizing replacement keys. See the [disposable three-role test](../integration/tuf_sign_test.go).
+
 ## Store and rotate
 
 ```sh

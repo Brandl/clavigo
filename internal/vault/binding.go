@@ -109,7 +109,7 @@ func (v *vault) binding(name string) (*Binding, error) {
 	}
 	if version, ok := strings.CutPrefix(r.target, signTarget); ok {
 		r.signVersion, err = strconv.Atoi(version)
-		if err != nil || r.signVersion < 1 || strconv.Itoa(r.signVersion) != version || r.field != "" {
+		if err != nil || r.signVersion < 1 || strconv.Itoa(r.signVersion) != version || r.field != "" && r.field != "tuf" {
 			return nil, errors.New("invalid signing binding")
 		}
 	} else if r.API() && !strings.HasPrefix(r.target, "api+") {

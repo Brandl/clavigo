@@ -58,7 +58,7 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
 - [ ] Keep release keys out of generic detached signing. Enforce the repository, TUF role, version and delegated target paths before signing canonical metadata. Test those limits with an independent updater.
 - [ ] Use Clavigo to sign its own releases only after independent review and recovery testing.
   - [x] ~~Check independent TUF metadata and root rotation with Go 1.27.5 and go-tuf v2.6.0.~~ (6d729c9)
-  - [ ] Select platform archives from verified TUF targets and persist authenticated root rotations and timestamp versions across restarts.
+  - [x] ~~Select platform archives from verified TUF targets and persist authenticated root rotations and timestamp versions across restarts.~~ (2cf7878)
   - [ ] Keep the root of trust offline. Verify initial trust independently and rehearse revocation, compromise recovery and offline verification.
   - [ ] Authenticate GitHub Actions through OIDC bound to the repository, workflow and release tag. Keep private keys out of CI.
   - [ ] Bootstrap the signer independently from reviewed source. Support one vault for application secrets and managed keys with distinct permissions. Do not update the signer through the channel it signs.

@@ -8,8 +8,10 @@ import (
 	"testing"
 )
 
+const dropTUF = `DROP TABLE tuf_versions; DROP TABLE tuf_keys;`
+
 func TestUpgradePairedMachines(t *testing.T) {
-	for _, version := range []string{"6", "7"} {
+	for _, version := range []string{"6", "7", "8"} {
 		t.Run(version, func(t *testing.T) { upgradePairedMachines(t, version) })
 	}
 }
@@ -26,7 +28,10 @@ func upgradePairedMachines(t *testing.T, version string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	drop := `DROP TABLE operator_devices;`
+	drop := dropTUF
+	if version != "8" {
+		drop += `DROP TABLE operator_devices;`
+	}
 	if version == "6" {
 		drop += `DROP TABLE gateway_names;`
 	}
@@ -35,6 +40,13 @@ func upgradePairedMachines(t *testing.T, version string) {
  INSERT INTO machine_tokens VALUES ('store',zeroblob(32));`)
 	if err != nil {
 		t.Fatal(err)
+	}
+	want := 0
+	if version == "8" {
+		if _, err = v.db.Exec(`INSERT INTO operator_devices VALUES('owner','store')`); err != nil {
+			t.Fatal(err)
+		}
+		want = 1
 	}
 	v.db.Close()
 	file, err := UpdateSchema()
@@ -50,8 +62,8 @@ func upgradePairedMachines(t *testing.T, version string) {
 	if err := v.db.QueryRow(`SELECT count(*) FROM machines JOIN machine_tokens USING(name) WHERE name='store' AND management='shipping' AND revoked=0`).Scan(&n); err != nil || n != 1 {
 		t.Fatal("lost paired machine", err)
 	}
-	if err := v.db.QueryRow(`SELECT count(*) FROM operator_devices`).Scan(&n); err != nil || n != 0 {
-		t.Fatal("upgrade granted operator permission", err)
+	if err := v.db.QueryRow(`SELECT count(*) FROM operator_devices`).Scan(&n); err != nil || n != want {
+		t.Fatal("upgrade changed operator permission", err)
 	}
 }
 
@@ -67,7 +79,7 @@ func TestUpgradeFromFive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.db.Exec(`DROP TABLE operator_devices; DROP TABLE gateway_names; DROP TABLE pairings; DROP TABLE machine_tokens; PRAGMA user_version=5;
+	if _, err := v.db.Exec(dropTUF + `DROP TABLE operator_devices; DROP TABLE gateway_names; DROP TABLE pairings; DROP TABLE machine_tokens; PRAGMA user_version=5;
 		INSERT INTO machines(name,certificate,management,auditor) VALUES('shop',X'00','bakery',1)`); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +126,7 @@ func TestSchemaUpdate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := v.db.Exec(`DROP TABLE operator_devices; DROP TABLE gateway_names; DROP TABLE pairings; DROP TABLE machine_tokens; DROP TABLE managed_keys; DROP TABLE project_grants; DROP TABLE machines; PRAGMA user_version=3`); err != nil {
+	if _, err := v.db.Exec(dropTUF + `DROP TABLE operator_devices; DROP TABLE gateway_names; DROP TABLE pairings; DROP TABLE machine_tokens; DROP TABLE managed_keys; DROP TABLE project_grants; DROP TABLE machines; PRAGMA user_version=3`); err != nil {
 		t.Fatal(err)
 	}
 	v.db.Close()

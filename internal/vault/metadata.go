@@ -121,14 +121,15 @@ func showSecrets(db reader, out io.Writer, action, path string, asJSON bool) err
 func inspectSecret(db reader, out io.Writer, path string, asJSON bool) error {
 	var s struct {
 		summary
-		ID             string   `json:"id"`
-		Description    string   `json:"description"`
-		Fields         []string `json:"fields"`
-		Resources      []string `json:"resources"`
-		Pinned         int      `json:"pinned_grants"`
-		Following      int      `json:"following_grants"`
-		LastDisclosure string   `json:"last_project_disclosure,omitempty"`
-		Type           string   `json:"type"`
+		ID             string     `json:"id"`
+		Description    string     `json:"description"`
+		Fields         []string   `json:"fields"`
+		Resources      []string   `json:"resources"`
+		Pinned         int        `json:"pinned_grants"`
+		Following      int        `json:"following_grants"`
+		LastDisclosure string     `json:"last_project_disclosure,omitempty"`
+		Type           string     `json:"type"`
+		TUF            *tufPolicy `json:"tuf,omitempty"`
 	}
 	var names, resources []byte
 	err := db.QueryRow(`WITH permissions(secret,follow) AS (
@@ -150,6 +151,13 @@ func inspectSecret(db reader, out io.Writer, path string, asJSON bool) error {
 	s.Type = "opaque"
 	if s.KeyState != "" {
 		s.Type = "ed25519"
+		policy, e := policyFor(db, s.ID, s.Version)
+		if e != nil {
+			return e
+		}
+		if policy.Role != "" {
+			s.TUF = &policy
+		}
 	}
 	if err != nil {
 		return err
@@ -169,6 +177,9 @@ func inspectSecret(db reader, out io.Writer, path string, asJSON bool) error {
 	}
 	if s.KeyState != "" {
 		_, err := fmt.Fprintf(out, "Path: %s\nType: Ed25519\nVersion: %d (%s)\nPrivate key export: disabled\nSigning resources: %s\n", s.Path, s.Version, s.KeyState, bindings)
+		if err == nil && s.TUF != nil {
+			_, err = fmt.Fprintln(out, "TUF policy:", s.TUF.encoded())
+		}
 		return err
 	}
 	fmt.Fprintf(out, "Path: %s\nVersion: %d (%s)\nFields: %s\n", s.Path, s.Version, s.state(), strings.Join(s.Fields, ", "))

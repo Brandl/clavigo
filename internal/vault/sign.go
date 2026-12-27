@@ -23,41 +23,49 @@ import (
 // never transfers a signing resource to the replacement key.
 const signTarget = "ed25519:"
 
-func (v *vault) bindSigner(name, path, version string) error {
+func (v *vault) bindSigner(name, path, version string, restricted bool) error {
 	n, err := strconv.Atoi(version)
 	if !credential.ValidName(name) || !validPath(path) || err != nil || n < 1 || strconv.Itoa(n) != version {
-		return errors.New("usage: clavigo server resources add --sign NAME PATH VERSION")
+		return errors.New("usage: clavigo server resources add (--sign|--tuf) NAME PATH VERSION")
 	}
 	return v.write(func(tx *sql.Tx) error {
-		var secret string
+		var secret, field string
+		mode := "detached"
+		if restricted {
+			field, mode = "tuf", "tuf"
+		}
 		err := tx.QueryRow(`INSERT INTO resources(name,revision,secret,field,target)
- SELECT ?,?,s.id,'',? FROM secrets s JOIN managed_keys k ON k.secret=s.id AND k.version=s.version, vault
+ SELECT ?,?,s.id,?,? FROM secrets s JOIN managed_keys k ON k.secret=s.id AND k.version=s.version, vault
  WHERE s.path=? AND s.deleted=0 AND s.version=? AND k.state='active' AND needs_review=0
- RETURNING secret`, name, rand.Text(), signTarget+version, path, n).Scan(&secret)
+ AND EXISTS(SELECT 1 FROM tuf_keys WHERE secret=s.id AND version=s.version)=?
+ RETURNING secret`, name, rand.Text(), field, signTarget+version, path, n, restricted).Scan(&secret)
 		if err == sql.ErrNoRows {
-			return errors.New("expected an active managed Ed25519 key version in an activated vault")
+			return errors.New("expected an active managed Ed25519 key version in an activated vault; use --tuf for restricted keys only")
 		}
 		if err != nil {
 			return err
 		}
-		return (auditDetail{Mode: "detached", SecretID: secret, Version: n}).record(tx, "bind", name, "operator")
+		return (auditDetail{Mode: mode, SecretID: secret, Version: n}).record(tx, "bind", name, "operator")
 	})
 }
 
 // The broker holds the original bytes until the request is consumed or expires.
 // Neither the review interface nor the collecting client can replace them.
 type SignatureRequest struct {
-	binding *Binding
-	actor   scope.Context
-	public  ed25519.PublicKey
-	message []byte
-	path    string
-	digest  string
+	binding  *Binding
+	actor    scope.Context
+	public   ed25519.PublicKey
+	message  []byte
+	path     string
+	digest   string
+	policy   tufPolicy
+	document tufDocument
 }
 
 // SignatureReview is a copy. The public key is the body of the exported PEM.
 type SignatureReview struct {
 	PublicKey, SHA256 string
+	Purpose           string `json:",omitempty"`
 	Bytes             int
 }
 
@@ -72,6 +80,16 @@ func (r *Binding) RequestSignature(c scope.Context, public, message []byte) (*Si
 		return nil, err
 	}
 	q.path = path
+	q.policy, err = policyFor(r.db, r.secret, r.signVersion)
+	if err != nil || (q.policy.Role != "") != (r.field == "tuf") {
+		return nil, ErrPermission
+	}
+	if q.policy.Role != "" {
+		q.document, err = q.policy.validate(q.message)
+		if err != nil || q.checkPolicy(r.db) != nil {
+			return nil, ErrPermission
+		}
+	}
 	return q, nil
 }
 
@@ -79,7 +97,11 @@ func (q *SignatureRequest) Key() (string, int) { return q.path, q.binding.signVe
 
 func (q *SignatureRequest) Review() SignatureReview {
 	der, _ := x509.MarshalPKIXPublicKey(q.public)
-	return SignatureReview{PublicKey: base64.StdEncoding.EncodeToString(der), SHA256: q.digest, Bytes: len(q.message)}
+	var purpose string
+	if q.policy.Role != "" {
+		purpose = fmt.Sprintf("TUF %s · %s · metadata v%d · expires %s · signing deadline %s", q.policy.Repository, q.policy.Role, q.document.Version, q.document.Expires, q.policy.Until)
+	}
+	return SignatureReview{Purpose: purpose, PublicKey: base64.StdEncoding.EncodeToString(der), SHA256: q.digest, Bytes: len(q.message)}
 }
 
 func (q *SignatureRequest) current(db reader) (string, error) {
@@ -94,6 +116,10 @@ func (q *SignatureRequest) current(db reader) (string, error) {
 
 func (q *SignatureRequest) record(tx *sql.Tx, id, action string, until time.Time) error {
 	d := auditDetail{Mode: "detached", SecretID: q.binding.secret, Version: q.binding.signVersion, SHA256: q.digest, Expires: auditExpiry(until)}
+	if q.policy.Role != "" {
+		d.Mode = "tuf"
+		d.Subject = fmt.Sprintf("%s/%s@%d", q.policy.Repository, q.policy.Role, q.document.Version)
+	}
 	return d.record(tx, action, q.binding.name+"/"+id, q.actor.Recipient())
 }
 
@@ -102,7 +128,11 @@ func (q *SignatureRequest) check(tx *sql.Tx, until time.Time) error {
 	if err != nil || path != q.path || active(tx, q.actor) != nil || !time.Now().Before(until) {
 		return ErrPermission
 	}
-	return nil
+	policy, err := policyFor(tx, q.binding.secret, q.binding.signVersion)
+	if err != nil || policy != q.policy {
+		return ErrPermission
+	}
+	return q.checkPolicy(tx)
 }
 
 // A grant exists only in the broker's pending queue. A restore or restart
@@ -116,6 +146,9 @@ type SignatureGrant struct {
 
 func (q *SignatureRequest) Decide(reviewer *Reviewer, id string, allow bool, until time.Time) (*SignatureGrant, error) {
 	err := q.binding.write(func(tx *sql.Tx) error {
+		if allow && q.policy.Role != "" && reviewer != nil && reviewer.Device == q.actor.Machine {
+			return ErrPermission
+		}
 		if err := reviewer.record(tx, q.binding.name+"/"+id); err != nil {
 			return err
 		}
@@ -149,14 +182,17 @@ func (g *SignatureGrant) Sign(ctx context.Context, actor scope.Context) ([]byte,
 		if err := tx.QueryRow(`SELECT ciphertext FROM versions WHERE secret=? AND version=?`, r.secret, r.signVersion).Scan(&sealed); err != nil {
 			return err
 		}
-		seed, err := r.box.Open(nil, nil, sealed, managedLabel(r.secret, r.signVersion, q.public))
+		seed, err := r.box.Open(nil, nil, sealed, q.policy.label(r.secret, r.signVersion, q.public))
 		defer clear(seed)
 		if err != nil || len(seed) != ed25519.SeedSize {
 			return errors.New("managed key unavailable")
 		}
 		private := ed25519.NewKeyFromSeed(seed)
 		defer clear(private)
-		if !bytes.Equal(private[ed25519.SeedSize:], q.public) || ctx.Err() != nil || !time.Now().Before(until) {
+		if err := q.advance(tx); err != nil {
+			return err
+		}
+		if !bytes.Equal(private[ed25519.SeedSize:], q.public) || ctx.Err() != nil || !time.Now().Before(until) || !q.withinPolicy(time.Now()) {
 			return ErrPermission
 		}
 		signature = ed25519.Sign(private, q.message)

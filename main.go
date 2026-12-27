@@ -69,7 +69,7 @@ func commandHelp(command string) error {
 	fmt.Println(strings.Join(lines, "\n"))
 	switch command {
 	case "update":
-		fmt.Println("\nCheck or install a signed release. --database applies only the installed binary's local vault migrations. Stop the broker first. --check makes no changes.")
+		fmt.Println("\nCheck or install a signed release. --database applies only the installed binary's local vault migrations. Stop the broker first. --check never installs or migrates, but retains verified update metadata.")
 	case "connect":
 		fmt.Println("\nPair with a trusted direct broker. Show the code to a vault administrator for clavigo server machines approve CODE. Defaults to the short hostname. Generates a private machine key and bearer locally; pairing grants no permissions. Never replaces an existing setup.\nFor a separate API gateway, supply absolute paths to existing owner-only credentials instead.")
 	case "server machines", "server machines approve":
@@ -83,11 +83,11 @@ func commandHelp(command string) error {
 	case "crypto public-key":
 		fmt.Println("\nPrint a public key in PEM format on the vault host. Check the version state with secrets history.")
 	case "server resources add":
-		fmt.Println("\n--sign binds one active Ed25519 version for detached signatures. Use a disposable key, never a release key. Serving the resource enables requests, not permission to sign.")
+		fmt.Println("\n--sign binds a general-purpose Ed25519 version. --tuf binds only a version generated with a TUF policy. Serving a resource enables requests, not permission to sign.")
 	case "access review":
 		fmt.Println("\nAuthenticate on the host or a paired terminal with --operator permission. For a signature, compare the key and supply the absolute path of an independently reviewed file before typing sign.")
 	case "secrets generate", "secrets rotate", "secrets retire", "secrets revoke":
-		fmt.Println("\nHost administration only. Rotation generates a new key and retires the previous version. Retirement and revocation cannot be undone. Private keys cannot be borrowed.")
+		fmt.Println("\nHost administration only. Rotation generates a new key and retires the previous version. Retirement and revocation cannot be undone. Private keys cannot be borrowed. For a restricted TUF role use --tuf POLICY on generation and rotation; see docs/VAULT.md.")
 	case "secrets scan":
 		fmt.Println("\nRead dotenv files and manifest references offline. Report duplicate values, conflicting names and skipped files without showing values.")
 	case "secrets check":
