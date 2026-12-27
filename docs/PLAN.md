@@ -16,6 +16,11 @@ A developer should be able to run one vault, pair devices and review a request f
   - [ ] Record the requester, operator, device and outcome separately. Distinguish self-confirmation from independent approval. Keep the offline release root outside ordinary administration.
 - [ ] Extend the same identities and checks when teams need them. Add named operators, scoped delegation, SSO or passkeys, and multiple approvals without changing how applications consume credentials. Do not require tenants, roles or approval hierarchies for personal use.
 
+## Release footprint
+
+- [x] ~~Measure executable and archive sizes for every target, and Linux AMD64 CLI and broker usage on every package build. Generate a short changelog digest and retain raw samples.~~ (05537dd)
+  - [ ] Verify the first hosted report and include its digest in the matching release notes. Compare regressions on equivalent hardware before setting budgets.
+
 ## First alpha release
 
 - [x] ~~Require a patched Go toolchain and include the Apache 2.0 license and third-party notices in the release configuration.~~ (96181cc)
