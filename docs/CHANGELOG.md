@@ -13,7 +13,7 @@
 - Register one version for [detached test signatures](VAULT.md#sign-a-test-receipt-without-sharing-the-key) with `server resources add --sign`. Each `crypto sign` request requires terminal review. `crypto verify` works offline. Release signing remains on hold.
 - Backups retain public key history but exclude managed private keys. Restore marks all recovered key versions revoked, including versions active when the backup was taken.
 - Pairing requires terminal confirmation of the name and fingerprint. Configured gateway and Unix client names become reserved at startup.
-- `server machines permissions NAME --owner-device` marks a paired device as eligible for separate owner authentication. The flag alone grants no administrative access. Remote review is not enabled yet.
+- `server machines permissions NAME --operator` allows operator authentication from a paired machine. The flag alone grants no administrative access. Remote review is not enabled yet.
 - Schema 8 accepts [explicit offline upgrades](RELEASES.md#upgrade-a-vault) from schemas 3–7. Revoke active manual enrollments with the original binary first. Keep the matching original executable and key for recovery.
 
 ## v0.3 — source only, not published

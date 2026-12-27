@@ -16,7 +16,7 @@ import (
 func (v *vault) machines(action string, args []string) error {
 	if action == "list" && len(args) == 0 {
 		return v.printRows(`SELECT json_object('name',name,'manage',management,'audit',auditor,
- 'owner_device',EXISTS(SELECT 1 FROM operator_devices WHERE operator='owner' AND machine=machines.name),
+ 'operator',EXISTS(SELECT 1 FROM operator_devices WHERE operator='owner' AND machine=machines.name),
  'revoked',revoked) FROM machines ORDER BY name`)
 	}
 	if action == "approve" && len(args) == 1 {
@@ -32,7 +32,7 @@ func (v *vault) machines(action string, args []string) error {
 		flags.SetOutput(io.Discard)
 		manage := flags.String("manage", "", "")
 		audit := flags.Bool("audit", false, "")
-		owner := flags.Bool("owner-device", false, "")
+		operator := flags.Bool("operator", false, "")
 		if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || *manage != "" && !validPath(*manage) {
 			return errors.New(Usage)
 		}
@@ -42,7 +42,7 @@ func (v *vault) machines(action string, args []string) error {
 				AND EXISTS(SELECT 1 FROM vault WHERE needs_review=0) RETURNING name`, *manage, *audit, name).Scan(&found); err != nil {
 				return err
 			}
-			if err := ownerDevice(tx, name, *owner); err != nil {
+			if err := setOperatorPermission(tx, name, *operator); err != nil {
 				return err
 			}
 			return event(tx, "machine-permissions", name, "operator")
@@ -53,7 +53,7 @@ func (v *vault) machines(action string, args []string) error {
 			if err := tx.QueryRow(`UPDATE machines SET revoked=1 WHERE name=? AND revoked=0 RETURNING name`, name).Scan(&found); err != nil {
 				return err
 			}
-			if err := ownerDevice(tx, name, false); err != nil {
+			if err := setOperatorPermission(tx, name, false); err != nil {
 				return err
 			}
 			for _, q := range []string{`DELETE FROM sessions WHERE client=?`, `DELETE FROM api_grants WHERE client=?`, `DELETE FROM project_grants WHERE machine=?`} {
@@ -68,10 +68,10 @@ func (v *vault) machines(action string, args []string) error {
 }
 
 // Changing eligibility never changes the operator credential or unlocks a vault.
-func ownerDevice(tx *sql.Tx, name string, enable bool) error {
-	query, action := `DELETE FROM operator_devices WHERE machine=? AND operator='owner'`, "remove-owner-device"
+func setOperatorPermission(tx *sql.Tx, name string, enable bool) error {
+	query, action := `DELETE FROM operator_devices WHERE machine=? AND operator='owner'`, "disable-operator-login"
 	if enable {
-		query, action = `INSERT INTO operator_devices(operator,machine) VALUES('owner',?) ON CONFLICT DO NOTHING`, "add-owner-device"
+		query, action = `INSERT INTO operator_devices(operator,machine) VALUES('owner',?) ON CONFLICT DO NOTHING`, "enable-operator-login"
 	}
 	result, err := tx.Exec(query, name)
 	if err != nil {

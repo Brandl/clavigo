@@ -14,7 +14,7 @@
 
 For an older binary without self-update, install the new binary separately. Stop **all** processes using the vault, including any independently managed server.
 
-Schema 8 preserves paired machines and permissions. No machine is automatically marked as an owner device.
+Schema 8 preserves paired machines and permissions. No machine automatically receives the `--operator` permission.
 
 Schema 7 keeps existing paired machines. When sharing a vault, start all configured gateway and Unix brokers before enabling pairing after upgrade. Their client names are permanently reserved on startup; the vault cannot discover offline configurations.
 

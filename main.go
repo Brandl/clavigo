@@ -75,7 +75,7 @@ func commandHelp(command string) error {
 	case "server machines", "server machines approve":
 		fmt.Println("\nOn the vault host, approve only a code verified with the requesting person. It is valid once for five minutes. Approval grants no permissions. Check the machine and certificate fingerprint before granting access.")
 	case "server machines permissions":
-		fmt.Println("\nReplace all machine permissions on the vault host. Omit all flags to clear them. --owner-device marks a trusted device for separate owner authentication; it grants no access by itself.")
+		fmt.Println("\nReplace all machine permissions on the vault host. Omit all flags to clear them.\n--operator    Allow operator authentication from this machine. The flag alone grants no administrative access.")
 	case "secrets":
 		fmt.Println("\nScan is offline. Check compares with a personal vault. List, inspect and history show metadata only.")
 	case "crypto", "crypto sign", "crypto verify":

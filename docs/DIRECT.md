@@ -97,7 +97,7 @@ clavigo vault audit --exposures
 
 `server machines permissions NAME` replaces the complete set. Include every permission you intend to retain. Omit all flags to clear them.
 
-On the vault host, `clavigo server machines permissions store --owner-device` marks a trusted workstation as eligible to present the owner’s credentials. It does not authenticate the owner, grant management, audit or disclosure rights, or authorize a session. `server machines list` shows `owner_device`. Clearing the flag or revoking the machine removes eligibility. Remote owner review is not enabled yet.
+On the vault host, `clavigo server machines permissions store --operator` allows operator authentication from that machine. It does not authenticate the operator, grant management, audit or disclosure rights, or authorize a session. `server machines list` shows `operator`. Clearing the flag or revoking the machine removes this permission. Remote operator review is not enabled yet.
 
 The optional `--audit` allows **vault-wide decrypted history**, not just the management prefix. Identity is the exact recorded actor; query a session as `session:ID`. Exposure filtering finds recorded argument matches only. Remote project launches report at most the executable basename, not arguments. A disclosure records a committed handoff, not proof the child ran. Remote reports are buffered up to 8 MiB; narrow large queries or inspect locally.
 

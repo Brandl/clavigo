@@ -51,7 +51,7 @@ func upgradePairedMachines(t *testing.T, version string) {
 		t.Fatal("lost paired machine", err)
 	}
 	if err := v.db.QueryRow(`SELECT count(*) FROM operator_devices`).Scan(&n); err != nil || n != 0 {
-		t.Fatal("upgrade assigned owner devices", err)
+		t.Fatal("upgrade granted operator permission", err)
 	}
 }
 
