@@ -122,6 +122,16 @@ func (v *vault) activate() error {
 		if n, _ := res.RowsAffected(); n != 1 {
 			return errors.New("vault is already active")
 		}
+		// A previous build may already have upgraded a legacy restore to the
+		// current schema without removing its signing authority.
+		var unsafe bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM managed_keys LEFT JOIN versions USING(secret,version)
+ WHERE state!='revoked' OR ciphertext IS NULL OR length(ciphertext)!=0)`).Scan(&unsafe); err != nil {
+			return err
+		}
+		if unsafe {
+			return errors.New("restored signing authority remains; leave this vault inactive and repeat recovery from the original backup with the current upgrade procedure")
+		}
 		return event(tx, "activate", "vault", "operator")
 	})
 }

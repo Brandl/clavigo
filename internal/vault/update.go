@@ -194,6 +194,17 @@ func UpdateSchema() (string, error) {
 		if _, err := tx.Exec(schemaSteps(from, currentSchema)); err != nil {
 			return err
 		}
+		// Early schema 5 and 6 restores kept sealed signing keys. Sanitize the
+		// restored database itself, not just its upgrade snapshot. Live keys stay put.
+		var restored bool
+		if err := tx.QueryRow(`SELECT needs_review FROM vault WHERE id=1`).Scan(&restored); err != nil {
+			return err
+		}
+		if restored {
+			if _, err := tx.Exec(clearSigningKeys); err != nil {
+				return err
+			}
+		}
 		if err := verifyLayout(tx, currentSchema); err != nil {
 			return err
 		}

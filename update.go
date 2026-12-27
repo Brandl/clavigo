@@ -42,6 +42,9 @@ func updateDatabase(args []string) error {
 		return nil
 	}
 	fmt.Printf("Local vault schema %d -> %d. This updates the database, not the executable.\n", from, to)
+	if from >= 5 {
+		fmt.Println("Only on a restore awaiting review, migration removes managed signing seeds and revokes those versions.")
+	}
 	if check {
 		return nil
 	}
