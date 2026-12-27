@@ -35,7 +35,7 @@ An OIDC approval link can appear in history or a notification preview. Opening t
 
 ## Pair only known machines
 
-Authenticate the requesting person and compare the code over a channel you trust. A name is a client claim. The code selects a waiting TLS connection, not a login or a transferable credential. `server machines approve` requires vault host administration, not just possession of the code. Review the certificate fingerprint before delegating permissions. Restrict network reachability: the broker limits pairing to 32 requests per five-minute window per vault, but a reachable client can exhaust that capacity.
+Authenticate the requesting person and compare the code over a channel you trust. A name is a client claim. The code selects a waiting TLS connection, not a login or a transferable credential. `server machines approve` requires vault host administration, not just possession of the code. Compare the machine name and certificate fingerprint before typing `pair` on the host terminal. Restrict network reachability: the broker allows 32 simultaneous requests and reserves up to 256 codes per five-minute window per vault. A reachable client can exhaust those limits.
 
 Pairing does not use or enroll a YubiKey, authenticate an operator, confer administrative access or involve an offline signing root. Protect the host administrator account independently. Host administration with the database and unlock key is not a second-person review.
 

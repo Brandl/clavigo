@@ -63,14 +63,16 @@ func runTerminal(t *testing.T, binary string, env []string, pass, input string, 
 	}
 	slave.Close()
 	// Wait for ReadPassword to disable echo before entering the test password.
-	for {
+	for pass != "" {
 		current, e := term.GetState(int(master.Fd()))
 		if e != nil || *before != *current || ctx.Err() != nil {
 			break
 		}
 		time.Sleep(time.Millisecond)
 	}
-	io.WriteString(master, pass+"\n")
+	if pass != "" {
+		io.WriteString(master, pass+"\n")
+	}
 	var output strings.Builder
 	buf := make([]byte, 1024)
 	sent := false
@@ -87,7 +89,7 @@ func runTerminal(t *testing.T, binary string, env []string, pass, input string, 
 		}
 	}
 	err = cmd.Wait()
-	if strings.Contains(output.String(), pass) {
+	if pass != "" && strings.Contains(output.String(), pass) {
 		t.Fatal("operator password echoed")
 	}
 	return output.String(), err

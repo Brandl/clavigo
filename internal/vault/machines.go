@@ -18,7 +18,7 @@ func (v *vault) machines(action string, args []string) error {
 		return v.printRows(`SELECT json_object('name',name,'manage',management,'audit',auditor,'revoked',revoked) FROM machines ORDER BY name`)
 	}
 	if action == "approve" && len(args) == 1 {
-		return v.approvePairing(args[0])
+		return v.approvePairing(args[0], reviewPairing)
 	}
 	if len(args) == 0 || !credential.ValidName(args[0]) || args[0] == "operator" {
 		return errors.New(Usage)

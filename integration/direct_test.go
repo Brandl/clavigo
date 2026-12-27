@@ -65,8 +65,18 @@ func pairClient(t *testing.T, ctx context.Context, bin string, host []string, or
 	if _, err := approve(host, "invalid"); err == nil {
 		t.Fatal("approved invalid code")
 	}
-	approval, err := approve(host, code)
-	if err != nil || !strings.Contains(string(approval), fingerprint) || !strings.Contains(string(approval), name) {
+	if _, err := approve(host, code); err == nil {
+		t.Fatal("approved without terminal review")
+	}
+	review := func(answer string) (string, error) {
+		return runTerminal(t, bin, host, "", answer, "server", "machines", "approve", code)
+	}
+	denied, err := review("deny")
+	if err == nil || !strings.Contains(denied, fingerprint) || !strings.Contains(denied, "Machine: "+name) {
+		t.Fatalf("missing identity before decision: %s", denied)
+	}
+	approval, err := review("pair")
+	if err != nil || !strings.Contains(approval, fingerprint) || !strings.Contains(approval, name) {
 		t.Fatalf("approve: %v: %s", err, approval)
 	}
 	if _, err := approve(host, code); err == nil {

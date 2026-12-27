@@ -39,7 +39,7 @@ Check the displayed short hostname and leave the command running. If the name is
 clavigo server machines approve 482-719
 ```
 
-Compare the printed name and certificate fingerprint with the workstation before granting any access. Only the original connection can finish. If interrupted after approval, check `clavigo server machines list` and revoke any unexpected or incomplete enrollment before starting again.
+Compare the displayed machine name and full certificate fingerprint with the workstation over a trusted channel **before typing `pair`**. Anything else cancels this review without approving the request. Only the original connection can finish. If interrupted after approval, check `clavigo server machines list` and revoke any unexpected or incomplete enrollment before starting again.
 
 **Workstation terminal.** After `Connected`, verify the identity, `enrolled: true` and an empty grant list. Repeat pairing independently for the second workstation. The examples below use `store` and `inventory`.
 

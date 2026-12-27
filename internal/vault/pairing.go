@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"os"
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
@@ -31,7 +32,8 @@ func (r *Binding) BeginPairing(peer *x509.Certificate) (*Pairing, error) {
 			return err
 		}
 		var available bool
-		if err := tx.QueryRow(`SELECT needs_review=0 AND (SELECT count(*) FROM pairings)<32
+		if err := tx.QueryRow(`SELECT needs_review=0 AND (SELECT count(*) FROM pairings WHERE state!='closed')<32
+            AND (SELECT count(*) FROM pairings)<256
 			AND NOT EXISTS(SELECT 1 FROM pairings WHERE name=? AND state!='closed')
 			AND NOT EXISTS(SELECT 1 FROM machines WHERE name=? OR certificate=?) FROM vault`, name, name, peer.Raw).Scan(&available); err != nil || !available {
 			return errors.New("pairing unavailable")
@@ -54,15 +56,44 @@ func (r *Binding) BeginPairing(peer *x509.Certificate) (*Pairing, error) {
 	return p, err
 }
 
-func (v *vault) approvePairing(code string) error {
+func reviewPairing(name string, fingerprint []byte) error {
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return errors.New("machine approval requires a trusted terminal")
+	}
+	defer tty.Close()
+	if _, err := fmt.Fprintf(tty, "Machine: %s\nCertificate SHA-256: %x\nCompare both with the requesting workstation. No permissions will be granted.\nType pair or deny: ", name, fingerprint); err != nil {
+		return err
+	}
+	var answer string
+	if _, err := fmt.Fscanln(tty, &answer); err != nil || answer != "pair" {
+		return errors.New("pairing not approved")
+	}
+	return nil
+}
+
+func (v *vault) approvePairing(code string, review func(string, []byte) error) error {
 	if !credential.ValidPairingCode(code) {
 		return errors.New("expected a pairing code like 482-719")
 	}
-	var name string
+	var name, id string
 	var fingerprint []byte
-	err := v.write(func(tx *sql.Tx) error {
-		err := tx.QueryRow(`UPDATE pairings SET state='approved' WHERE code=? AND state='waiting' AND expires>?
-			AND EXISTS(SELECT 1 FROM vault WHERE needs_review=0) RETURNING name,fingerprint`, code, time.Now().UnixNano()).Scan(&name, &fingerprint)
+	err := v.db.QueryRow(`SELECT id,name,fingerprint FROM pairings WHERE code=? AND state='waiting' AND expires>? AND EXISTS(SELECT 1 FROM vault WHERE needs_review=0)`, code, time.Now().UnixNano()).Scan(&id, &name, &fingerprint)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.New("pairing code unavailable, already used or expired")
+	}
+	if err != nil {
+		return err
+	}
+	if err := review(name, fingerprint); err != nil {
+		return err
+	}
+	// Do not hold the write lock during review. A recycled code must never
+	// approve another connection, even for an identical certificate.
+	err = v.write(func(tx *sql.Tx) error {
+		var approved string
+		err := tx.QueryRow(`UPDATE pairings SET state='approved' WHERE id=? AND code=? AND name=? AND fingerprint=? AND state='waiting' AND expires>?
+   AND EXISTS(SELECT 1 FROM vault WHERE needs_review=0) RETURNING name`, id, code, name, fingerprint, time.Now().UnixNano()).Scan(&approved)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errors.New("pairing code unavailable, already used or expired")
 		}
@@ -72,7 +103,7 @@ func (v *vault) approvePairing(code string) error {
 		return event(tx, "approve-pairing", name, "operator")
 	})
 	if err == nil {
-		fmt.Printf("Approved pairing for %s. Certificate SHA-256: %x\nCheck completion on the requesting machine. No permissions granted.\n", name, fingerprint)
+		fmt.Printf("Approved pairing for %s. Check completion on the requesting machine. No permissions granted.\n", name)
 	}
 	return err
 }

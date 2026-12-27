@@ -35,12 +35,17 @@ func TestPairingDecision(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	approve := func(code string) error { return r.approvePairing(code, func(string, []byte) error { return nil }) }
+	changed := begin("shipping")
+	if err := r.approvePairing(changed.Code, func(string, []byte) error { expire(changed); return nil }); err == nil {
+		t.Fatal("approved expired review")
+	}
 	digest := sha256.Sum256([]byte("fixture"))
 	first, other := begin("bakery"), begin("shop")
 	if _, err := r.BeginPairing(first.peer); err == nil {
 		t.Fatal("issued a second code for a pending name")
 	}
-	if r.FinishPairing(first, digest[:]) == nil || r.approvePairing(first.Code) != nil {
+	if r.FinishPairing(first, digest[:]) == nil || approve(first.Code) != nil {
 		t.Fatal("enrollment before approval or lost request")
 	}
 	if r.FinishPairing(other, digest[:]) == nil {
@@ -53,16 +58,16 @@ func TestPairingDecision(t *testing.T) {
 	}
 	expire(first)
 	expire(other)
-	if r.FinishPairing(first, digest[:]) == nil || r.approvePairing(other.Code) == nil {
+	if r.FinishPairing(first, digest[:]) == nil || approve(other.Code) == nil {
 		t.Fatal("expired approval accepted")
 	}
 	p := begin("inventory")
 	r.CancelPairing(p)
-	if r.approvePairing(p.Code) == nil {
+	if approve(p.Code) == nil {
 		t.Fatal("approved a disconnected request")
 	}
 	p = begin("store")
-	if err := r.approvePairing(p.Code); err != nil {
+	if err := approve(p.Code); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := filepath.Join(dir, "backup")
