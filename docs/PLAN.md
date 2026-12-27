@@ -25,7 +25,7 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
 
 ## v0.4 — Machine pairing, managed keys and signing
 
-- [ ] Pair a direct client with a one-time code and explicit vault-host approval. Keep the private key local and grant no permissions at enrollment.
+- [x] ~~Pair a direct client with a one-time code and explicit vault-host approval. Keep the private key local and grant no permissions at enrollment.~~ (62e3705)
   - [ ] Rehearse on separate disposable hosts before onboarding a workstation. Check certificate renewal, denial, revocation and interrupted pairing.
   - [ ] Review hardware-backed operator authentication separately from machine identity and offline root authority.
 
