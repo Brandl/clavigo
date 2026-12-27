@@ -2,9 +2,7 @@ package main
 
 import (
 	"bufio"
-	"crypto/ed25519"
 	"debug/buildinfo"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,10 +20,6 @@ import (
 	"golang.org/x/mod/semver"
 	"golang.org/x/sys/unix"
 )
-
-// Release builds pin the publisher key at link time. Never accept a key
-// supplied by a release server, an environment variable or the checkout.
-var releaseKey string
 
 func update(args []string) error {
 	if len(args) > 0 && args[0] == "--database" {
@@ -46,32 +40,19 @@ func update(args []string) error {
 		return errors.New("self-update requires a tagged release build; use update --database for a local schema update")
 	}
 	current := info.Main.Version
-	key, err := hex.DecodeString(releaseKey)
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		return errors.New("no embedded release signing key; refusing self-update")
+	if *channel == "" && semver.Prerelease(current) != "" {
+		*channel = "alpha"
 	}
-	if *target == "" {
-		if *channel == "" && semver.Prerelease(current) != "" {
-			*channel = "alpha"
-		}
-		*target, err = release.Latest(current, *channel)
-		if err != nil {
-			return err
-		}
+	m, err := release.Lookup(current, *channel, *target)
+	if err != nil {
+		return err
 	}
-	if !release.Valid(*target) || semver.Compare(*target, current) < 0 {
-		return errors.New("expected a release tag no older than the installed version")
-	}
-	if *target == current {
+	if m.Version == current {
 		if *asJSON {
 			return json.NewEncoder(os.Stdout).Encode(map[string]string{"current": current, "target": current})
 		}
 		fmt.Println("Already current:", current)
 		return nil
-	}
-	m, err := release.Lookup(*target, key)
-	if err != nil {
-		return err
 	}
 	schema, err := installedSchema()
 	if err != nil {

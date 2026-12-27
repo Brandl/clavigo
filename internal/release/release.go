@@ -1,16 +1,11 @@
-// Package release verifies the publisher's signed update manifest before
-// downloading or unpacking an executable. GitHub only supplies discovery.
+// Package release selects authenticated TUF targets and checks packaged Go executables.
 package release
 
 import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"crypto/ed25519"
-	"crypto/sha256"
 	"debug/buildinfo"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/theupdateframework/go-tuf/v2/metadata"
 	"golang.org/x/mod/semver"
 )
 
@@ -31,7 +27,7 @@ func Valid(version string) bool { return tag.MatchString(version) && semver.IsVa
 
 func fetch(url string, limit int64) ([]byte, error) {
 	client := http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{DisableCompression: true}, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) > 4 || req.URL.Scheme != "https" || req.URL.User != nil || !strings.HasSuffix(req.URL.Hostname(), ".githubusercontent.com") {
+		if strings.HasPrefix(url, metadataURL) || len(via) > 4 || req.URL.Scheme != "https" || req.URL.User != nil || !strings.HasSuffix(req.URL.Hostname(), ".githubusercontent.com") {
 			return errors.New("unexpected release redirect")
 		}
 		return nil
@@ -43,7 +39,7 @@ func fetch(url string, limit int64) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("release host returned HTTP %d", resp.StatusCode)
+		return nil, responseError(url, resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || int64(len(data)) > limit {
@@ -52,79 +48,31 @@ func fetch(url string, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-func Latest(current, channel string) (string, error) {
-	data, err := fetch("https://api.github.com/repos/"+repo+"/releases?per_page=100", 8<<20)
-	if err != nil {
-		return "", err
-	}
-	var list []struct {
-		Tag        string `json:"tag_name"`
-		Draft      bool
-		Prerelease bool
-	}
-	if json.Unmarshal(data, &list) != nil {
-		return "", errors.New("invalid release list")
-	}
-	latest := current
-	for _, r := range list {
-		if !r.Draft && Valid(r.Tag) && (channel == "alpha" || !r.Prerelease && semver.Prerelease(r.Tag) == "") && semver.Compare(r.Tag, latest) > 0 {
-			latest = r.Tag
-		}
-	}
-	return latest, nil
-}
-
 type Manifest struct {
-	Version  string            `json:"version"`
-	Schema   int               `json:"schema"`
-	Minimum  int               `json:"minimum_schema"`
-	Archives map[string]string `json:"archives"`
+	Version string `json:"version"`
+	Schema  int    `json:"schema"`
+	Minimum int    `json:"minimum_schema"`
+	OS      string `json:"os"`
+	Arch    string `json:"arch"`
+	target  *metadata.TargetFiles
 }
 
 func (m Manifest) name() string {
 	return fmt.Sprintf("clavigo_%s_%s_%s.tar.gz", strings.TrimPrefix(m.Version, "v"), runtime.GOOS, runtime.GOARCH)
 }
-func base(version string) string {
-	return "https://github.com/" + repo + "/releases/download/" + version + "/"
-}
-func Lookup(version string, key ed25519.PublicKey) (Manifest, error) {
-	if !Valid(version) {
-		return Manifest{}, errors.New("invalid release tag")
-	}
-	data, err := fetch(base(version)+"update.json", 16384)
-	if err != nil {
-		return Manifest{}, err
-	}
-	sig, err := fetch(base(version)+"update.sig", ed25519.SignatureSize)
-	if err != nil {
-		return Manifest{}, err
-	}
-	return verify(version, key, data, sig)
-}
-func verify(version string, key ed25519.PublicKey, data, sig []byte) (Manifest, error) {
-	var m Manifest
-	if len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, data, sig) {
-		return m, errors.New("release signature verification failed")
-	}
-	if json.Unmarshal(data, &m) != nil || m.Version != version || m.Minimum < 3 || m.Schema < m.Minimum {
-		return Manifest{}, errors.New("invalid signed release metadata")
-	}
-	digest, err := hex.DecodeString(m.Archives[m.name()])
-	if err != nil || len(digest) != sha256.Size {
-		return Manifest{}, errors.New("missing target digest")
-	}
-	return m, nil
-}
 func (m Manifest) Download() ([]byte, error) {
-	archive, err := fetch(base(m.Version)+m.name(), 64<<20)
+	if m.target == nil || !Valid(m.Version) {
+		return nil, errors.New("missing verified update target")
+	}
+	archive, err := fetch("https://github.com/"+repo+"/releases/download/"+m.Version+"/"+m.name(), m.target.Length)
 	if err != nil {
 		return nil, err
 	}
 	return m.unpack(archive)
 }
 func (m Manifest) unpack(archive []byte) ([]byte, error) {
-	if fmt.Sprintf("%x", sha256.Sum256(archive)) != m.Archives[m.name()] {
-		return nil, errors.New("archive checksum mismatch")
+	if m.target == nil || m.target.VerifyLengthHashes(archive) != nil {
+		return nil, errors.New("archive length or checksum mismatch")
 	}
 	gz, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {

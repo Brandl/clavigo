@@ -4,14 +4,10 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -57,18 +53,13 @@ func TestSignedArchive(t *testing.T) {
 	if err := gz.Close(); err != nil {
 		t.Fatal(err)
 	}
-	m := Manifest{Version: version, Schema: 4, Minimum: 3}
-	m.Archives = map[string]string{m.name(): fmt.Sprintf("%x", sha256.Sum256(archive.Bytes()))}
-	data, err := json.Marshal(m)
+	m := Manifest{Version: version, Schema: 4, Minimum: 3, OS: runtime.GOOS, Arch: runtime.GOARCH}
+	anchor, source := testRepository(t, m, archive.Bytes())
+	targets, err := refresh(filepath.Join(t.TempDir(), "state"), anchor, source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sig := ed25519.Sign(key, data)
-	checked, err := verify(version, pub, data, sig)
+	checked, err := selectTarget("v0.1.0", "alpha", version, targets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,12 +67,17 @@ func TestSignedArchive(t *testing.T) {
 	if err != nil || !bytes.Equal(got, executable) {
 		t.Fatal("verified binary", err)
 	}
-	if _, err := verify("v0.4.0", pub, data, sig); err == nil {
+	if _, err := selectTarget("v0.1.0", "", "v0.4.0", targets); err == nil {
 		t.Fatal("accepted replay for another version")
 	}
-	sig[0] ^= 1
-	if _, err := verify(version, pub, data, sig); err == nil {
-		t.Fatal("accepted bad signature")
+	if _, err := selectTarget("v0.4.0", "", version, targets); err == nil {
+		t.Fatal("accepted downgrade")
+	}
+	if stable, err := selectTarget("v0.1.0", "stable", "", targets); err != nil || stable.Version != "v0.1.0" {
+		t.Fatal("stable selected an alpha")
+	}
+	if _, err := checked.unpack(archive.Bytes()[1:]); err == nil {
+		t.Fatal("accepted truncated archive")
 	}
 	archive.Bytes()[0] ^= 1
 	if _, err := checked.unpack(archive.Bytes()); err == nil {

@@ -17,7 +17,7 @@ builds:
     goarch: [amd64, arm64]
     flags: [-trimpath, -buildvcs=true, -mod=readonly]
     ldflags:
-      - -s -w -X main.releaseKey={{ .Env.CLAVIGO_RELEASE_PUBLIC_KEY }}
+      - -s -w
 
 archives:
   - formats: [tar.gz]

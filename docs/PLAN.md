@@ -10,8 +10,8 @@ A developer should be able to run one vault, pair devices and review a request f
 
 - [ ] Start with one owner. Model the owner as an operator with explicit authority, not a password bypass or a property of the first paired device.
   - [x] ~~Pair machines as clients and record explicit, revocable permission to authenticate an operator without granting administrative access.~~ (955627a)
-  - [ ] Enforce eligibility on every remote review, including the final decision. Reject sessions and revoked devices. Never infer owner authority from a management prefix or account name.
-  - [ ] Use `clavigo access review` locally and remotely. Authenticate each review with the owner password on the trusted terminal. Never send the password, copy the broker private key or cache administrative access.
+  - [x] ~~Enforce eligibility on every remote review, including the final decision. Reject sessions and revoked devices. Never infer owner authority from a management prefix or account name.~~ (c5ab9fa)
+  - [x] ~~Use `clavigo access review` locally and remotely. Authenticate each review with the owner password on the trusted terminal. Never send the password, copy the broker private key or cache administrative access.~~ (c5ab9fa)
   - [ ] Bring machine enrollment, access decisions, key management and backup to the same owner workflow. Keep vault unlocking, machine authentication, operator authentication and permission checks separate.
   - [ ] Record the requester, operator, device and outcome separately. Distinguish self-confirmation from independent approval. Keep the offline release root outside ordinary administration.
 - [ ] Extend the same identities and checks when teams need them. Add named operators, scoped delegation, SSO or passkeys, and multiple approvals without changing how applications consume credentials. Do not require tenants, roles or approval hierarchies for personal use.
@@ -57,7 +57,9 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
   - [x] ~~Compare an independently supplied file during terminal review. Verify offline and record the decision and use without storing the payload in audit metadata.~~ (522faca)
 - [ ] Keep release keys out of generic detached signing. Enforce the repository, TUF role, version and delegated target paths before signing canonical metadata. Test those limits with an independent updater.
 - [ ] Use Clavigo to sign its own releases only after independent review and recovery testing.
-  - [ ] Keep the root of trust offline. Evaluate TUF for delegation, rollback protection, revocation and compromise recovery while preserving offline verification.
+  - [x] ~~Check independent TUF metadata and root rotation with Go 1.27.5 and go-tuf v2.6.0.~~ (6d729c9)
+  - [ ] Select platform archives from verified TUF targets and persist authenticated root rotations and timestamp versions across restarts.
+  - [ ] Keep the root of trust offline. Verify initial trust independently and rehearse revocation, compromise recovery and offline verification.
   - [ ] Authenticate GitHub Actions through OIDC bound to the repository, workflow and release tag. Keep private keys out of CI.
   - [ ] Bootstrap the signer independently from reviewed source. Support one vault for application secrets and managed keys with distinct permissions. Do not update the signer through the channel it signs.
   - [ ] Rehearse a signed draft with a separate operator before granting production signing authority.

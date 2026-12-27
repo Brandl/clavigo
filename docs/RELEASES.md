@@ -6,9 +6,11 @@
 
 ## Update policy
 
-`clavigo update --check [--json]` checks GitHub Releases on demand. Stable builds select stable releases. Alpha builds also consider newer alphas. Use `--channel stable`, `--channel alpha` or `--version TAG` to select explicitly. Downgrades are refused. No signed release is available yet; a tagged binary with the publisher key embedded is required for self-update.
+`clavigo update --check [--json]` refreshes signed TUF metadata on demand. It saves verified metadata, not an executable, and does not change the vault. Stable builds select stable releases. Alpha builds also consider newer alphas. Use `--channel stable`, `--channel alpha` or `--version TAG` to select explicitly. Downgrades are refused. No signed release is available yet; a tagged binary with an independently authorized TUF root embedded is required for self-update. The current placeholder disables it.
 
-`clavigo update` asks before installation. `--yes` skips confirmation only. The updater verifies an Ed25519 signature over the version, supported schemas and archive hashes, then checks the target archive and Go build information. Only a user-owned `~/.local/bin/clavigo` is replaced. Other installations must use their original installation method. The old executable is retained alongside the new one. Brokers never restart automatically. A connected client never updates the server database.
+`clavigo update` asks before installation. `--yes` skips confirmation only. The updater verifies sequential root changes, timestamp, snapshot and targets with go-tuf. It selects a signed archive for the installed platform, checks schema compatibility, downloads from GitHub Releases, verifies length and hashes, then checks Go build information. Only a user-owned `~/.local/bin/clavigo` is replaced. Other installations must use their original installation method. The old executable is retained alongside the new one. Brokers never restart automatically. A connected client never updates the server database.
+
+Protect `~/.local/state/clavigo/updates/` separately from the vault. Its public metadata records previously accepted versions. Each refresh takes an exclusive lock and rechecks the cached root chain from the embedded root. Do not delete this directory or restore an older copy to resolve errors: that can discard rollback protection. The updater relies on a trustworthy local account and clock. If verification fails, check the clock and report the error rather than installing an unsigned archive.
 
 ### Upgrade a vault
 
@@ -76,7 +78,7 @@ Method 1 uses a disposable home and no upstream. Startup is the median of 51 war
 
 ## Check a public TUF fixture
 
-The [offline interoperability test](../integration/tuf/interop_test.go) uses an isolated Go module so it does not change the production updater or binary. It accepts a disposable repository produced independently, not a private key. Keep fixtures outside the checkout. Supply:
+The [offline interoperability test](../integration/tuf/interop_test.go) uses a separate Go module to check independently produced repositories against the upstream library. It accepts a disposable repository produced independently, not a private key. Keep fixtures outside the checkout. Supply:
 
 - `trusted-root.json`: the independently selected starting root, not a file discovered by the client. Include each subsequent numbered root in `metadata/` when testing rotation.
 - `metadata/`: standard TUF `timestamp.json`, snapshot and targets metadata, using versioned filenames for consistent snapshots. Use unexpired metadata and a flat target namespace.
@@ -88,14 +90,14 @@ go mod download
 CGO_ENABLED=0 GOPROXY=off go test -count=1 -v -fixture /absolute/path/to/fixture
 ```
 
-The test uses the standard Go updater with a local-only fetcher. It checks the target, rejects changed target bytes and corrupts each online role’s signatures in separate fresh runs. It does not establish hardware custody, threshold enforcement under missing signatures, or persistent rollback protection. The main module’s `go test ./...` does not run this separate test.
+The local-only fetcher tests target integrity, each online role’s signature and, when supplied, a successor root and replay. The main module’s `go test ./...` separately exercises the production verifier with disposable metadata, restart, timestamp rollback, expiry and a real tagged test executable. Neither test establishes hardware custody.
 
 ## Cut an alpha (maintainers)
 
-The [release workflow](../.github/workflows/release.yml) has draft creation disabled. The current single-key verifier is not the final trust architecture. Do not tag, sign or distribute a build until the [v0.4 release gates](PLAN.md#v04--machine-pairing-managed-keys-and-signing) are met.
+The [release workflow](../.github/workflows/release.yml) has draft creation disabled. Packaging requires a nonexpired, self-signed root in `internal/release/root.json`. Verify its provenance independently before committing it; a self-signature alone does not establish trust. The proposed `Brandl/clavigo-updates` metadata repository has not been commissioned. Do not tag, sign or distribute a build until the [v0.4 release gates](PLAN.md#v04--machine-pairing-managed-keys-and-signing) are met.
 
 This repository builds packages and verifies updates. The publisher’s signing tools and approval procedures live outside the checkout. They must use the same key operations and authorization checks available to other projects, with no privileged path for Clavigo itself.
 
 Keep the root offline and operational private keys out of GitHub Actions. The planned independently administered broker must authorize exact release manifests, and clients must verify delegated authority offline. Bootstrap the signing service from reviewed source, not its own update channel.
 
-`clavigo --version` reads Go’s embedded module version. An untagged commit normally gets a pseudo-version, local changes add `+dirty`, and builds without version information report `(devel)`. For a local rehearsal, use a fresh checkout of the exact tag with full history, the Go version from `go.mod`, GoReleaser 2.20.7 and a fresh Go module cache. Export `CLAVIGO_RELEASE_PUBLIC_KEY` for the rehearsal. Run `go mod download` then `goreleaser release -f .github/goreleaser.yml --skip=publish`. Inspect `dist/` and verify the packaged version matches the tag.
+`clavigo --version` reads Go’s embedded module version. An untagged commit normally gets a pseudo-version, local changes add `+dirty`, and builds without version information report `(devel)`. For a local rehearsal, use a fresh checkout of the exact tag with full history, the Go version from `go.mod`, GoReleaser 2.20.7 and a fresh Go module cache. Use only disposable root metadata in an isolated rehearsal checkout. Run `go mod download` then `goreleaser release -f .github/goreleaser.yml --skip=publish`. Inspect `dist/` and verify the packaged version matches the tag.
