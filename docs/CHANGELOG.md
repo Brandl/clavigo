@@ -7,6 +7,7 @@
 ### v0.4 in development — managed keys
 
 - Generate and rotate [managed Ed25519 keys](VAULT.md#managed-ed25519-keys) on the vault host. Inspect version states, retire or revoke individual versions and export public keys only. No signing operation is enabled.
+- Backups retain public key history but exclude managed private keys. Restore marks all recovered key versions revoked, including versions active when the backup was taken.
 - Schema 5 accepts explicit offline upgrades from schemas 3 and 4. Keep the matching original executable and key for recovery.
 
 ## v0.3 — source only, not published

@@ -14,6 +14,13 @@ const snapshotLimit = 128 << 20
 
 const clearAuthority = `DELETE FROM sessions; DELETE FROM grants; DELETE FROM api_grants; DELETE FROM machines; UPDATE vault SET needs_review=1`
 
+// Recovery never restores signing authority. Keep public history, but discard
+// sealed seeds and revoke even versions that were active at snapshot time.
+// Repeat on restore for snapshots made by earlier schema 5 builds.
+const clearSigningKeys = `
+UPDATE versions SET ciphertext=x'' WHERE (secret,version) IN (SELECT secret,version FROM managed_keys);
+UPDATE managed_keys SET state='revoked' WHERE state!='revoked';`
+
 // VACUUM INTO takes a consistent SQLite snapshot, including writes committed
 // while a broker is running. The temporary database still holds sealed values.
 func (v *vault) backup(dest string) error {
@@ -37,7 +44,7 @@ func (v *vault) backup(dest string) error {
 	if err != nil {
 		return err
 	}
-	_, err = copy.db.Exec(clearAuthority)
+	_, err = copy.db.Exec(clearAuthority + ";" + clearSigningKeys + " VACUUM;")
 	if err = errors.Join(err, copy.db.Close()); err != nil {
 		return err
 	}
@@ -93,7 +100,7 @@ func restoreVault(src string) error {
 		return err
 	}
 	err = v.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(clearAuthority); err != nil {
+		if _, err := tx.Exec(clearAuthority + ";" + clearSigningKeys); err != nil {
 			return err
 		}
 		return event(tx, "restore", "vault", "operator")

@@ -1,0 +1,67 @@
+package vault
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestKeyRecovery(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "vault.db")
+	t.Setenv("CLAVIGO_VAULT", db)
+	t.Setenv("CLAVIGO_KEY_FILE", filepath.Join(dir, "key"))
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(initVault(nil))
+	v, err := openVault()
+	must(err)
+	defer v.db.Close()
+	const path = "bakery/builds"
+	must(v.manageKey("generate", []string{path, "--type", "ed25519"}))
+	must(v.manageKey("rotate", []string{path}))
+	var first, second []byte
+	must(v.db.QueryRow(`SELECT ciphertext FROM versions WHERE version=1`).Scan(&first))
+	must(v.db.QueryRow(`SELECT ciphertext FROM versions WHERE version=2`).Scan(&second))
+	var before bytes.Buffer
+	must(v.publicKey(&before, []string{path}))
+	snapshot := filepath.Join(dir, "snapshot")
+	must(v.backup(snapshot))
+	sealed, err := os.ReadFile(snapshot)
+	must(err)
+	data, err := v.box.Open(nil, nil, sealed, []byte(backupLabel))
+	must(err)
+	if bytes.Contains(data, first) || bytes.Contains(data, second) {
+		t.Fatal("snapshot retained sealed seed")
+	}
+	// Simulate an older schema 5 backup that still includes private keys.
+	old := filepath.Join(dir, "old")
+	raw, err := os.ReadFile(db)
+	must(err)
+	must(os.WriteFile(old, v.box.Seal(nil, nil, raw, []byte(backupLabel)), 0600))
+	must(v.manageKey("revoke", []string{path, "2"}))
+	for _, src := range []string{snapshot, old} {
+		t.Setenv("CLAVIGO_VAULT", src+".db")
+		must(restoreVault(src))
+		recovered, err := openVault()
+		must(err)
+		must(recovered.activate())
+		var n int
+		must(recovered.db.QueryRow(`SELECT count(*) FROM managed_keys JOIN versions USING(secret,version) WHERE state='revoked' AND length(ciphertext)=0`).Scan(&n))
+		if n != 2 {
+			t.Fatal("restored historical signing authority")
+		}
+		var after bytes.Buffer
+		must(recovered.publicKey(&after, []string{path}))
+		if !bytes.Equal(before.Bytes(), after.Bytes()) {
+			t.Fatal("lost public history")
+		}
+		must(recovered.manageKey("rotate", []string{path}))
+		must(recovered.db.Close())
+	}
+}
