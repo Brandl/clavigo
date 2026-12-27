@@ -9,7 +9,8 @@ Review one milestone at a time. Checked entries describe work at the referenced 
 A developer should be able to run one vault, pair devices and review a request from a trusted device without SSH, an identity provider or a second service. Keep the same commands and authorization checks as the vault grows into a team service.
 
 - [ ] Start with one owner. Model the owner as an operator with explicit authority, not a password bypass or a property of the first paired device.
-  - [ ] Pair every machine as a client. Require an explicit, revocable decision to let a device present owner credentials. Never confer owner authority through management prefixes, sessions or account names.
+  - [x] ~~Pair machines as clients and record explicit, revocable owner-device eligibility without granting administrative access.~~ (955627a)
+  - [ ] Enforce eligibility on every remote review, including the final decision. Reject sessions and revoked devices. Never infer owner authority from a management prefix or account name.
   - [ ] Use `clavigo access review` locally and remotely. Authenticate each review with the owner password on the trusted terminal. Never send the password, copy the broker private key or cache administrative access.
   - [ ] Bring machine enrollment, access decisions, key management and backup to the same owner workflow. Keep vault unlocking, machine authentication, operator authentication and permission checks separate.
   - [ ] Record the requester, operator, device and outcome separately. Distinguish self-confirmation from independent approval. Keep the offline release root outside ordinary administration.
