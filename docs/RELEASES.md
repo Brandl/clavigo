@@ -74,8 +74,10 @@ The test uses the standard Go updater with a local-only fetcher. It checks the t
 
 ## Cut an alpha (maintainers)
 
-The [release workflow](../.github/workflows/release.yml) has draft creation disabled. The current single-key verifier is not the final trust architecture. Do not tag, sign or distribute a build until the [v0.4 release gates](PLAN.md#v04--managed-keys-and-signing) are met.
+The [release workflow](../.github/workflows/release.yml) has draft creation disabled. The current single-key verifier is not the final trust architecture. Do not tag, sign or distribute a build until the [v0.4 release gates](PLAN.md#v04--machine-pairing-managed-keys-and-signing) are met.
 
-Keep the root offline. The planned independently administered broker will authorize exact release manifests and keep operational private keys out of GitHub Actions. Clients must verify delegated authority offline. Bootstrap the signing service from reviewed source, not its own update channel.
+This repository builds packages and verifies updates. The publisher’s signing tools and approval procedures live outside the checkout. They must use the same key operations and authorization checks available to other projects, with no privileged path for Clavigo itself.
+
+Keep the root offline and operational private keys out of GitHub Actions. The planned independently administered broker must authorize exact release manifests, and clients must verify delegated authority offline. Bootstrap the signing service from reviewed source, not its own update channel.
 
 `clavigo --version` reads Go’s embedded module version. An untagged commit normally gets a pseudo-version, local changes add `+dirty`, and builds without version information report `(devel)`. For a local rehearsal, use a fresh checkout of the exact tag with full history, the Go version from `go.mod`, GoReleaser 2.20.7 and a fresh Go module cache. Export `CLAVIGO_RELEASE_PUBLIC_KEY` for the rehearsal. Run `go mod download` then `goreleaser release -f .github/goreleaser.yml --skip=publish`. Inspect `dist/` and verify the packaged version matches the tag.

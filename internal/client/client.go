@@ -84,12 +84,14 @@ func (e Endpoint) Access(name string, args []string) error {
 	return e.exchange("/access/"+name, "/decision/", text, nil, func(body io.Reader) error { return showAccess(body, *asJSON, true) })
 }
 
-func (e Endpoint) exchange(create, redeem, reason string, args []string, consume func(io.Reader) error) error {
+const signatureRoute = "/signature/"
+
+func (e Endpoint) exchange(create, redeem, proposal string, args []string, consume func(io.Reader) error) error {
 	token, err := clientToken()
 	if err != nil {
 		return err
 	}
-	if len(reason) > 512 && !strings.HasPrefix(create, "/access/") {
+	if len(proposal) > 512 && strings.HasPrefix(create, "/disclosures/") {
 		return errors.New("reason exceeds 512 bytes")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 16*time.Minute)
@@ -97,7 +99,7 @@ func (e Endpoint) exchange(create, redeem, reason string, args []string, consume
 	post := func(path, body string) (*http.Response, error) {
 		return e.send(ctx, token, http.MethodPost, path, strings.NewReader(body))
 	}
-	created, err := post(create, reason)
+	created, err := post(create, proposal)
 	if err != nil {
 		return err
 	}
@@ -109,9 +111,13 @@ func (e Endpoint) exchange(create, redeem, reason string, args []string, consume
 	if err != nil {
 		return err
 	}
+	id := path.Base(link.Path)
+	if redeem == signatureRoute && (!credential.ValidName(id) || created.Header.Get("Location") != "/approve/"+id) {
+		return errors.New("invalid signing review location; collection not attempted")
+	}
 	if strings.HasPrefix(created.Header.Get("Location"), "/approve/") {
 		fmt.Fprintln(os.Stderr, "Waiting for approval: clavigo access review")
-		fmt.Fprintln(os.Stderr, "Request ID:", path.Base(link.Path))
+		fmt.Fprintln(os.Stderr, "Request ID:", id)
 	} else {
 		fmt.Fprintln(os.Stderr, "Waiting for approval:", link)
 	}
@@ -120,14 +126,23 @@ func (e Endpoint) exchange(create, redeem, reason string, args []string, consume
 	if len(command) > credential.MaxCommand {
 		return errors.New("command report exceeds 64 KiB; collection not attempted")
 	}
-	resp, err := post(redeem+path.Base(link.Path), command)
-	if err != nil {
+	uncertain := func(err error) error {
+		if err != nil && redeem == signatureRoute {
+			return fmt.Errorf("signature outcome uncertain; check the audit before retrying: %w", err)
+		}
 		return err
+	}
+	resp, err := post(redeem+id, command)
+	if err != nil {
+		return uncertain(err)
 	}
 	defer resp.Body.Close()
 	if resp.Header.Get("Clavigo-Decision") == "rejected" {
 		switch resp.StatusCode {
 		case http.StatusGone:
+			if redeem == signatureRoute {
+				return errors.New("signing approval expired or no longer valid")
+			}
 			return errors.New("approval expired")
 		case http.StatusForbidden:
 			return errors.New("operator denied request")
@@ -136,7 +151,7 @@ func (e Endpoint) exchange(create, redeem, reason string, args []string, consume
 		}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("request failed: %s", resp.Status)
+		return uncertain(fmt.Errorf("request failed: %s", resp.Status))
 	}
-	return consume(resp.Body)
+	return uncertain(consume(resp.Body))
 }

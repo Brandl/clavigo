@@ -163,17 +163,17 @@ func inspectSecret(db reader, out io.Writer, path string, asJSON bool) error {
 	if asJSON {
 		return json.NewEncoder(out).Encode(s)
 	}
+	bindings := strings.Join(s.Resources, ", ")
+	if bindings == "" {
+		bindings = "none"
+	}
 	if s.KeyState != "" {
-		_, err := fmt.Fprintf(out, "Path: %s\nType: Ed25519\nVersion: %d (%s)\nPrivate key export: disabled\n", s.Path, s.Version, s.KeyState)
+		_, err := fmt.Fprintf(out, "Path: %s\nType: Ed25519\nVersion: %d (%s)\nPrivate key export: disabled\nSigning resources: %s\n", s.Path, s.Version, s.KeyState, bindings)
 		return err
 	}
 	fmt.Fprintf(out, "Path: %s\nVersion: %d (%s)\nFields: %s\n", s.Path, s.Version, s.state(), strings.Join(s.Fields, ", "))
 	if s.Description != "" {
 		fmt.Fprintf(out, "Description: %q\n", s.Description)
-	}
-	bindings := strings.Join(s.Resources, ", ")
-	if bindings == "" {
-		bindings = "none"
 	}
 	fmt.Fprintln(out, "Broker resources:", bindings)
 	if s.LastDisclosure != "" {

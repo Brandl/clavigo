@@ -73,7 +73,7 @@ The client pins the verified server leaf and checks `/status` on a new connectio
 
 **Requires a build newer than `v0.1.0-alpha.1`.** To keep the provider key on the server, run an API broker there and put a private HTTPS gateway in front of its **client Unix socket**. The CLI authenticates the gateway with the system certificate trust store. The gateway can also [require a machine certificate](#enroll-a-client-at-the-gateway). The broker independently authenticates the client or session bearer. It does not interpret forwarded identity headers.
 
-**On the broker host:** give the gateway a dedicated socket directory, separate from the vault, client tokens and operator files. Forward to an API broker only. Never mount the review socket or forward a disclosure broker, OIDC listener or loopback application proxy. The gateway can read bearer tokens, API bodies and responses. Treat it as trusted infrastructure and keep request details out of logs.
+**On the broker host:** give the gateway a dedicated socket directory, separate from the vault, client tokens and operator files. Forward to an HTTP-only broker, never a socket serving signing resources. Never mount the review socket or forward a disclosure broker, OIDC listener or loopback application proxy. The gateway can read bearer tokens, API bodies and responses. Treat it as trusted infrastructure and keep request details out of logs.
 
 Restrict the listener to the private network. Preserve methods, raw paths, `Authorization`, `Location` and `Clavigo-*` response headers. Disable caching, redirects, retries and upstream connection reuse. Allow up to 16 minutes for a pending decision. Retrying even a GET can spend another use. Test that the endpoint is unreachable from outside the private network.
 
@@ -128,14 +128,14 @@ A developer replacing a `.env` file can use [personal project mode](VAULT.md#rep
 
 One Go binary runs as the administrator CLI, client, operator terminal or broker. SQLite runs inside the process that opens the vault. No database service or external identity provider is required.
 
-Both setups serve only named vault bindings: any combination of fixed and scoped HTTP resources, **or** one disclosure resource alone.
+Both setups can serve named HTTP and detached signing resources together, **or** one disclosure resource alone. The following diagram traces an HTTP operation.
 
 ![The operator, client CLI and application use distinct broker interfaces. The host administrator manages SQLite directly. The broker commits the use before sending a bearer to the registered service.](figures/broker-boundaries.svg)
 
 | Interface | Who uses it | What it can do |
 | --- | --- | --- |
-| Private Unix socket, `CLAVIGO_SOCKET` | Authenticated clients | Check identity with `GET /status`. In API mode, request access, manage the current session, inspect grants and make calls. In disclosure mode, request and collect a handoff. |
-| Private direct TLS, `CLAVIGO_TLS_LISTEN` | Pairing clients or enrolled machines | Pair on a separate TLS protocol. Use mutual TLS plus bearer authentication for project and API operations. |
+| Private Unix socket, `CLAVIGO_SOCKET` | Authenticated clients | Check identity with `GET /status`. Request access, manage the current session, inspect grants, make calls or request a signature. In disclosure mode, request and collect a handoff. |
+| Private direct TLS, `CLAVIGO_TLS_LISTEN` | Pairing clients or enrolled machines | Pair on a separate TLS protocol. Use mutual TLS plus bearer authentication for project, API and signing operations. |
 | Optional loopback HTTP, `CLAVIGO_PROXY_LISTEN` | Applications with a client or session token | Call `/broker/…` only. No session creation, approval forms or vault administration. |
 | Private review socket beside `CLAVIGO_OPERATOR_FILE` | Local operator | List pending requests, inspect one and decide. `clavigo access review [ID]` authenticates both peers with TLS 1.3. No password crosses this socket. |
 | Loopback review UI, `CLAVIGO_LISTEN` | OIDC operator only | Authenticate through the identity provider and decide one request. The review link is not a bearer credential. |
@@ -176,13 +176,14 @@ A resource, a grant and a session answer different questions. Consider the baker
 
 The secret path is for organization. The resource name is for callers. A grant ID is for administration and accounting. Changing `bakery/ci` to `providers/ci/bakery` does not require changing the application or its permissions.
 
-### Three ways to use a secret
+### What a resource permits
 
 | Binding | What the operator authorizes | What reaches the caller |
 | --- | --- | --- |
 | Fixed GET | One request to an administrator-selected URL | The successful response, not the injected header |
 | Scoped API | Matching operations against a registered origin, possibly until revoked | Each successful response, subject to a fresh access check |
 | Disclosure | One handoff of the selected field | Plaintext the recipient can retain and reuse |
+| Detached signing | One exact message for a pinned, active Ed25519 version | A raw signature, not the private key |
 
 These are separate bindings, not options a caller can switch between. Both HTTP types use `access request`, `clavigo curl` and the same grant table. A fixed GET adds an administrator ceiling: one exact operation, one use, original recipient only, pinned version and expiry no later than the original request deadline. A shared administrator grant cannot override it. A reporting SDK that cannot use a custom endpoint may need [disclosure](WORKLOADS.md). Choosing an environment variable or a file changes delivery, not the recipient's authority. Clavigo cannot recall a copy.
 
@@ -195,6 +196,8 @@ For HTTP access, `POST /access/NAME` returns a review location. The client print
 Opening a request after authentication issues a [short-lived proof](SECURITY.md#review-deadlines) for that ID, replacing any previous proof. Terminal and OIDC decisions go through [the same checks](../internal/broker/decision.go). The operator can remove scoped rules and reduce limits, not supply new rules. Fixed GETs offer only approval or denial. Disclosure uses `POST /disclosures/NAME`, a distinct `disclose` decision and `POST /collect/ID`, not an HTTP grant.
 
 At approval, Clavigo checks the binding and reviewed secret version again. If the credential changed during review, the client must ask again. A scoped grant starts its own clock at approval. For example, a **five-minute pending request** can have a **two-minute decision window** and result in a **thirty-minute grant**. A session grant cannot outlive its session. A fixed GET or disclosure must also be used before the original request expires.
+
+For [detached signing](VAULT.md#sign-a-test-receipt-without-sharing-the-key), `POST /sign/NAME/PUBLIC` supplies the expected raw public key in hex and the message in the body. The broker keeps a copy in the pending request. Only the authenticated operator terminal can approve it. `POST /signature/ID` takes no replacement bytes. The same recipient can collect once, before the review deadline. [The vault](../internal/vault/sign.go) checks the resource revision, key, recipient and deadline again, signs the original bytes and commits the audit before returning the signature. A restart loses the request and its approval. No standing API grant or plaintext handoff is involved.
 
 An unmatched API call returns a refusal rather than generating a review prompt. This keeps a retrying application from repeatedly asking the operator for access. General automatic approval policies and configurable resource ceilings are [planned](PLAN.md), not implicit in a resource registration.
 

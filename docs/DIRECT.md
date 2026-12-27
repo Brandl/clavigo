@@ -23,7 +23,7 @@ export CLAVIGO_TLS_FILE=/keys/server.pem
 clavigo server start
 ```
 
-Leave `CLAVIGO_CLIENTS`, `CLAVIGO_CONTEXTS`, the client socket and application proxy unset. With no resource names this serves projects only. To serve registered APIs too, supply their names and configure [operator review](ARCHITECTURE.md#server).
+Leave `CLAVIGO_CLIENTS`, `CLAVIGO_CONTEXTS`, the client socket and application proxy unset. With no resource names this serves projects only. To serve registered APIs or [detached signing resources](VAULT.md#sign-a-test-receipt-without-sharing-the-key) too, supply their names and configure [operator review](ARCHITECTURE.md#server). Signing requires the local terminal operator.
 
 **Workstation terminal.** Use a fresh account without `~/.clavigo` or explicit Clavigo settings. Confirm the origin with the administrator. The workstation must already trust the server through its system trust store or an independently provisioned CA bundle (absolute path in `SSL_CERT_FILE`). An explicit bundle replaces system roots during pairing. Never disable verification.
 

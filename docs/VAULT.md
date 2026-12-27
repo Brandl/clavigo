@@ -107,7 +107,7 @@ Run `clavigo vault check` on the host to verify the database layout, key, SQLite
 
 ## Organize secrets
 
-A **secret** stores values. A **resource** selects one field and defines how it can be used. A **grant** authorizes an operation on that resource. Paths organize secrets; they never confer permissions.
+A **secret** stores values. A **resource** selects a field or a managed key version and defines how it can be used. A **grant** authorizes an operation on that resource. Paths organize secrets; they never confer permissions.
 
 ```text
 builds
@@ -140,7 +140,7 @@ For automation, append `--json`. `list` and `history` return one JSON array each
 
 ## Managed Ed25519 keys
 
-Use a disposable vault on the host. This development build supports key custody and public-key export, not signing. Do not provision release credentials.
+To replace a test key without losing the public key for older signatures, use a disposable vault on the host. Do not provision release credentials.
 
 ```sh
 clavigo secrets generate bakery/demo --type ed25519
@@ -154,7 +154,48 @@ clavigo secrets retire bakery/demo 2
 
 Rotation creates fresh key material and retires the previous active version. A retired version can be revoked. Neither state can return to active through the CLI. `crypto public-key` prints PEM for the specified version or the latest version, even if revoked. Check its state separately. Local revocation cannot notify external verifiers.
 
-Managed keys cannot be borrowed, bound to resources, moved, deleted, overwritten or rolled back through ordinary secret commands. The vault encrypts the seed separately from ordinary fields. This is a software restriction: the host administrator, unlocked process and holder of the database and unlock key remain trusted. `vault backup` removes encrypted signing seeds from the snapshot. Restoring a current-schema snapshot revokes all managed versions locally, even after activation. Public keys remain available. Generate replacement versions with `secrets rotate` and authorize their public keys independently. A raw database copy bypasses these recovery safeguards.
+Managed keys cannot be borrowed, bound to HTTP or disclosure resources, moved, deleted, overwritten or rolled back through ordinary secret commands. The vault encrypts the seed separately from ordinary fields. This is a software restriction: the host administrator, unlocked process and holder of the database and unlock key remain trusted. `vault backup` removes encrypted signing seeds from the snapshot. Restoring a current-schema snapshot revokes all managed versions locally, even after activation. Public keys remain available. Generate replacement versions with `secrets rotate` and authorize their public keys independently. A raw database copy bypasses these recovery safeguards.
+
+### Sign a test receipt without sharing the key
+
+A bakery wants to verify the exact bytes of a receipt later, even without a vault. Use a disposable [standalone setup](README.md#standalone-setup) with the broker locked. Use two fresh terminals under that account with `clavigo` on `PATH`. This tests the workflow, not separation from a process running as you.
+
+**Requester terminal.** For this rehearsal only, first act as the vault owner. Create a dedicated key and register one version. `unlock` makes it available for requests, not for unreviewed signing.
+
+```sh
+work=$(mktemp -d) && cd "$work"
+clavigo secrets generate bakery/receipts --type ed25519
+clavigo crypto public-key bakery/receipts 1 > receipts.pem
+clavigo server resources add --sign receipts bakery/receipts 1
+clavigo unlock receipts
+printf 'Order 42: two loaves\n' > receipt.txt
+clavigo crypto sign receipts receipts.pem < receipt.txt > receipt.sig
+```
+
+Leave the request running. The broker receives the exact 1–65,536 bytes, including any final newline. Its audit records the SHA-256 digest. Do not submit confidential material. The CLI checks the result against the selected public key before writing the 64-byte binary signature to stdout.
+
+**Operator terminal.** Prepare the expected receipt independently. This shell does not inherit `$work`. Run:
+
+```sh
+review=$(mktemp -d)
+printf 'Order 42: two loaves\n' > "$review/expected.txt"
+printf '%s\n' "$review/expected.txt"
+clavigo crypto public-key bakery/receipts 1
+clavigo access review
+```
+
+Check the request ID, recipient `local`, resource, key path, version and public key against the export. Enter the absolute path printed above, not a path supplied by the requester. The terminal checks the length and digest. Type `sign` only after a match, or `deny` to refuse. A mismatch sends no decision. The request can be reviewed again until it expires.
+
+**Requester terminal.** After a successful exit, lock the broker and verify offline:
+
+```sh
+clavigo lock
+clavigo crypto verify receipts.pem receipt.sig < receipt.txt
+```
+
+A different receipt must fail. Trust the public key independently: a valid signature does not establish who owns the key, whether it has since been revoked or whether a software release is authorized. A detached signature is reusable. Never register a TUF role or other policy-restricted key for arbitrary detached signing.
+
+On an explicit broker, register the binding on the vault host and serve it with `clavigo server start receipts` and [terminal review](README.md#operator-authentication). Use a private socket or [direct connection](DIRECT.md), not an API gateway. Deliver only the authenticated public key to the requester. To switch versions, remove the old resource, explicitly bind the new version and restart the broker. Rotation, retirement or revocation blocks outstanding signatures, not verification of old ones.
 
 ## Store and rotate
 
@@ -223,6 +264,7 @@ Events are ordered by local sequence number, with UTC timestamps. `--json` emits
 | --- | --- |
 | Which credentials went together? | Personal `disclose` rows with the same `detail.launch`. Match `object` (`SECRET_ID@VERSION`) to the ID from `secrets inspect PATH --json`. |
 | Was an approved handoff consumed? | `authorize` and `spend` with the same `RESOURCE/REQUEST_ID`. |
+| Did the broker sign a message? | Match `authorize` and `sign` by `RESOURCE/REQUEST_ID`, recipient, version and SHA-256. A `sign` event does not prove delivery. |
 | What used a grant? | `grant`, `use` and `revoke` share `RESOURCE/GRANT_ID`. Each `use` records the method and actual credential version. `uses: -1` means unlimited. |
 | Was access refused? | `deny` records explicit decisions. `expired` records a personal review that timed out. Cancellation, wrong passwords, automatic policy rejections and abandoned broker requests are not logged as operator decisions. |
 

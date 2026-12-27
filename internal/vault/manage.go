@@ -37,6 +37,7 @@ const Usage = `usage: clavigo vault backup FILE
        clavigo server resources add NAME HTTPS_ORIGIN [--unlock]   (create a new secret named NAME)
        clavigo server resources add NAME PATH [FIELD] HTTPS_ORIGIN
        clavigo server resources add --get NAME PATH FIELD HTTPS_URL
+       clavigo server resources add --sign NAME PATH VERSION
        clavigo server resources add NAME PATH FIELD --disclose
        clavigo server resources list
        clavigo server resources inspect NAME
@@ -147,7 +148,9 @@ func (v *vault) command(group, action string, args []string) error {
 			return v.revoke(args[0])
 		}
 	case "resources":
-		const resources = `SELECT json_object('name',r.name,'path',s.path,'field',r.field,'target',r.target,'version',s.version) FROM resources r JOIN secrets s ON s.id=r.secret`
+		const resources = `SELECT json_object('name',r.name,'path',s.path,'field',r.field,'target',r.target,
+ 'version',coalesce(k.version,s.version)) FROM resources r JOIN secrets s ON s.id=r.secret
+ LEFT JOIN managed_keys k ON k.secret=r.secret AND r.target='` + signTarget + `'||k.version`
 		switch {
 		case action == "list" && n == 0:
 			return v.printRows(resources + ` ORDER BY r.name`)
@@ -158,6 +161,8 @@ func (v *vault) command(group, action string, args []string) error {
 			}
 			_, err := fmt.Println(line)
 			return err
+		case action == "add" && n == 4 && args[0] == "--sign":
+			return v.bindSigner(args[1], args[2], args[3])
 		case action == "add" && n == 5 && args[0] == "--get" && args[4] != "--disclose":
 			return v.bind(args[1], args[2], args[3], args[4], false)
 		case action == "add" && n == 2:

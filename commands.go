@@ -23,7 +23,7 @@ Everyday use
 
 Management
   secrets    Discover, organize and rotate credentials
-  crypto     Export managed public keys
+  crypto     Request and verify signatures, export public keys
   access     Request, review and manage permissions
   vault      Back up, recover and audit the vault
   server     Configure and operate a broker
@@ -60,6 +60,9 @@ func operation(cmd string, args []string) (string, []string, error) {
 	case "crypto":
 		if first == "public-key" {
 			return cmd, args, nil
+		}
+		if (first == "sign" || first == "verify") && len(args) == 3 {
+			return first, args[1:], nil
 		}
 	case "vault":
 		if first != "init" {
