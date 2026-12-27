@@ -87,7 +87,10 @@ func TestReviewFreshness(t *testing.T) {
 			w := httptest.NewRecorder()
 			b.review(w, "example", "")
 			var v reviewDetails
-			if json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Proof == "" || v.DecideBy != time.Now().Add(time.Minute).Format(time.RFC3339) || v.Expires != expires.Format(time.RFC3339) {
+			if json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Proof == "" {
+				t.Fatal("missing review proof")
+			}
+			if v.DecideBy != time.Now().Add(time.Minute).UTC().Format(time.RFC3339) || v.Expires != expires.UTC().Format(time.RFC3339) {
 				t.Fatal("wrong disclosure deadlines")
 			}
 			return v.Proof

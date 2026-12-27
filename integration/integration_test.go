@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,10 +38,19 @@ type deployment struct {
 	stop                       func()
 }
 
-func build(t *testing.T) string {
+func buildForHTTPSFixture(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "darwin" {
+		return build(t, "-overlay=testdata/macos.json")
+	}
+	return build(t)
+}
+
+func build(t *testing.T, flags ...string) string {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "clavigo")
-	cmd := exec.Command("go", "build", "-o", binary, "..")
+	args := append([]string{"build", "-o", binary}, flags...)
+	cmd := exec.Command("go", append(args, "..")...)
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOPROXY=off")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v: %s", err, out)
@@ -77,9 +87,25 @@ func start(t *testing.T, binary, endpoint, key string, env ...string) deployment
 	return startBroker(t, binary, key, []string{"openai-models"}, append(settings, env...)...)
 }
 
+// On macOS, adding the test name to the per-user temporary path can put
+// operator.json.sock beyond the Unix socket path limit.
+func socketDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "clavigo-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	return dir
+}
+
 func startBroker(t *testing.T, binary, key string, args []string, env ...string) deployment {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "broker.sock")
+	socket := filepath.Join(socketDir(t), "broker.sock")
 	cmd := exec.Command(binary, append([]string{"server", "start"}, args...)...)
 	cmd.Env = append([]string{"CLAVIGO_SOCKET=" + socket, "CLAVIGO_LISTEN=127.0.0.1:0",
 		`CLAVIGO_CLIENTS={"build-helper":"local-test-client","reviewer":"second-client"}`}, env...)
@@ -252,14 +278,33 @@ func review(t *testing.T, client *http.Client, link, decision string) {
 	form(t, client, decide, fields, 403)
 }
 
+func fixtureRoots(t *testing.T, servers ...*httptest.Server) string {
+	t.Helper()
+	var certs bytes.Buffer
+	for _, s := range servers {
+		if err := pem.Encode(&certs, &pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, certs.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return fixtureRootEnv(ca)
+}
+
+func fixtureRootEnv(ca string) string {
+	if runtime.GOOS == "darwin" {
+		// Never let the overlay supply the pairing client's SSL_CERT_FILE.
+		return "TEST_HTTPS_ROOTS=" + ca
+	}
+	return "SSL_CERT_FILE=" + ca
+}
+
 func tlsFixture(t *testing.T, handler http.HandlerFunc) (string, string) {
 	s := httptest.NewTLSServer(handler)
 	t.Cleanup(s.Close)
-	ca := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw}), 0600); err != nil {
-		t.Fatal(err)
-	}
-	return s.URL + "/v1/models", "SSL_CERT_FILE=" + ca
+	return s.URL + "/v1/models", fixtureRoots(t, s)
 }
 
 func TestOfflineCommands(t *testing.T) {
@@ -315,7 +360,7 @@ func TestRelay(t *testing.T) {
 			http.Error(w, bearer, http.StatusUnauthorized)
 		}
 	})
-	binary := build(t)
+	binary := buildForHTTPSFixture(t)
 	settings := fixedVault(t, binary, "openai-models", endpoint, bearer)
 	d := startBroker(t, binary, bearer, []string{"openai-models"}, append(settings, ca)...)
 	d.request(t, func(link string) { d.review(t, link, "deny") }, "denied")
@@ -363,7 +408,7 @@ func TestOpenAI(t *testing.T) {
 func TestLostResponse(t *testing.T) {
 	var calls atomic.Int32
 	endpoint, ca := tlsFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); panic(http.ErrAbortHandler) })
-	binary := build(t)
+	binary := buildForHTTPSFixture(t)
 	env := append(fixedVault(t, binary, "openai-models", endpoint, bearer), ca, "CLAVIGO_PROXY_LISTEN=127.0.0.1:0")
 	vaultCommand(t, binary, env, "", "server", "resources", "add", "other", "openai-models", strings.TrimSuffix(endpoint, "/v1/models"))
 	d := startBroker(t, binary, bearer, []string{"openai-models", "other"}, env...)

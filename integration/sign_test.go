@@ -51,7 +51,7 @@ func TestPairedSignature(t *testing.T) {
 	defer cancel()
 	bin := build(t)
 	host, public, key := signingVault(t, bin)
-	dir := t.TempDir()
+	dir := socketDir(t)
 	vaultCommand(t, bin, host, password, "server", "init", "--operator", dir+"/operator.json")
 	pair, ca := directTLS(t)
 	origin := startDirect(t, ctx, bin, append(host, "CLAVIGO_OPERATOR_FILE="+dir+"/operator.json"), pair, "receipts")
@@ -164,7 +164,7 @@ func TestPairedSignature(t *testing.T) {
 func TestUncertainSignature(t *testing.T) {
 	bin := build(t)
 	_, public, _ := signingVault(t, bin)
-	socket := filepath.Join(t.TempDir(), "broker.sock")
+	socket := filepath.Join(socketDir(t), "broker.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

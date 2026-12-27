@@ -15,7 +15,7 @@ import (
 )
 
 func TestSessionAccess(t *testing.T) {
-	binary := build(t)
+	binary := buildForHTTPSFixture(t)
 	const key = "disposable-ci-credential"
 	var calls atomic.Int32
 	endpoint, ca := tlsFixture(t, func(w http.ResponseWriter, r *http.Request) {
@@ -25,7 +25,10 @@ func TestSessionAccess(t *testing.T) {
 		calls.Add(1)
 		io.WriteString(w, "ok\n")
 	})
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	env := []string{"CLAVIGO_VAULT=" + filepath.Join(dir, "vault"), "CLAVIGO_KEY_FILE=" + filepath.Join(dir, "key")}
 	admin := func(input string, args ...string) string {
 		t.Helper()

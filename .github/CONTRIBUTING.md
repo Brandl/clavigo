@@ -4,7 +4,7 @@ For suspected vulnerabilities, [report privately](../docs/SECURITY.md#report-a-v
 
 ## Run the checks
 
-Use Linux with Git, curl and the Go version in [go.mod](../go.mod). Start in a clean shell without Clavigo credentials or configuration. From the repository root:
+Use Linux or macOS with Git, curl and the Go version in [go.mod](../go.mod). Start in a clean shell without Clavigo credentials or configuration. From the repository root:
 
 ```bash
 go mod download && go mod verify
@@ -13,7 +13,9 @@ go vet ./...
 go test -count=1 -timeout 120s ./...
 ```
 
-The default suite uses local upstreams and needs no provider account. Don’t supply a live API key. To check a dependency change, also run `bash .github/notices.sh` and review `.github/THIRD-PARTY-NOTICES.txt` against the upstream license terms.
+The default suite uses local upstreams and needs no provider account. Don’t supply a live API key. On macOS, tests with local HTTPS servers use a [test-only build overlay](../integration/testdata/fixture_roots_darwin.go) to verify their certificates without installing them. Ordinary builds and the optional live test exclude it.
+
+To check a dependency change, also run `bash .github/notices.sh` and review `.github/THIRD-PARTY-NOTICES.txt` against the upstream license terms.
 
 ## Send a change
 

@@ -29,7 +29,7 @@ func withPassword(t *testing.T, cmd *exec.Cmd, pass string) *exec.Cmd {
 }
 
 func TestStandalone(t *testing.T) {
-	binary, home := build(t), t.TempDir()
+	binary, home := buildForHTTPSFixture(t), socketDir(t)
 	var calls atomic.Int32
 	endpoint, ca := tlsFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)

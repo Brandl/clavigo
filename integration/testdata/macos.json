@@ -1,0 +1,5 @@
+{
+  "Replace": {
+    "../fixture_roots_darwin.go": "testdata/fixture_roots_darwin.go"
+  }
+}
