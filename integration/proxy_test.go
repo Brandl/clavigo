@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,11 +26,7 @@ import (
 
 func gatewayEnv(t *testing.T, edge *httptest.Server) []string {
 	t.Helper()
-	ca := filepath.Join(t.TempDir(), "edge.pem")
-	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: edge.Certificate().Raw}), 0600); err != nil {
-		t.Fatal(err)
-	}
-	return []string{"CLAVIGO_BROKER=" + edge.URL, "SSL_CERT_FILE=" + ca}
+	return []string{"CLAVIGO_BROKER=" + edge.URL, fixtureRoots(t, edge)}
 }
 
 func machineFile(t *testing.T) (string, *x509.CertPool) {
@@ -89,7 +86,14 @@ func TestRemoteBoundary(t *testing.T) {
 	for _, args := range [][]string{{"access", "review"}, {"unlock"}, {"server", "init"}, {"run", "--secret", "builds:TOKEN", "--", "true"}, {"secrets", "materialize", "builds", "/tmp/key"}} {
 		fail(env, "API clients only", args...)
 	}
+	if runtime.GOOS == "darwin" {
+		// The ordinary CLI must not recognize the integration-only trust setting.
+		fail(env, "certificate", "status")
+		binary = buildForHTTPSFixture(t)
+	}
 	fail(env[:1:1], "certificate", "status")
+	_, unrelatedCA := directTLS(t)
+	fail([]string{env[0], fixtureRootEnv(unrelatedCA)}, "certificate", "status")
 	machine, _ := machineFile(t)
 	fail(append(env, "CLAVIGO_MACHINE_FILE="+machine), "bearer not sent", "status")
 	fail(append(env, "CLAVIGO_MACHINE_FILE="), "absolute PEM", "status")
@@ -102,7 +106,7 @@ func TestRemoteBoundary(t *testing.T) {
 }
 
 func TestApplicationProxy(t *testing.T) {
-	binary := build(t)
+	binary := buildForHTTPSFixture(t)
 	dir := t.TempDir()
 	const first = "fixture-build-key"
 	const second = "fixture-report-key"
@@ -143,14 +147,7 @@ func TestApplicationProxy(t *testing.T) {
 		}
 	}))
 	defer buildAPI.Close()
-	var certs []byte
-	for _, server := range []*httptest.Server{buildAPI, report} {
-		certs = append(certs, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})...)
-	}
-	ca := filepath.Join(dir, "ca.pem")
-	if err := os.WriteFile(ca, certs, 0600); err != nil {
-		t.Fatal(err)
-	}
+	ca := fixtureRoots(t, buildAPI, report)
 	env := []string{"CLAVIGO_VAULT=" + filepath.Join(dir, "vault"), "CLAVIGO_KEY_FILE=" + filepath.Join(dir, "key")}
 	admin := func(input string, args ...string) string {
 		t.Helper()
@@ -171,7 +168,7 @@ func TestApplicationProxy(t *testing.T) {
 	admin("", "server", "resources", "add", "reports", "reports", "value", report.URL)
 	admin("", "access", "grant", "builds", "identity:worker", "--duration", "30m", "--allow", "GET /v1/builds")
 	admin("", "access", "grant", "alternate", "identity:worker", "--duration", "30m", "--allow", "GET /v1/builds")
-	d := startBroker(t, binary, "fixture-", []string{"builds", "reports", "alternate"}, append(env, "SSL_CERT_FILE="+ca, "CLAVIGO_PROXY_LISTEN=127.0.0.1:0", `CLAVIGO_CLIENTS={"worker":"local-test-client","observer":"second-client"}`, `CLAVIGO_CONTEXTS={"observer":{"projects":["bakery"]}}`)...)
+	d := startBroker(t, binary, "fixture-", []string{"builds", "reports", "alternate"}, append(env, ca, "CLAVIGO_PROXY_LISTEN=127.0.0.1:0", `CLAVIGO_CLIENTS={"worker":"local-test-client","observer":"second-client"}`, `CLAVIGO_CONTEXTS={"observer":{"projects":["bakery"]}}`)...)
 	if d.proxy == "" {
 		t.Fatal("missing proxy address")
 	}

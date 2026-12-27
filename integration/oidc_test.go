@@ -78,7 +78,7 @@ func TestOIDC(t *testing.T) {
 	var subject atomic.Value
 	subject.Store("another-user")
 	provider := testIssuer(t, &subject)
-	binary := build(t)
+	binary := buildForHTTPSFixture(t)
 	endpoint, ca := tlsFixture(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(models)) })
 	env := []string{ca, "CLAVIGO_OIDC_ISSUER=" + provider.URL, "CLAVIGO_OIDC_CLIENT_ID=clavigo", "CLAVIGO_OIDC_SUBJECT=operator"}
 	env = append(env, fixedVault(t, binary, "openai-models", endpoint, bearer)...)

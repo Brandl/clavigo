@@ -13,7 +13,7 @@ import (
 )
 
 func TestScopedAPI(t *testing.T) {
-	binary := build(t)
+	binary := buildForHTTPSFixture(t)
 	const key = "disposable-scope-key"
 	var calls atomic.Int32
 	var rotated atomic.Bool

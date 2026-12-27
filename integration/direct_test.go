@@ -177,7 +177,7 @@ func startDirect(t *testing.T, ctx context.Context, bin string, host []string, p
 }
 
 func TestPairedAPI(t *testing.T) {
-	bin := build(t)
+	bin := buildForHTTPSFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	var calls atomic.Int32
@@ -188,7 +188,7 @@ func TestPairedAPI(t *testing.T) {
 		}
 		io.WriteString(w, "result")
 	})
-	dir := t.TempDir()
+	dir := socketDir(t)
 	host := []string{"CLAVIGO_VAULT=" + dir + "/vault.db", "CLAVIGO_KEY_FILE=" + dir + "/key"}
 	admin := func(input string, args ...string) { vaultCommand(t, bin, host, input, args...) }
 	admin("", "server", "init")

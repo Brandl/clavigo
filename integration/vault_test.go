@@ -3,11 +3,9 @@ package integration
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -22,7 +20,7 @@ import (
 )
 
 func TestVaultLifecycle(t *testing.T) {
-	binary := build(t)
+	binary := buildForHTTPSFixture(t)
 	dir := t.TempDir()
 	db, key, backup := filepath.Join(dir, "vault.db"), filepath.Join(t.TempDir(), "key"), filepath.Join(dir, "backup")
 	const first = "known-vault-test-token-v1"
@@ -177,8 +175,9 @@ func TestVaultLifecycle(t *testing.T) {
 
 	cli("", true, "server", "resources", "add", "worker", name, "other", "--disclose")
 	worker := startBroker(t, binary, other, []string{"worker"}, env()...)
-	cmd := exec.CommandContext(t.Context(), binary, "run", "--secret", "worker:APP_KEY", "--", "/bin/sh", "-c", `printf %s "$APP_KEY" | sha256sum`)
-	cmd.Env = []string{"CLAVIGO_SOCKET=" + worker.socket, "CLAVIGO_CLIENT_TOKEN=" + clientToken, "PATH=/usr/bin:/bin"}
+	cmd := exec.CommandContext(t.Context(), binary, "run", "--secret", "worker:APP_KEY", "--", "/bin/sh", "-c", `read -r expected && test "$APP_KEY" = "$expected" && echo matched`)
+	cmd.Env = []string{"CLAVIGO_SOCKET=" + worker.socket, "CLAVIGO_CLIENT_TOKEN=" + clientToken}
+	cmd.Stdin = strings.NewReader(other + "\n")
 	out, _, err := worker.approvedCommand(t, cmd, func(link string) {
 		body := worker.review(t, link, "disclose")
 		check([]byte(body))
@@ -186,7 +185,7 @@ func TestVaultLifecycle(t *testing.T) {
 			t.Fatal("wrong credential in review")
 		}
 	})
-	if err != nil || !strings.HasPrefix(out, fmt.Sprintf("%x", sha256.Sum256([]byte(other)))) {
+	if err != nil || out != "matched\n" {
 		t.Fatal("workload did not receive the selected field")
 	}
 	var handoff string
@@ -208,7 +207,7 @@ func TestVaultLifecycle(t *testing.T) {
 				t.Fatal("missing handoff limits")
 			}
 			handoff = entry.Object
-		} else if entry.Object != handoff || !strings.Contains(line, `"command":"sh"`) || !strings.Contains(line, `"client_reported":true`) || strings.Contains(line, "sha256sum") {
+		} else if entry.Object != handoff || !strings.Contains(line, `"command":"sh"`) || !strings.Contains(line, `"client_reported":true`) || strings.Contains(line, "$APP_KEY") {
 			t.Fatal("handoff did not match approval")
 		}
 	}

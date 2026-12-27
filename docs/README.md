@@ -33,7 +33,7 @@
 
 ## Try it locally
 
-Use Linux, Go 1.26.12 or later and Bash. `clavigo curl` is built in. The full integration suite also uses system curl to test an independent client. Run from the repository root in a fresh shell. These examples use the same OS account for the broker and client. That is convenient for evaluation, **not isolation from an untrusted process**. Use only disposable values.
+Use Linux or macOS with Go 1.26.12 or later and Bash. `clavigo curl` is built in. The full integration suite also uses system curl to test an independent client. Run from the repository root in a fresh shell. These examples use the same OS account for the broker and client. That is convenient for evaluation, **not isolation from an untrusted process**. Use only disposable values.
 
 ```bash
 go mod download
