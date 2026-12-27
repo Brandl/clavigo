@@ -2,6 +2,17 @@
 
 [Downloads and verification](RELEASES.md) · [Roadmap](PLAN.md)
 
+## Footprint
+
+Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs. [Method](RELEASES.md#release-footprint): broker memory before and after 1,000 local access checks; CPU time for that batch. These are measurements, not published binaries or minimum requirements.
+
+| Revision | Binary | Startup | Authenticated list | CLI peak | Broker RSS | Broker CPU |
+|---|---:|---:|---:|---:|---:|---:|
+| v0.1.0-alpha.1 | 14.03 MiB | 3.84 ms | 156 ms | 141.8 MiB | 80.2 → 85.6 MiB | 250 ms |
+| v0.3 `f82d110` | 14.98 MiB | 4.04 ms | 159 ms | 143.3 MiB | 80.1 → 86.2 MiB | 280 ms |
+| Pairing `2d37007` | 15.05 MiB | 3.76 ms | 157 ms | 143.4 MiB | 81.5 → 86.4 MiB | 290 ms |
+| Signing and operator permissions `1cf4e74` | 15.10 MiB | 4.08 ms | 158 ms | 143.3 MiB | 80.7 → 86.4 MiB | 280 ms |
+
 ## Unreleased
 
 ### v0.4 in development — machine pairing and managed keys

@@ -58,6 +58,22 @@ awk -v file="$archive" '$2 == file' checksums.txt | shasum -a 256 -c - &&
 
 Expect `OK` and `clavigo` followed by the exact release tag. Stop on any mismatch. The checksum detects damaged downloads, not a compromised publisher. The archive contains the binary, guides, license and third-party notices; no Go installation is needed. Put `clavigo` on your `PATH` and follow the [disposable example](../README.md#try-it-locally).
 
+## Release footprint
+
+Every successful alpha package build runs [the benchmark](../.github/footprint.py) on the extracted Linux AMD64 binary. It puts a one-line digest and all four executable and download sizes in the Actions summary. The separate `footprint-TAG` artifact contains `footprint.md` and the measurements in `footprint.json`. Copy the first line into the version’s [changelog](CHANGELOG.md) and release notes after checking the native smoke tests. CI never rewrites a tag or pushes to `main`.
+
+To measure a local build on Linux with Python 3.11+, run from the repository root:
+
+```sh
+work=$(mktemp -d)
+CGO_ENABLED=0 go build -trimpath -buildvcs=true -ldflags='-s -w' -o "$work/clavigo" .
+script=$PWD/.github/footprint.py
+(cd "$work" && python3 "$script" ./clavigo > footprint.md)
+printf 'Reports: %s\n' "$work"
+```
+
+Method 1 uses a disposable home and no upstream. Startup is the median of 51 warm `--version` processes. Authenticated listing is the median of 15 `secrets list --json` processes over one secret, including password derivation. CLI peak is the highest process RSS through initialization, registration and listing, not steady memory use. Broker RSS is sampled after one warm request and three seconds after 1,000 authenticated empty `GET /access` calls over one Unix connection. CPU is the broker’s user and system time during those calls, not elapsed time. This does not measure upstream latency, signing, or sustained load. Compare timings on the same host and toolchain; rerun apparent regressions before attributing them to code.
+
 ## Check a public TUF fixture
 
 The [offline interoperability test](../integration/tuf/interop_test.go) uses an isolated Go module so it does not change the production updater or binary. It accepts a disposable repository produced independently, not a private key. Keep fixtures outside the checkout. Supply:
