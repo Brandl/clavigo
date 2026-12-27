@@ -55,7 +55,8 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
 - [x] ~~Add `crypto sign` and `crypto verify`. Keep permissions and operator review under `access`.~~ (522faca)
   - [x] ~~Bind each approval to one detached signature, exact payload, key version and recipient. Reject substitutions, expired decisions and replay.~~ (522faca)
   - [x] ~~Compare an independently supplied file during terminal review. Verify offline and record the decision and use without storing the payload in audit metadata.~~ (522faca)
-- [ ] Keep release keys out of generic detached signing. Enforce the repository, TUF role, version and delegated target paths before signing canonical metadata. Test those limits with an independent updater.
+- [x] ~~Keep restricted keys out of generic detached signing. Check repository, TUF role, increasing version, deadline and allowed target names before signing canonical metadata. Verify all three roles with a stock updater.~~ (aec9bfc)
+  - [ ] Authenticate the build source and exact four archives against an independently approved revision. Rehearse renewal without authorizing changed targets.
 - [ ] Use Clavigo to sign its own releases only after independent review and recovery testing.
   - [x] ~~Check independent TUF metadata and root rotation with Go 1.27.5 and go-tuf v2.6.0.~~ (6d729c9)
   - [x] ~~Select platform archives from verified TUF targets and persist authenticated root rotations and timestamp versions across restarts.~~ (2cf7878)

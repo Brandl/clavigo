@@ -13,6 +13,8 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 | Pairing `2d37007` | 15.05 MiB | 3.76 ms | 157 ms | 143.4 MiB | 81.5 → 86.4 MiB | 290 ms |
 | Signing and operator permissions `1cf4e74` | 15.10 MiB | 4.08 ms | 158 ms | 143.3 MiB | 80.7 → 86.4 MiB | 280 ms |
 
+**v0.4 packaging rehearsal** (`aec9bfc`, disposable root, Go 1.27.5): one Linux AMD64 run measured 18.13 MiB installed, 7.57 MiB compressed, 7.15 ms startup, 189 ms authenticated list and 147.2 MiB peak CLI memory. Broker RSS was 84.1 → 90.9 MiB, with 290 ms CPU per 1,000 checks. This is not a published release or a same-toolchain comparison.
+
 ## Unreleased
 
 - Building from source now requires Go 1.27.5 or later.
