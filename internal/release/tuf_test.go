@@ -3,9 +3,10 @@ package release
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,20 +19,15 @@ import (
 	"github.com/theupdateframework/go-tuf/v2/metadata/trustedmetadata"
 )
 
-var requireRoot = flag.Bool("require-root", false, "require an embedded release trust anchor")
-
 func TestEmbeddedRoot(t *testing.T) {
-	if !*requireRoot && strings.TrimSpace(string(root)) == "{}" {
-		if _, err := Lookup("v0.1.0", "alpha", ""); err == nil {
-			t.Fatal("placeholder enabled updates")
-		}
-		return
+	if fmt.Sprintf("%x", sha256.Sum256(root)) != initialRootSHA256 {
+		t.Fatal("embedded root differs from the reviewed v1 envelope")
 	}
 	trusted, err := trustedmetadata.New(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if trusted.Root.Signed.IsExpired(time.Now()) || trusted.Root.VerifyDelegate(metadata.ROOT, trusted.Root) != nil {
+	if trusted.Root.Signed.Version != 1 || trusted.Root.Signed.IsExpired(time.Now()) || trusted.Root.VerifyDelegate(metadata.ROOT, trusted.Root) != nil {
 		t.Fatal("expired or unsigned embedded root")
 	}
 }

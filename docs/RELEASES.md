@@ -2,11 +2,13 @@
 
 [Documentation](README.md) · [Changelog](CHANGELOG.md) · [Security review](CONFIDENTIALITY.md)
 
-**Distribution is on hold.** v0.3 remains source-only. Build from reviewed source and use disposable credentials. No release key should be provisioned during v0.4 development. This build uses schema 9.
+**Distribution is on hold.** v0.3 remains source-only. Build from reviewed source and use disposable credentials. Never use official signing keys for a rehearsal. This build uses schema 9.
 
 ## Update policy
 
-`clavigo update --check [--json]` refreshes signed TUF metadata on demand. It saves verified metadata, not an executable, and does not change the vault. Stable builds select stable releases. Alpha builds also consider newer alphas. Use `--channel stable`, `--channel alpha` or `--version TAG` to select explicitly. Downgrades are refused. No signed release is available yet; a tagged binary with an independently authorized TUF root embedded is required for self-update. The current placeholder disables it.
+`clavigo update --check [--json]` refreshes signed TUF metadata on demand. It saves verified metadata, not an executable, and does not change the vault. Stable builds select stable releases. Alpha builds also consider newer alphas. Use `--channel stable`, `--channel alpha` or `--version TAG` to select explicitly. Downgrades are refused. Self-update requires a tagged binary. No signed release is available yet.
+
+The updater embeds [TUF root v1](../internal/release/root.json), expiring 2029-12-27 23:02:48 UTC. Its full-file SHA-256 is `2be703b73b7d03760b37ed642de0675d8b17684dcc543bfb116aa5850eb421df`. Compare it with an independently trusted record. The single offline root key authorizes three distinct online keys. Losing that root key before authorizing a successor would require users to establish new trust independently.
 
 `clavigo update` asks before installation. `--yes` skips confirmation only. The updater verifies sequential root changes, timestamp, snapshot and targets with go-tuf. It selects a signed archive for the installed platform, checks schema compatibility, downloads from GitHub Releases, verifies length and hashes, then checks Go build information. Only a user-owned `~/.local/bin/clavigo` is replaced. Other installations must use their original installation method. The old executable is retained alongside the new one. Brokers never restart automatically. A connected client never updates the server database.
 
@@ -100,4 +102,4 @@ This repository builds packages and verifies updates. The publisher’s signing 
 
 Keep the root offline and operational private keys out of GitHub Actions. The planned independently administered broker must authorize exact release manifests, and clients must verify delegated authority offline. Bootstrap the signing service from reviewed source, not its own update channel.
 
-`clavigo --version` reads Go’s embedded module version. An untagged commit normally gets a pseudo-version, local changes add `+dirty`, and builds without version information report `(devel)`. For a local rehearsal, use a fresh checkout of the exact tag with full history, the Go version from `go.mod`, GoReleaser 2.20.7 and a fresh Go module cache. Use only disposable root metadata in an isolated rehearsal checkout. Run `go mod download` then `goreleaser release -f .github/goreleaser.yml --skip=publish`. Inspect `dist/` and verify the packaged version matches the tag.
+`clavigo --version` reads Go’s embedded module version. An untagged commit normally gets a pseudo-version, local changes add `+dirty`, and builds without version information report `(devel)`. For a local rehearsal, use a fresh checkout of the exact tag with full history, the Go version from `go.mod`, GoReleaser 2.20.7 and a fresh Go module cache. For end-to-end signing tests, use a disposable root and its matching test digest only in an isolated rehearsal checkout. Run `go mod download` then `goreleaser release -f .github/goreleaser.yml --skip=publish`. Inspect `dist/` and verify the packaged version matches the tag.

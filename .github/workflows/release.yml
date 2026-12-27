@@ -36,7 +36,7 @@ jobs:
           GOPROXY: 'off'
           GOTOOLCHAIN: local
         run: |
-          go test -count=1 -run '^TestEmbeddedRoot$' ./internal/release -require-root
+          go test -count=1 -run '^TestEmbeddedRoot$' ./internal/release
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o goreleaser.tgz https://github.com/goreleaser/goreleaser/releases/download/v2.20.7/goreleaser_Linux_x86_64.tar.gz
           echo '64e922d54505a8ac65e01b8d494833092c28310c49f4601a41a9d5bc7cda8553  goreleaser.tgz' | sha256sum -c -

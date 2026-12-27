@@ -1,7 +1,6 @@
 package release
 
 import (
-	"bytes"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
@@ -22,11 +21,13 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// The checked-in placeholder deliberately cannot bootstrap an installation.
+// The independently reviewed v1 envelope starts every root chain.
 // Never obtain initial trust from the metadata server or a runtime setting.
 //
 //go:embed root.json
 var root []byte
+
+const initialRootSHA256 = "2be703b73b7d03760b37ed642de0675d8b17684dcc543bfb116aa5850eb421df"
 
 const metadataURL = "https://raw.githubusercontent.com/Brandl/clavigo-updates/main/metadata/"
 
@@ -44,8 +45,8 @@ func (repository) DownloadFile(url string, limit int64, _ time.Duration) ([]byte
 
 // Lookup consults authenticated targets, never an unsigned release listing.
 func Lookup(current, channel, requested string) (Manifest, error) {
-	if bytes.Equal(bytes.TrimSpace(root), []byte("{}")) {
-		return Manifest{}, errors.New("no embedded TUF root; refusing self-update")
+	if fmt.Sprintf("%x", sha256.Sum256(root)) != initialRootSHA256 {
+		return Manifest{}, errors.New("unexpected embedded TUF root; refusing self-update")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
