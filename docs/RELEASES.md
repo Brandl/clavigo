@@ -56,6 +56,22 @@ awk -v file="$archive" '$2 == file' checksums.txt | shasum -a 256 -c - &&
 
 Expect `OK` and `clavigo` followed by the exact release tag. Stop on any mismatch. The checksum detects damaged downloads, not a compromised publisher. The archive contains the binary, guides, license and third-party notices; no Go installation is needed. Put `clavigo` on your `PATH` and follow the [disposable example](../README.md#try-it-locally).
 
+## Check a public TUF fixture
+
+The [offline interoperability test](../integration/tuf/interop_test.go) uses an isolated Go module so it does not change the production updater or binary. It accepts a disposable repository produced independently, not a private key. Keep fixtures outside the checkout. Supply:
+
+- `trusted-root.json`: the independently selected starting root, not a file discovered by the client. Include each subsequent numbered root in `metadata/` when testing rotation.
+- `metadata/`: standard TUF `timestamp.json`, snapshot and targets metadata, using versioned filenames for consistent snapshots. Use unexpired metadata and a flat target namespace.
+- `targets/probe.txt`: the original nonempty public target bytes under the logical filename.
+
+```sh
+cd integration/tuf
+go mod download
+CGO_ENABLED=0 GOPROXY=off go test -count=1 -v -fixture /absolute/path/to/fixture
+```
+
+The test uses the standard Go updater with a local-only fetcher. It checks the target, rejects changed target bytes and corrupts each online role’s signatures in separate fresh runs. It does not establish hardware custody, threshold enforcement under missing signatures, or persistent rollback protection. The main module’s `go test ./...` does not run this separate test.
+
 ## Cut an alpha (maintainers)
 
 The [release workflow](../.github/workflows/release.yml) has draft creation disabled. The current single-key verifier is not the final trust architecture. Do not tag, sign or distribute a build until the [v0.4 release gates](PLAN.md#v04--managed-keys-and-signing) are met.
