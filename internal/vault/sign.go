@@ -114,8 +114,11 @@ type SignatureGrant struct {
 	used    atomic.Bool
 }
 
-func (q *SignatureRequest) Decide(id string, allow bool, until time.Time) (*SignatureGrant, error) {
+func (q *SignatureRequest) Decide(reviewer *Reviewer, id string, allow bool, until time.Time) (*SignatureGrant, error) {
 	err := q.binding.write(func(tx *sql.Tx) error {
+		if err := reviewer.record(tx, q.binding.name+"/"+id); err != nil {
+			return err
+		}
 		if !allow {
 			return q.record(tx, id, "deny", until)
 		}

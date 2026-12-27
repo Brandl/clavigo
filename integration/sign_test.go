@@ -56,6 +56,25 @@ func TestPairedSignature(t *testing.T) {
 	pair, ca := directTLS(t)
 	origin := startDirect(t, ctx, bin, append(host, "CLAVIGO_OPERATOR_FILE="+dir+"/operator.json"), pair, "receipts")
 	store := pairClient(t, ctx, bin, host, origin, ca, "store")
+	desk := pairClient(t, ctx, bin, host, origin, ca, "desk")
+	permission := func(args ...string) {
+		vaultCommand(t, bin, host, "", append([]string{"server", "machines", "permissions", "desk"}, args...)...)
+	}
+	refused := func() {
+		t.Helper()
+		text, err := runTerminal(t, bin, desk, "", "", "access", "review")
+		if err == nil || !strings.Contains(text, "operator review unavailable") || strings.Contains(text, "Operator password:") {
+			t.Fatal("expected refusal before password prompt", text)
+		}
+	}
+	permission("--audit", "--manage", "bakery")
+	refused()
+	permission("--operator")
+	session := exec.CommandContext(ctx, bin, "run", "--session", "--", bin, "access", "review")
+	session.Env = desk
+	if output, err := session.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("operator review unavailable")) {
+		t.Fatal("session could reach operator prompt", err, string(output))
+	}
 	cmd := func(env []string, input string, args ...string) *exec.Cmd {
 		c := exec.CommandContext(ctx, bin, args...)
 		c.Env, c.Stdin = env, strings.NewReader(input)
@@ -82,8 +101,14 @@ func TestPairedSignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	sig, diagnostic, err := d.approvedCommand(t, sign(), func(link string) {
-		view := d.review(t, link, reviewed+"\nsign")
-		for _, want := range []string{"Client: store", "Machine: store", "bakery/demo", "version 1", fmt.Sprintf("%x", sha256.Sum256([]byte(message))), "File matches"} {
+		if text, err := runTerminal(t, bin, desk, "wrong password", "deny", "access", "review"); err == nil || !strings.Contains(text, "authentication refused") || strings.Contains(text, "receipts") {
+			t.Fatal("wrong password exposed request", text)
+		}
+		view, err := runTerminal(t, bin, desk, password, reviewed+"\nsign", "access", "review")
+		if err != nil {
+			t.Fatal("paired review failed", err, view)
+		}
+		for _, want := range []string{"Operator: owner on desk", "Client: store", "Machine: store", "bakery/demo", "version 1", fmt.Sprintf("%x", sha256.Sum256([]byte(message))), "File matches"} {
 			if !strings.Contains(view, want) {
 				t.Fatal("review missing", want)
 			}
@@ -91,6 +116,12 @@ func TestPairedSignature(t *testing.T) {
 	})
 	if err != nil || !ed25519.Verify(key, []byte(message), []byte(sig)) {
 		t.Fatal("not a detached signature over the exact input", diagnostic)
+	}
+	permission()
+	refused()
+	operatorAudit, err := cmd(host, "", "vault", "audit", "--identity", "owner", "--json").Output()
+	if err != nil || !bytes.Contains(operatorAudit, []byte(`"subject":"desk"`)) || !bytes.Contains(operatorAudit, []byte(`"action":"review"`)) {
+		t.Fatal("missing operator device attribution")
 	}
 	file := reviewed + ".sig"
 	if err := os.WriteFile(file, []byte(sig), 0600); err != nil {

@@ -23,7 +23,7 @@ export CLAVIGO_TLS_FILE=/keys/server.pem
 clavigo server start
 ```
 
-Leave `CLAVIGO_CLIENTS`, `CLAVIGO_CONTEXTS`, the client socket and application proxy unset. With no resource names this serves projects only. To serve registered APIs or [detached signing resources](VAULT.md#sign-a-test-receipt-without-sharing-the-key) too, supply their names and configure [operator review](ARCHITECTURE.md#server). Signing requires the local terminal operator.
+Leave `CLAVIGO_CLIENTS`, `CLAVIGO_CONTEXTS`, the client socket and application proxy unset. With no resource names this serves projects only. To serve registered APIs or [detached signing resources](VAULT.md#sign-a-test-receipt-without-sharing-the-key) too, supply their names and configure [operator review](ARCHITECTURE.md#server). Signing requires terminal review, either on the host or on a paired operator machine.
 
 **Workstation terminal.** Use a fresh account without `~/.clavigo` or explicit Clavigo settings. Confirm the origin with the administrator. The workstation must already trust the server through its system trust store or an independently provisioned CA bundle (absolute path in `SSL_CERT_FILE`). An explicit bundle replaces system roots during pairing. Never disable verification.
 
@@ -97,7 +97,19 @@ clavigo vault audit --exposures
 
 `server machines permissions NAME` replaces the complete set. Include every permission you intend to retain. Omit all flags to clear them.
 
-On the vault host, `clavigo server machines permissions store --operator` allows operator authentication from that machine. It does not authenticate the operator, grant management, audit or disclosure rights, or authorize a session. `server machines list` shows `operator`. Clearing the flag or revoking the machine removes this permission. Remote operator review is not enabled yet.
+On the vault host, `clavigo server machines permissions store --operator` allows operator authentication from that machine. It does not authenticate the operator, grant management, audit or disclosure rights, or authorize a session. `server machines list` shows `operator`. Clearing the flag or revoking the machine removes this permission. Include any `--manage` and `--audit` permissions you want to keep; the command replaces the whole set.
+
+### Review from a paired terminal
+
+Start the direct broker with named resources and `CLAVIGO_OPERATOR_FILE` configured on the host. On the trusted paired machine, outside any session, run:
+
+```sh
+clavigo access review
+```
+
+Check the broker address before entering the operator password. Select the request, compare its recipient and scope with what you intended, then approve or deny. For a signature, compare an independently obtained file and key. The terminal identifies requests from the same machine as self-confirmation. Use a separate trusted machine for independent review.
+
+The password and derived key stay on the terminal for this invocation. Do not copy the host operator file. Removing `--operator` stops even an open review at submission; it does not revoke already issued permissions. Project borrowing grants and machine permissions still require host administration.
 
 The optional `--audit` allows **vault-wide decrypted history**, not just the management prefix. Identity is the exact recorded actor; query a session as `session:ID`. Exposure filtering finds recorded argument matches only. Remote project launches report at most the executable basename, not arguments. A disclosure records a committed handoff, not proof the child ran. Remote reports are buffered up to 8 MiB; narrow large queries or inspect locally.
 

@@ -212,7 +212,22 @@ func TestPairedAPI(t *testing.T) {
 	}
 	d := deployment{binary: bin, socket: dir + "/broker.sock", key: bearer}
 	_, msg, err := d.approvedCommand(t, client("access", "request", "builds", "--allow", "GET /jobs"), func(link string) {
-		d.review(t, link, "grant")
+		id := strings.TrimPrefix(link, "clavigo access review ")
+		admin("", "server", "machines", "permissions", "store", "--operator")
+		text, err := answerTerminal(t, bin, store, password, func() string {
+			admin("", "server", "machines", "permissions", "store")
+			return "grant"
+		}, "access", "review", id)
+		if err == nil || !strings.Contains(text, "self-confirmation") || !strings.Contains(text, "review invalid or expired") {
+			t.Fatal("permission withdrawal did not stop approval", text)
+		}
+		if out, err := call().CombinedOutput(); err == nil || !bytes.Contains(out, []byte("403")) || calls.Load() != 0 {
+			t.Fatal("withdrawn review authorized request")
+		}
+		admin("", "server", "machines", "permissions", "store", "--operator")
+		if text, err := runTerminal(t, bin, store, password, "grant", "access", "review", id); err != nil || !strings.Contains(text, "Access granted") {
+			t.Fatal("fresh approval failed", text)
+		}
 	})
 	if err != nil || calls.Load() != 0 {
 		t.Fatal("separate API approval", err, msg)

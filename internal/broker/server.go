@@ -38,7 +38,7 @@ func Serve(parent context.Context, socket string, args []string, ready func() er
 	} else if (local == "") == (os.Getenv("CLAVIGO_OIDC_ISSUER") == "") {
 		return errors.New("set exactly one of CLAVIGO_OPERATOR_FILE or CLAVIGO_OIDC_ISSUER")
 	} else if local != "" {
-		listener, err = localListener(local)
+		listener, err = b.localListener(local)
 		if err != nil {
 			return err
 		}

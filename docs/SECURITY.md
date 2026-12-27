@@ -31,6 +31,8 @@ Assume a compromised client can exercise all its effective permissions and copy 
 
 Enter the master password only into a trusted local Clavigo terminal, never a browser. `clavigo access review [ID]` derives the operator key locally for one invocation. A separate Unix socket requires mutually authenticated TLS 1.3. Protect `operator.json`: it contains the broker’s private review key, the operator certificate and salt. Replacing it does not recover the vault. The browser listener exists only in OIDC mode. Failed OIDC authentication never falls back to local review.
 
+For [direct review](DIRECT.md#review-from-a-paired-terminal), the broker returns only the operator salt before human authentication, and only to a currently eligible paired parent. Each list, review or decision uses a new pinned TLS 1.3 connection, machine certificate, bearer and Ed25519 proof over the connection’s dedicated TLS exporter. The broker closes the connection after one request. It also binds the review token to the reviewing machine and checks eligibility again in the decision transaction. A compromised operator terminal can capture a password. Do not review on an untrusted agent’s machine.
+
 An OIDC approval link can appear in history or a notification preview. Opening the link alone neither grants access nor contacts the provider. The operator must sign in and submit an explicit decision. The broker checks the host, origin and review proof. The OIDC callback uses loopback HTTP; never forward this listener to another machine.
 
 ## Pair only known machines

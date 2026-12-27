@@ -72,7 +72,7 @@ func (b *broker) registerOIDC(mux *http.ServeMux, issuer string) error {
 			fail()
 			return
 		}
-		b.review(w, parts[0])
+		b.review(w, parts[0], "")
 	})
 	return nil
 }

@@ -166,7 +166,7 @@ Keep this shell open. [Start the server and connect a client](ARCHITECTURE.md#se
 
 ## Operator authentication
 
-Use standalone defaults or the broker’s `CLAVIGO_OPERATOR_FILE` in a private directory outside workload mounts. Each `clavigo access review` authenticates over the adjacent owner-only socket and asks for the operator password. Never give it to the requester or enter it on a web page.
+Use standalone defaults or the broker’s `CLAVIGO_OPERATOR_FILE` in a private directory outside workload mounts. On the host, `clavigo access review` authenticates over the adjacent owner-only socket. On a [paired operator terminal](DIRECT.md#review-from-a-paired-terminal), it uses the pinned broker connection. Both ask for the operator password. Never give it to the requester or enter it on a web page.
 
 Select a pending request, or use `clavigo access review ID` directly. Check the client, credential, destination and operation. Nothing is approved by default.
 

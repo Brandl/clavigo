@@ -2,6 +2,7 @@ package vault
 
 import (
 	"context"
+	"crypto/x509"
 	"path/filepath"
 	"testing"
 	"testing/synctest"
@@ -44,7 +45,7 @@ func TestSignatureAuthority(t *testing.T) {
 	}
 	grant := func(q *SignatureRequest, id string) *SignatureGrant {
 		t.Helper()
-		g, err := q.Decide(id, true, time.Now().Add(time.Minute))
+		g, err := q.Decide(nil, id, true, time.Now().Add(time.Minute))
 		must(err)
 		return g
 	}
@@ -56,7 +57,7 @@ func TestSignatureAuthority(t *testing.T) {
 	}
 	synctest.Test(t, func(t *testing.T) {
 		q := request(r, actor)
-		if g, err := q.Decide("stale", true, time.Now()); g != nil || err == nil {
+		if g, err := q.Decide(nil, "stale", true, time.Now()); g != nil || err == nil {
 			t.Fatal("approved at deadline")
 		}
 		g := grant(request(r, actor), "expires")
@@ -78,6 +79,16 @@ func TestSignatureAuthority(t *testing.T) {
 	denied(g, t.Context(), session)
 	_, err = v.db.Exec(`INSERT INTO machines(name,certificate,management,auditor) VALUES('store',x'01','',0)`)
 	must(err)
+	must(v.machines("permissions", []string{"store", "--operator"}))
+	reviewer := &Reviewer{Device: "store", Peer: &x509.Certificate{Raw: []byte{1}, NotAfter: time.Now().Add(time.Hour)}}
+	if !r.CanReview(reviewer) {
+		t.Fatal("expected eligible reviewer")
+	}
+	qBeforeRevocation := request(r, actor)
+	must(v.machines("permissions", []string{"store"}))
+	if g, err := qBeforeRevocation.Decide(reviewer, "withdrawn", true, time.Now().Add(time.Minute)); err != ErrPermission || g != nil {
+		t.Fatal("decision transaction ignored permission withdrawal")
+	}
 	machine := scope.Context{Client: "store", Enrolled: true, Machine: "store"}
 	g = grant(request(r, machine), "machine")
 	must(v.machines("revoke", []string{"store"}))
@@ -96,7 +107,7 @@ func TestSignatureAuthority(t *testing.T) {
 	must(err)
 	q := request(r, actor)
 	must(v.manageKey("retire", []string{path, "1"}))
-	if g, err := q.Decide("retired", true, time.Now().Add(time.Minute)); g != nil || err == nil {
+	if g, err := q.Decide(nil, "retired", true, time.Now().Add(time.Minute)); g != nil || err == nil {
 		t.Fatal("approval survived retirement")
 	}
 	var n int

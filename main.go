@@ -85,7 +85,7 @@ func commandHelp(command string) error {
 	case "server resources add":
 		fmt.Println("\n--sign binds one active Ed25519 version for detached signatures. Use a disposable key, never a release key. Serving the resource enables requests, not permission to sign.")
 	case "access review":
-		fmt.Println("\nAuthenticate at the operator terminal. For a signature, compare the key and supply the absolute path of an independently reviewed file before typing sign.")
+		fmt.Println("\nAuthenticate on the host or a paired terminal with --operator permission. For a signature, compare the key and supply the absolute path of an independently reviewed file before typing sign.")
 	case "secrets generate", "secrets rotate", "secrets retire", "secrets revoke":
 		fmt.Println("\nHost administration only. Rotation generates a new key and retires the previous version. Retirement and revocation cannot be undone. Private keys cannot be borrowed.")
 	case "secrets scan":
@@ -221,10 +221,11 @@ func run(argv []string) error {
 			if !direct {
 				return errors.New("remote signing requires a paired direct connection, not an API gateway")
 			}
+		case direct && cmd == "review":
 		case direct && cmd == "run" && first != "--secret":
 		case cmd == "status" || cmd == "access" || cmd == "curl" || cmd == "session" || cmd == "shell":
 		default:
-			return errors.New("this connection supports API clients only; project access requires direct enrollment and review stays on the broker host")
+			return errors.New("this connection supports API clients only; project access requires direct enrollment and operator review requires a paired machine")
 		}
 	}
 	_, passwordFD := os.LookupEnv("CLAVIGO_PASSWORD_FD")
@@ -304,7 +305,7 @@ func run(argv []string) error {
 		}
 	case "review":
 		if n == 0 || n == 1 && first != "" {
-			invoke = func(client.Endpoint) error { return broker.Review(os.Getenv("CLAVIGO_OPERATOR_FILE"), first) }
+			invoke = func(e client.Endpoint) error { return broker.Review(e, os.Getenv("CLAVIGO_OPERATOR_FILE"), first) }
 		}
 	case "curl":
 		if n > 0 {

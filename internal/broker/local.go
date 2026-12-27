@@ -146,7 +146,7 @@ func reviewTLS(cert []byte, key ed25519.PrivateKey, peer []byte, server bool) (*
 	return cfg, nil
 }
 
-func localListener(path string) (net.Listener, error) {
+func (b *broker) localListener(path string) (net.Listener, error) {
 	user, err := readOperator(path)
 	if err != nil {
 		return nil, err
@@ -154,6 +154,13 @@ func localListener(path string) (net.Listener, error) {
 	cfg, err := reviewTLS(user.Server, user.ServerKey, user.Operator, true)
 	if err != nil {
 		return nil, err
+	}
+	if b.direct {
+		b.operator, err = x509.ParseCertificate(user.Operator)
+		if err != nil {
+			return nil, err
+		}
+		b.operatorSalt = user.Salt
 	}
 	socket := path + ".sock"
 	listener, err := net.Listen("unix", socket)

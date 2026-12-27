@@ -27,7 +27,7 @@ func TestReviewIdentities(t *testing.T) {
 	}
 	path, a := setup()
 	_, b := setup()
-	l, err := localListener(path)
+	l, err := new(broker).localListener(path)
 	if err != nil {
 		t.Fatal(err)
 	}

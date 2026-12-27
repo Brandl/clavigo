@@ -16,8 +16,8 @@ import (
 
 // Browser approvals stay bound to the authenticated client or its child session.
 // Only the host administrator can create shared grants (the @ namespace).
-func (r *Binding) Grant(id string, c scope.Context, token string, version int, p scope.Proposal, follow bool, reviewDeadline time.Time) (scope.Permission, error) {
-	return r.grant(id, c, c.Recipient(), token, version, p, follow, reviewDeadline)
+func (r *Binding) Grant(reviewer *Reviewer, id string, c scope.Context, token string, version int, p scope.Proposal, follow bool, reviewDeadline time.Time) (scope.Permission, error) {
+	return r.grant(reviewer, id, c, c.Recipient(), token, version, p, follow, reviewDeadline)
 }
 
 func (v *vault) addGrant(resource, subject string, args []string) error {
@@ -39,11 +39,11 @@ func (v *vault) addGrant(resource, subject string, args []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = r.grant(rand.Text(), scope.Context{Client: "operator"}, "@"+subject, "", version, *p, *follow, time.Time{})
+	_, err = r.grant(nil, rand.Text(), scope.Context{Client: "operator"}, "@"+subject, "", version, *p, *follow, time.Time{})
 	return err
 }
 
-func (r *Binding) grant(id string, c scope.Context, subject, token string, version int, p scope.Proposal, follow bool, reviewDeadline time.Time) (scope.Permission, error) {
+func (r *Binding) grant(reviewer *Reviewer, id string, c scope.Context, subject, token string, version int, p scope.Proposal, follow bool, reviewDeadline time.Time) (scope.Permission, error) {
 	var receipt scope.Permission
 	d, n, err := p.Limits()
 	if err != nil {
@@ -57,6 +57,9 @@ func (r *Binding) grant(id string, c scope.Context, subject, token string, versi
 	}
 	err = r.write(func(tx *sql.Tx) error {
 		if err := active(tx, c); err != nil {
+			return err
+		}
+		if err := reviewer.record(tx, r.name+"/"+id); err != nil {
 			return err
 		}
 		var expiry int64

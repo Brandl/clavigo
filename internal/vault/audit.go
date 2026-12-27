@@ -97,12 +97,15 @@ func (d auditDetail) record(tx *sql.Tx, action, object, actor string) error {
 	return err
 }
 
-func (r *Binding) Deny(id, recipient string, version int) error {
+func (r *Binding) Deny(reviewer *Reviewer, id, recipient string, version int) error {
 	mode := "borrow"
 	if r.API() {
 		mode = "broker"
 	}
 	return r.write(func(tx *sql.Tx) error {
+		if err := reviewer.record(tx, r.name+"/"+id); err != nil {
+			return err
+		}
 		return (auditDetail{Mode: mode, Version: version}).record(tx, "deny", r.name+"/"+id, recipient)
 	})
 }

@@ -15,6 +15,7 @@ import (
 // A decision selects from the original proposal. The operator cannot supply a
 // different actor, binding, credential version or destination.
 type decision struct {
+	reviewer       *vault.Reviewer
 	proof, action  string
 	duration, uses string
 	rules          []string
@@ -28,6 +29,7 @@ var (
 
 type reviewDetails struct {
 	Actor                                              scope.Context
+	ReviewDevice                                       string `json:",omitempty"`
 	Proposal                                           *scope.Proposal
 	Signing                                            *vault.SignatureReview
 	ID, Proof, Client, Name, Endpoint, Expires, Reason string
@@ -87,15 +89,15 @@ func (a *approval) reviewDeadline() time.Time {
 
 // beginReview requires an authenticated operator. The returned snapshot must
 // not let an in-process caller edit the proposal used for authorization.
-func (b *broker) beginReview(id string) (reviewDetails, bool) {
+func (b *broker) beginReview(id, device string) (reviewDetails, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	a := b.pending[id]
 	if !a.reviewable() {
 		return reviewDetails{}, false
 	}
-	a.reviewToken, a.reviewUntil = rand.Text(), a.reviewDeadline()
-	view := reviewDetails{ID: id, Proof: a.reviewToken, Client: a.actor.Client, Actor: a.actor, Name: a.binding.Name(),
+	a.reviewToken, a.reviewUntil, a.reviewDevice = rand.Text(), a.reviewDeadline(), device
+	view := reviewDetails{ID: id, ReviewDevice: device, Proof: a.reviewToken, Client: a.actor.Client, Actor: a.actor, Name: a.binding.Name(),
 		Path: a.path, Field: a.binding.Field(), Version: a.version, Reason: a.reason,
 		Expires: a.expires.UTC().Format(time.RFC3339), DecideBy: a.reviewUntil.UTC().Format(time.RFC3339)}
 	if a.signing != nil {
@@ -118,7 +120,14 @@ func (b *broker) applyDecision(id string, d decision) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	a := b.pending[id]
-	if !a.reviewable() || d.proof == "" || !time.Now().Before(a.reviewUntil) || subtle.ConstantTimeCompare([]byte(d.proof), []byte(a.reviewToken)) != 1 {
+	device := ""
+	if d.reviewer != nil {
+		device = d.reviewer.Device
+		if device == "" || d.action == "disclose" {
+			return errInvalidReview
+		}
+	}
+	if !a.reviewable() || device != a.reviewDevice || d.proof == "" || !time.Now().Before(a.reviewUntil) || subtle.ConstantTimeCompare([]byte(d.proof), []byte(a.reviewToken)) != 1 {
 		return errInvalidReview
 	}
 	if d.action != "deny" && d.action != a.action() {
@@ -134,7 +143,7 @@ func (b *broker) applyDecision(id string, d decision) error {
 				return err
 			}
 		}
-		a.granted, err = a.binding.Grant(id, a.actor, b.identity(a.actor.Client), a.version, approved, d.follow, a.expires)
+		a.granted, err = a.binding.Grant(d.reviewer, id, a.actor, b.identity(a.actor.Client), a.version, approved, d.follow, a.expires)
 	case "disclose":
 		err = a.binding.AuthorizeDisclosure(id, a.actor.Client, b.identities[a.actor.Client], a.version, a.expires)
 	case "sign", "deny":
@@ -142,9 +151,9 @@ func (b *broker) applyDecision(id string, d decision) error {
 			if d.follow || d.duration != "" || d.uses != "" || len(d.rules) != 0 {
 				return errors.New("a signing decision cannot grant further access")
 			}
-			a.signGrant, err = a.signing.Decide(id, d.action == "sign", a.reviewUntil)
+			a.signGrant, err = a.signing.Decide(d.reviewer, id, d.action == "sign", a.reviewUntil)
 		} else {
-			err = a.binding.Deny(id, a.actor.Recipient(), a.version)
+			err = a.binding.Deny(d.reviewer, id, a.actor.Recipient(), a.version)
 		}
 	default:
 		return errors.New("unknown decision")

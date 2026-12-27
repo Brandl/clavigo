@@ -24,7 +24,16 @@ func TestDecisionBoundary(t *testing.T) {
 	p := &scope.Proposal{Duration: "5m", Uses: "1", Rules: []string{"GET /runs"}}
 	a := &approval{expires: time.Now().Add(time.Minute), binding: binding, proposal: p, decided: make(chan struct{})}
 	b := broker{pending: map[string]*approval{"runs": a}, routes: &apiRoutes{origins: map[*vault.Binding]*url.URL{binding: {Scheme: "https", Host: "ci.example.com"}}}}
-	view, ok := b.beginReview("runs")
+	remote, ok := b.beginReview("runs", "desk")
+	if !ok {
+		t.Fatal("remote review not issued")
+	}
+	for _, reviewer := range []*vault.Reviewer{nil, {Device: "store"}} {
+		if err := b.applyDecision("runs", decision{reviewer: reviewer, proof: remote.Proof, action: "deny"}); err != errInvalidReview || !a.reviewable() {
+			t.Fatal("review proof crossed devices")
+		}
+	}
+	view, ok := b.beginReview("runs", "")
 	if !ok {
 		t.Fatal("review not issued")
 	}
@@ -43,7 +52,7 @@ func TestDecisionBoundary(t *testing.T) {
 	r.SetPathValue("id", "runs")
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
-	b.decide(w, r)
+	b.decide(w, r, nil)
 	if w.Code != http.StatusBadRequest || !a.reviewable() {
 		t.Fatal("malformed form consumed the review")
 	}
@@ -76,7 +85,7 @@ func TestReviewFreshness(t *testing.T) {
 		}
 		review := func() string {
 			w := httptest.NewRecorder()
-			b.review(w, "example")
+			b.review(w, "example", "")
 			var v reviewDetails
 			if json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Proof == "" || v.DecideBy != time.Now().Add(time.Minute).Format(time.RFC3339) || v.Expires != expires.Format(time.RFC3339) {
 				t.Fatal("wrong disclosure deadlines")
@@ -89,7 +98,7 @@ func TestReviewFreshness(t *testing.T) {
 			r.SetPathValue("id", "example")
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			w := httptest.NewRecorder()
-			b.decide(w, r)
+			b.decide(w, r, nil)
 			if w.Code != want {
 				t.Fatalf("%s: got %d, want %d", action, w.Code, want)
 			}

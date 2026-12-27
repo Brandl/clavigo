@@ -42,6 +42,11 @@ func (d deployment) terminal(t *testing.T, link, pass, input string) (string, er
 
 func runTerminal(t *testing.T, binary string, env []string, pass, input string, args ...string) (string, error) {
 	t.Helper()
+	return answerTerminal(t, binary, env, pass, func() string { return input }, args...)
+}
+
+func answerTerminal(t *testing.T, binary string, env []string, pass string, answer func() string, args ...string) (string, error) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, args...)
@@ -81,7 +86,7 @@ func runTerminal(t *testing.T, binary string, env []string, pass, input string, 
 		output.Write(buf[:n])
 		text := output.String()
 		if !sent && (strings.Contains(text, "Rule numbers,") || strings.Contains(text, " or deny: ") || strings.Contains(text, "Serve for 30 minutes")) {
-			io.WriteString(master, input+"\n")
+			io.WriteString(master, answer()+"\n")
 			sent = true
 		}
 		if e != nil {

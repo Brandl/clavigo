@@ -25,6 +25,8 @@ import (
 // HTTP and signing resources can share a broker. Serve plaintext disclosure alone.
 type broker struct {
 	direct        bool
+	operator      *x509.Certificate
+	operatorSalt  []byte
 	origin        string
 	clients       map[string]string // token -> operator-assigned name
 	identities    map[string]string // name -> token, for binding grants across restarts
@@ -39,20 +41,21 @@ type broker struct {
 }
 
 type approval struct {
-	binding     *vault.Binding
-	actor       scope.Context
-	reason      string
-	proposal    *scope.Proposal
-	granted     scope.Permission
-	signing     *vault.SignatureRequest
-	signGrant   *vault.SignatureGrant
-	path        string
-	version     int
-	expires     time.Time
-	reviewToken string
-	reviewUntil time.Time
-	decided     chan struct{}
-	decision    string
+	binding      *vault.Binding
+	actor        scope.Context
+	reason       string
+	proposal     *scope.Proposal
+	granted      scope.Permission
+	signing      *vault.SignatureRequest
+	signGrant    *vault.SignatureGrant
+	path         string
+	version      int
+	expires      time.Time
+	reviewToken  string
+	reviewDevice string
+	reviewUntil  time.Time
+	decided      chan struct{}
+	decision     string
 }
 
 func newBroker(names []string) (*broker, error) {
@@ -169,6 +172,9 @@ func (b *broker) clientAPI() http.Handler {
 	}))
 	if b.direct {
 		mux.HandleFunc("POST /vault", auth(b.vaultOperation))
+		if b.operator != nil && b.api() {
+			b.operatorRoutes(mux)
+		}
 	}
 	if b.api() {
 		mux.HandleFunc("POST /sessions", auth(b.startSession))

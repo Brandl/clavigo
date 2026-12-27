@@ -17,26 +17,37 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Brandl/clavigo/internal/client"
 	"github.com/Brandl/clavigo/internal/credential"
 	"golang.org/x/term"
 )
 
 // Review reads both the password and decision from the controlling terminal,
 // never from a requesting program's pipeline. Each invocation authenticates anew.
-func Review(path, id string) error {
-	if path == "" || id != "" && !credential.ValidName(id) {
-		return errors.New("use clavigo access review [ID] on the operator host with a local operator file")
+func Review(endpoint client.Endpoint, path, id string) error {
+	if (path == "") == (endpoint.Broker == "") || id != "" && !credential.ValidName(id) {
+		return errors.New("use clavigo access review [ID] with either a local operator file or a paired operator machine")
 	}
-	user, err := readOperator(path)
+	var user operatorFile
+	var remote *client.ReviewTransport
+	var err error
+	if endpoint.Broker != "" {
+		remote, user.Salt, err = endpoint.Operator()
+	} else {
+		user, err = readOperator(path)
+		clear(user.ServerKey)
+	}
 	if err != nil {
 		return err
 	}
-	clear(user.ServerKey)
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
 		return errors.New("operator review requires a controlling terminal")
 	}
 	defer tty.Close()
+	if remote != nil {
+		fmt.Fprintf(tty, "Operator at %s\n", endpoint.Broker)
+	}
 	fmt.Fprint(tty, "Operator password: ")
 	password, err := term.ReadPassword(int(tty.Fd()))
 	fmt.Fprintln(tty)
@@ -46,6 +57,10 @@ func Review(path, id string) error {
 	key := operatorKey(password, user.Salt)
 	clear(password)
 	defer clear(key)
+	if remote != nil {
+		remote.Key = key
+		return reviewTerminal(tty, remote, endpoint.Broker+"/operator", id)
+	}
 	cfg, err := reviewTLS(user.Operator, key, user.Server, false)
 	if err != nil {
 		return err
@@ -54,8 +69,12 @@ func Review(path, id string) error {
 		return new(net.Dialer).DialContext(ctx, "unix", path+".sock")
 	}}
 	defer transport.CloseIdleConnections()
+	return reviewTerminal(tty, transport, "https://"+reviewHost, id)
+}
+
+func reviewTerminal(tty io.ReadWriter, transport http.RoundTripper, origin, id string) error {
 	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	const origin = "https://" + reviewHost
+	var err error
 	if id == "" {
 		var pending []pendingReview
 		if err := getReview(client, origin+"/review", &pending); err != nil {
@@ -114,6 +133,9 @@ func getReview(client *http.Client, endpoint string, dest any) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		return errors.New("operator authentication refused; check the password and machine permission")
+	}
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("review unavailable or expired: %s", resp.Status)
 	}
@@ -152,6 +174,12 @@ func submitDecision(client *http.Client, tty io.Writer, endpoint string, fields 
 func terminalDecision(tty io.ReadWriter, v reviewDetails) (url.Values, error) {
 	// Quote untrusted text, including control characters and bidirectional marks.
 	fmt.Fprintf(tty, "\nRequest %s · %s\nClient: %s\n", v.ID, v.Name, v.Client)
+	if v.ReviewDevice != "" {
+		fmt.Fprintf(tty, "Operator: owner on %s\n", v.ReviewDevice)
+		if v.ReviewDevice == v.Actor.Machine {
+			fmt.Fprintln(tty, "Same machine as requester; this is self-confirmation.")
+		}
+	}
 	if s := v.Signing; s != nil {
 		fmt.Fprintf(tty, "Detached Ed25519 signature · %q · version %d\nPublic key (PEM body): %s\nMessage: %d bytes · SHA-256 %s\n", v.Path, v.Version, s.PublicKey, s.Bytes, s.SHA256)
 	} else {

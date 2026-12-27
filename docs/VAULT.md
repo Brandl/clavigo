@@ -268,7 +268,7 @@ Events are ordered by local sequence number, with UTC timestamps. `--json` emits
 | What used a grant? | `grant`, `use` and `revoke` share `RESOURCE/GRANT_ID`. Each `use` records the method and actual credential version. `uses: -1` means unlimited. |
 | Was access refused? | `deny` records explicit decisions. `expired` records a personal review that timed out. Cancellation, wrong passwords, automatic policy rejections and abandoned broker requests are not logged as operator decisions. |
 
-`actor` identifies the recipient of a broker decision or the local operator for administrative actions, not a verified human approver. `review_until` bounds a decision; `expires` bounds permission. Neither expires a copied credential. A committed event precedes dispatch or release: it does not prove a program started or a provider completed an operation.
+For remote decisions, match the `review` event (`actor` is `owner`, `subject` is the reviewing machine) to the decision by its resource and request ID. The decision’s `actor` is the recipient, not the approver. A different machine does not prove a different human. `review_until` bounds a decision; `expires` bounds permission. Neither expires a copied credential. A committed event precedes dispatch or release: it does not prove a program started or a provider completed an operation.
 
 Audit metadata is readable and mutable. Commands are encrypted separately and decrypted by `vault audit`. Treat terminal output and JSON exports as sensitive. Sequence numbers are local to one database history; restoring a backup also restores its history.
 
