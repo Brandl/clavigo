@@ -49,6 +49,11 @@ func TestPairedTUF(t *testing.T) {
 	offline, err := metadata.KeyFromPublicKey(pub)
 	check(err)
 	check(root.Signed.AddKey(offline, "root"))
+	pair, ca := directTLS(t)
+	origin, stop := startDirectAt(t, ctx, bin, host, pair, "127.0.0.1:0")
+	worker := pairClient(t, ctx, bin, host, origin, ca, "worker")
+	desk := pairClient(t, ctx, bin, host, origin, ca, "desk")
+	stop()
 	roles := []string{"targets", "snapshot", "timestamp"}
 	for _, role := range roles {
 		path := "bakery/" + role
@@ -60,7 +65,7 @@ func TestPairedTUF(t *testing.T) {
 		policy := fmt.Sprintf(`{"repository":"bakery/store","role":%q,"until":%q%s}`, role, expires.Format(time.RFC3339), prefix)
 		check(os.WriteFile(file, []byte(policy), 0600))
 		admin("secrets", "generate", path, "--type", "ed25519", "--tuf", file)
-		admin("server", "resources", "add", "--tuf", role, path, "1")
+		admin("server", "resources", "add", "--tuf", role, path, "1", "--requester", "worker")
 		cmd := exec.CommandContext(ctx, bin, "crypto", "public-key", path, "1")
 		cmd.Env = host
 		data, err := cmd.Output()
@@ -82,10 +87,7 @@ func TestPairedTUF(t *testing.T) {
 	check(err)
 	anchor, err := root.ToBytes(false)
 	check(err)
-	pair, ca := directTLS(t)
-	origin := startDirect(t, ctx, bin, append(host, "CLAVIGO_OPERATOR_FILE="+dir+"/operator.json"), pair, roles...)
-	worker := pairClient(t, ctx, bin, host, origin, ca, "worker")
-	desk := pairClient(t, ctx, bin, host, origin, ca, "desk")
+	startDirectAt(t, ctx, bin, append(host, "CLAVIGO_OPERATOR_FILE="+dir+"/operator.json"), pair, strings.TrimPrefix(origin, "https://"), roles...)
 	admin("server", "machines", "permissions", "desk", "--operator")
 	d := deployment{binary: bin, key: bearer}
 	sign := func(role string, doc any) []metadata.Signature {
@@ -94,7 +96,19 @@ func TestPairedTUF(t *testing.T) {
 		check(err)
 		file := filepath.Join(dir, "review-"+role)
 		check(os.WriteFile(file, message, 0600))
-		cmd := exec.CommandContext(ctx, bin, "crypto", "sign", role, filepath.Join(dir, role+".pem"))
+		args := []string{"crypto", "sign", role, filepath.Join(dir, role+".pem")}
+		for _, attempt := range []struct{ env, args []string }{{desk, args}, {worker, append([]string{"run", "--session", "--", bin}, args...)}} {
+			denyCtx, stop := context.WithTimeout(ctx, 4*time.Second)
+			other := exec.CommandContext(denyCtx, bin, attempt.args...)
+			other.Env = attempt.env
+			other.Stdin = bytes.NewReader(message)
+			out, e := other.CombinedOutput()
+			stop()
+			if e == nil || !bytes.Contains(out, []byte("403 Forbidden")) || bytes.Contains(out, []byte("Waiting for approval")) {
+				t.Fatal("unauthorized requester was not rejected before review", role, e)
+			}
+		}
+		cmd := exec.CommandContext(ctx, bin, args...)
 		cmd.Env = worker
 		cmd.Stdin = bytes.NewReader(message)
 		sig, diagnostic, err := d.approvedCommand(t, cmd, func(link string) {

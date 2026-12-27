@@ -38,7 +38,7 @@ const Usage = `usage: clavigo vault backup FILE
        clavigo server resources add NAME PATH [FIELD] HTTPS_ORIGIN
        clavigo server resources add --get NAME PATH FIELD HTTPS_URL
        clavigo server resources add --sign NAME PATH VERSION
-       clavigo server resources add --tuf NAME PATH VERSION
+       clavigo server resources add --tuf NAME PATH VERSION [--requester MACHINE]
        clavigo server resources add NAME PATH FIELD --disclose
        clavigo server resources list
        clavigo server resources inspect NAME
@@ -163,7 +163,9 @@ func (v *vault) command(group, action string, args []string) error {
 			_, err := fmt.Println(line)
 			return err
 		case action == "add" && n == 4 && (args[0] == "--sign" || args[0] == "--tuf"):
-			return v.bindSigner(args[1], args[2], args[3], args[0] == "--tuf")
+			return v.bindSigner(args[1], args[2], args[3], args[0] == "--tuf", "")
+		case action == "add" && n == 6 && args[0] == "--tuf" && args[4] == "--requester" && args[5] != "":
+			return v.bindSigner(args[1], args[2], args[3], true, args[5])
 		case action == "add" && n == 5 && args[0] == "--get" && args[4] != "--disclose":
 			return v.bind(args[1], args[2], args[3], args[4], false)
 		case action == "add" && n == 2:

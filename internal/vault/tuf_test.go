@@ -3,6 +3,9 @@ package vault
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,11 +37,11 @@ func TestTUFSigning(t *testing.T) {
 	policy := tufPolicy{Repository: "bakery/store", Role: "targets", Prefix: "store_", Until: until}
 	check(os.WriteFile(policyFile, []byte(policy.encoded()), 0600))
 	check(v.manageKey("generate", []string{path, "--type", "ed25519", "--tuf", policyFile}))
-	if v.bindSigner("raw", path, "1", false) == nil || v.manageKey("rotate", []string{path}) == nil {
+	if v.bindSigner("raw", path, "1", false, "") == nil || v.manageKey("rotate", []string{path}) == nil {
 		t.Fatal("removed policy")
 	}
 	bind := func(version string) (*Binding, ed25519.PublicKey) {
-		check(v.bindSigner("packages", path, version, true))
+		check(v.bindSigner("packages", path, version, true, ""))
 		r, err := v.binding("packages")
 		check(err)
 		var public []byte
@@ -51,11 +54,65 @@ func TestTUFSigning(t *testing.T) {
 	doc := tufDocument{Role: "targets", Repository: policy.Repository, Version: 1, Spec: metadata.SPECIFICATION_VERSION, Targets: map[string]tufFile{"store_app": file}, Expires: until}
 	message, err := cjson.EncodeCanonical(doc)
 	check(err)
+	if _, err := r.RequestSignature(scope.Context{Client: "worker", Machine: "worker", Enrolled: true}, public, message); err == nil {
+		t.Fatal("unscoped binding accepted a remote requester")
+	}
+	if v.bindSigner("unknown", path, "1", true, "absent") == nil {
+		t.Fatal("bound a nonexistent machine")
+	}
 	reject := func(b []byte) {
 		t.Helper()
 		if _, err := r.RequestSignature(actor, public, b); err == nil {
 			t.Fatal("accepted out-of-policy message")
 		}
+	}
+	// Pin the worker across request creation, review and collection.
+	{
+		cert := func(serial int64) []byte {
+			pub, key, err := ed25519.GenerateKey(rand.Reader)
+			check(err)
+			x := &x509.Certificate{SerialNumber: big.NewInt(serial), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+			der, err := x509.CreateCertificate(rand.Reader, x, x, pub, key)
+			check(err)
+			return der
+		}
+		worker, desk := cert(1), cert(2)
+		_, err := v.db.Exec(`INSERT INTO machines VALUES ('worker',?,'',0,0),('desk',?,'',0,0)`, worker, desk)
+		check(err)
+		_, err = v.db.Exec(`INSERT INTO machine_tokens VALUES ('worker',randomblob(32))`)
+		check(err)
+		_, err = v.db.Exec(`INSERT INTO operator_devices VALUES ('owner','desk'),('owner','worker')`)
+		check(err)
+		check(v.bindSigner("paired", path, "1", true, "worker"))
+		binding, err := v.binding("paired")
+		check(err)
+		if _, err = binding.RequestSignature(actor, public, message); err == nil {
+			t.Fatal("accepted local namesake")
+		}
+		paired := scope.Context{Client: "worker", Machine: "worker", Enrolled: true}
+		q, err := binding.RequestSignature(paired, public, message)
+		check(err)
+		until := time.Now().Add(time.Minute)
+		for _, rev := range []*Reviewer{nil, {Device: "worker", Peer: &x509.Certificate{Raw: worker, NotAfter: until}}} {
+			if _, err := q.Decide(rev, "self", true, until); err == nil {
+				t.Fatal("accepted approval without a separate device")
+			}
+		}
+		rev := &Reviewer{Device: "desk", Peer: &x509.Certificate{Raw: desk, NotAfter: until}}
+		g, err := q.Decide(rev, "paired", true, until)
+		check(err)
+		_, err = v.db.Exec(`UPDATE machines SET certificate=? WHERE name='worker'`, cert(3))
+		check(err)
+		if _, err := binding.RequestSignature(paired, public, message); err == nil {
+			t.Fatal("accepted replacement certificate")
+		}
+		if _, err := q.Decide(rev, "changed", true, until); err == nil {
+			t.Fatal("approved after replacement")
+		}
+		if sig, err := g.Sign(t.Context(), paired); err == nil || sig != nil {
+			t.Fatal("signed after replacement")
+		}
+		check(v.unbind("paired"))
 	}
 	reject([]byte("arbitrary bytes"))
 	reject(append(bytes.Clone(message), '\n'))
@@ -103,7 +160,7 @@ func TestTUFSigning(t *testing.T) {
 	check(v.unbind("packages"))
 	_, err = v.db.Exec(`DELETE FROM tuf_keys`)
 	check(err)
-	check(v.bindSigner("raw", path, "2", false))
+	check(v.bindSigner("raw", path, "2", false, ""))
 	r, err = v.binding("raw")
 	check(err)
 	q, err := r.RequestSignature(actor, public, []byte("raw"))

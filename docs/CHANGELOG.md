@@ -30,7 +30,7 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 - Backups retain public key history but exclude managed private keys. Restore marks all recovered key versions revoked, including versions active when the backup was taken.
 - Pairing requires terminal confirmation of the name and fingerprint. Configured gateway and Unix client names become reserved at startup.
 - `server machines permissions NAME --operator` allows operator authentication from a paired machine. The flag alone grants no administrative access. Run [access review](DIRECT.md#review-from-a-paired-terminal) on the paired terminal to approve or deny API and detached signing requests without a host shell.
-- Restrict a new signing key to [one TUF role](VAULT.md#restrict-a-disposable-key-to-one-tuf-role), repository and deadline. Generic signing cannot use it. Every signature still requires operator review.
+- Restrict a new signing key to [one TUF role](VAULT.md#restrict-a-disposable-key-to-one-tuf-role), repository and deadline. Generic signing cannot use it. Direct requests now require a binding with `--requester MACHINE` and approval from a different paired operator device. Existing bindings without a requester are local only.
 - Schema 9 accepts [explicit offline upgrades](RELEASES.md#upgrade-a-vault) from schemas 3–8. Revoke active manual enrollments with the original binary first. Keep the matching original executable and key for recovery.
 
 ## v0.3 — source only, not published

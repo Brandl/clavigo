@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -23,16 +24,41 @@ import (
 // never transfers a signing resource to the replacement key.
 const signTarget = "ed25519:"
 
-func (v *vault) bindSigner(name, path, version string, restricted bool) error {
+// Use the signing binding's field to pin a paired requester. Recovery removes
+// machines, so pairing a different certificate under the same name must not
+// resurrect the old binding. A bare "tuf" field is for local requests only.
+func requesterField(db reader, name string) (string, error) {
+	var der []byte
+	if !credential.ValidName(name) || db.QueryRow(`SELECT certificate FROM machines JOIN machine_tokens USING(name) WHERE name=? AND revoked=0`, name).Scan(&der) != nil {
+		return "", ErrPermission
+	}
+	peer, err := x509.ParseCertificate(der)
+	if err != nil || time.Now().Before(peer.NotBefore) || !time.Now().Before(peer.NotAfter) {
+		return "", ErrPermission
+	}
+	return fmt.Sprintf("tuf:%s:%x", name, sha256.Sum256(der)), nil
+}
+
+func (v *vault) bindSigner(name, path, version string, restricted bool, requester string) error {
 	n, err := strconv.Atoi(version)
 	if !credential.ValidName(name) || !validPath(path) || err != nil || n < 1 || strconv.Itoa(n) != version {
-		return errors.New("usage: clavigo server resources add (--sign|--tuf) NAME PATH VERSION")
+		return errors.New("usage: clavigo server resources add --sign NAME PATH VERSION or --tuf NAME PATH VERSION [--requester MACHINE]")
 	}
 	return v.write(func(tx *sql.Tx) error {
 		var secret, field string
 		mode := "detached"
 		if restricted {
 			field, mode = "tuf", "tuf"
+		}
+		if requester != "" {
+			if !restricted {
+				return ErrPermission
+			}
+			pin, err := requesterField(tx, requester)
+			if err != nil {
+				return errors.New("expected an active paired requester")
+			}
+			field = pin
 		}
 		err := tx.QueryRow(`INSERT INTO resources(name,revision,secret,field,target)
  SELECT ?,?,s.id,?,? FROM secrets s JOIN managed_keys k ON k.secret=s.id AND k.version=s.version, vault
@@ -45,7 +71,7 @@ func (v *vault) bindSigner(name, path, version string, restricted bool) error {
 		if err != nil {
 			return err
 		}
-		return (auditDetail{Mode: mode, SecretID: secret, Version: n}).record(tx, "bind", name, "operator")
+		return (auditDetail{Mode: mode, SecretID: secret, Version: n, Subject: requester}).record(tx, "bind", name, "operator")
 	})
 }
 
@@ -81,16 +107,33 @@ func (r *Binding) RequestSignature(c scope.Context, public, message []byte) (*Si
 	}
 	q.path = path
 	q.policy, err = policyFor(r.db, r.secret, r.signVersion)
-	if err != nil || (q.policy.Role != "") != (r.field == "tuf") {
+	if err != nil || (q.policy.Role != "") != (r.field != "") {
 		return nil, ErrPermission
 	}
 	if q.policy.Role != "" {
+		if !q.requesterAllowed(r.db) {
+			return nil, ErrPermission
+		}
 		q.document, err = q.policy.validate(q.message)
 		if err != nil || q.checkPolicy(r.db) != nil {
 			return nil, ErrPermission
 		}
 	}
 	return q, nil
+}
+
+func (q *SignatureRequest) requesterAllowed(db reader) bool {
+	if q.policy.Role == "" {
+		return true
+	}
+	if !q.actor.Enrolled {
+		return q.binding.field == "tuf"
+	}
+	if q.actor.Session != "" || q.actor.Machine != q.actor.Client || !strings.HasPrefix(q.binding.field, "tuf:") {
+		return false
+	}
+	pin, err := requesterField(db, q.actor.Client)
+	return err == nil && pin == q.binding.field
 }
 
 func (q *SignatureRequest) Key() (string, int) { return q.path, q.binding.signVersion }
@@ -109,8 +152,8 @@ func (q *SignatureRequest) current(db reader) (string, error) {
 	var path string
 	err := db.QueryRow(`SELECT s.path FROM resources r JOIN secrets s ON s.id=r.secret
  JOIN managed_keys k ON k.secret=s.id AND k.version=s.version, vault
- WHERE r.revision=? AND r.secret=? AND r.target=? AND s.deleted=0 AND s.version=?
- AND k.state='active' AND k.public=? AND needs_review=0`, r.revision, r.secret, r.target, r.signVersion, []byte(q.public)).Scan(&path)
+ WHERE r.revision=? AND r.secret=? AND r.target=? AND r.field=? AND s.deleted=0 AND s.version=?
+ AND k.state='active' AND k.public=? AND needs_review=0`, r.revision, r.secret, r.target, r.field, r.signVersion, []byte(q.public)).Scan(&path)
 	return path, err
 }
 
@@ -129,7 +172,7 @@ func (q *SignatureRequest) check(tx *sql.Tx, until time.Time) error {
 		return ErrPermission
 	}
 	policy, err := policyFor(tx, q.binding.secret, q.binding.signVersion)
-	if err != nil || policy != q.policy {
+	if err != nil || policy != q.policy || !q.requesterAllowed(tx) {
 		return ErrPermission
 	}
 	return q.checkPolicy(tx)
@@ -146,7 +189,9 @@ type SignatureGrant struct {
 
 func (q *SignatureRequest) Decide(reviewer *Reviewer, id string, allow bool, until time.Time) (*SignatureGrant, error) {
 	err := q.binding.write(func(tx *sql.Tx) error {
-		if allow && q.policy.Role != "" && reviewer != nil && reviewer.Device == q.actor.Machine {
+		// A paired TUF requester needs a separately authenticated operator
+		// device, not a local host confirmation or the requester's own login.
+		if allow && q.policy.Role != "" && q.actor.Enrolled && (reviewer == nil || reviewer.Device == q.actor.Machine) {
 			return ErrPermission
 		}
 		if err := reviewer.record(tx, q.binding.name+"/"+id); err != nil {

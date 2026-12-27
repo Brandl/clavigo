@@ -27,7 +27,7 @@ func TestKeyRecovery(t *testing.T) {
 	const path = "bakery/builds"
 	must(v.manageKey("generate", []string{path, "--type", "ed25519"}))
 	must(v.manageKey("rotate", []string{path}))
-	must(v.bindSigner("builds", path, "2", false))
+	must(v.bindSigner("builds", path, "2", false, ""))
 	var first, second []byte
 	must(v.db.QueryRow(`SELECT ciphertext FROM versions WHERE version=1`).Scan(&first))
 	must(v.db.QueryRow(`SELECT ciphertext FROM versions WHERE version=2`).Scan(&second))

@@ -212,6 +212,8 @@ clavigo server resources add --tuf packages bakery/targets 1
 clavigo crypto public-key bakery/targets 1 > targets.pem
 ```
 
+The example above is local only. For a direct broker, pair the build machine first and use `clavigo server resources add --tuf packages bakery/targets 1 --requester builds` **instead**. This pins the enrolled name and certificate. Only that machine’s parent connection can request review. Sessions, other machines and local clients cannot use the binding. Approval requires an operator on a different paired machine, not a local confirmation. Revocation blocks pending requests. Replacing the certificate requires a fresh binding. Existing TUF bindings without a requester no longer accept direct requests.
+
 `--sign` cannot bind this key. Use separate policy files and keys for `snapshot` and `timestamp`, omitting `prefix`. There is no online `root` role. Rotation requires `secrets rotate PATH --tuf POLICY` with the same repository, role and prefix, plus a new binding and independent authorization of the new public key. The deadline stops new signatures; it does not invalidate existing metadata or remove a key from the trusted root.
 
 Use the same `crypto sign` and `access review` workflow as for receipts, with the canonical TUF `signed` object as input. For remote approval, use a different paired machine. The broker checks the signed `repository` extension, role, spec version used by the bundled go-tuf, increasing metadata version, UTC expiration and SHA-256 file records. Targets must use flat names with the approved prefix and no delegations. Snapshot and timestamp each reference one child with a version, length and digest. Maximum lifetimes are 90 days for targets, 14 days for snapshot and 48 hours for timestamp.

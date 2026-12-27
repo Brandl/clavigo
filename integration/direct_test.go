@@ -162,18 +162,30 @@ func directTLS(t *testing.T) (string, string) {
 
 func startDirect(t *testing.T, ctx context.Context, bin string, host []string, pair string, names ...string) string {
 	t.Helper()
+	origin, _ := startDirectAt(t, ctx, bin, host, pair, "127.0.0.1:0", names...)
+	return origin
+}
+
+func startDirectAt(t *testing.T, ctx context.Context, bin string, host []string, pair, addr string, names ...string) (string, func()) {
+	t.Helper()
 	srv := exec.CommandContext(ctx, bin, append([]string{"server", "start"}, names...)...)
-	srv.Env = append(host, "CLAVIGO_TLS_LISTEN=127.0.0.1:0", "CLAVIGO_TLS_FILE="+pair)
+	srv.Env = append(host, "CLAVIGO_TLS_LISTEN="+addr, "CLAVIGO_TLS_FILE="+pair)
 	stderr, _ := srv.StderrPipe()
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { srv.Process.Kill(); srv.Wait() })
+	stop := func() {
+		if srv.ProcessState == nil {
+			srv.Process.Kill()
+			srv.Wait()
+		}
+	}
+	t.Cleanup(stop)
 	line, _ := bufio.NewReader(stderr).ReadString('\n')
 	if !strings.HasPrefix(line, "Listening on ") {
 		t.Fatal(line)
 	}
-	return "https://" + strings.TrimSpace(strings.TrimPrefix(line, "Listening on "))
+	return "https://" + strings.TrimSpace(strings.TrimPrefix(line, "Listening on ")), stop
 }
 
 func TestPairedAPI(t *testing.T) {
