@@ -43,7 +43,7 @@ printf 'Operator terminal: CLAVIGO_OPERATOR_FILE=%q ./clavigo access review\n' "
 
 | Subject | Who can use it outside isolation? |
 | --- | --- |
-| `global` | All authenticated clients of this resource, including future ones |
+| `global` | All eligible socket and gateway clients of this resource, including future ones |
 | `machine:dev-box` | Clients the operator assigns to that machine, even without a project |
 | `identity:build-helper` | The named client, including after reissuing its client token |
 | `workload:diagnostics` | Clients assigned that workload |
@@ -81,7 +81,7 @@ Run `clavigo access list` inside this shell. Both `GET /status` and `GET /bakery
 
 For everyday work, launch the application directly instead of opening a shell. For example, with the [reporting script and its services configured](ACCESS.md#connect-an-ordinary-http-client), run `clavigo run --session --project bakery -- python report.py`. The script needs its own matching permissions; the two grants above are just for comparing projects.
 
-`clavigo access list` reports the current identity, context and matching grants for the API broker on `CLAVIGO_SOCKET` or [the HTTPS gateway](ARCHITECTURE.md#remote-api-clients) selected by `CLAVIGO_BROKER`. The child keeps that endpoint, not the parent token. Interactive sessions print identity, project and expiry to stderr. `clavigo shell` uses the absolute path in `SHELL`, defaulting to `/bin/sh`. For automation, `clavigo access list --json` reports `remaining: -1` for unlimited uses and Unix nanoseconds for expiry; `0` means no grant deadline. Switching directories inside a running session does not switch projects. Exit the shell to end the session.
+`clavigo access list` reports the current identity, context and matching grants on `CLAVIGO_SOCKET` or the HTTPS broker selected by `CLAVIGO_BROKER`. On [direct TLS](DIRECT.md), it also lists project disclosures granted to that session, not the parent machine. Interactive sessions print identity, project and expiry to stderr. `clavigo shell` uses the absolute path in `SHELL`, defaulting to `/bin/sh`. For automation, `clavigo access list --json` reports `remaining: -1` for unlimited uses and Unix nanoseconds for expiry; `0` means no grant deadline. Switching directories inside a running session does not switch projects. Exit the shell to end the session.
 
 ### Discover a project from a folder
 
@@ -125,7 +125,12 @@ The operator sees the session as the recipient. Approvals requested inside **any
 - Sessions default to one hour, with a minimum of one second and a maximum of 24 hours. Normal launcher exit requests cleanup. A crashed launcher can leave a session usable until expiry or administrative termination. A restart preserves sessions subject to the original parent configuration; backup recovery does not. In standalone mode the broker’s 30-minute lifetime is independent of the session. A one-hour session cannot make calls while the broker is locked.
 - Expiry and revocation block new calls. They do not kill processes, cancel calls already dispatched or recall data.
 
-**A session is not an OS sandbox.** The launcher replaces `CLAVIGO_*` settings with a socket and a short-lived session token. Other environment variables, files, mounts and same-user process access can still expose credentials. A child token cannot create another session, but a process that obtains the parent token can. Run untrusted agents under separate OS controls.
+**A session is not an OS sandbox.** The launcher removes the parent’s `CLAVIGO_*` settings and gives the child a short-lived `CLAVIGO_CLIENT_TOKEN` plus the same endpoint:
+
+- Unix clients receive `CLAVIGO_SOCKET`.
+- HTTPS clients receive `CLAVIGO_BROKER` and, when configured, `CLAVIGO_MACHINE_FILE` and `CLAVIGO_SERVER_CERT`. A paired child needs access to the machine’s private-key file and the pinned server certificate, even with `--isolated`.
+
+The parent bearer and its file setting are not passed. A child token cannot create another session, but same-account file access may still expose the parent bearer. Keep untrusted agents away from the parent’s files and use separate OS controls.
 
 Stop the example broker from the parent shell with `kill "$broker"; wait "$broker"`. Remove the two disposable directories from Broker settings. For [plaintext delivery](WORKLOADS.md), `clavigo run --secret` is a separate command: it gives the application the upstream credential, not a session token.
 

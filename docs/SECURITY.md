@@ -41,7 +41,7 @@ Pairing does not use or enroll a YubiKey, authenticate an operator, confer admin
 
 ## Limit what a client can do
 
-[`clavigo curl`](ACCESS.md#call-an-api-from-the-terminal) sends a structured request through the private socket or a [trusted HTTPS gateway](ARCHITECTURE.md#remote-api-clients). The gateway sees client and session tokens and can act with their authority. Protect the endpoint setting and certificate trust store just as you protect the token file. Anyone who can modify `~/.clavigo/connection.toml` can redirect future client authentication. Any process running as the same user may read the token and reuse the client’s permissions. The CLI does not execute curl, read `.curlrc` or contact the supplied URL directly. The host can be a registered alias; verify the actual destination at approval. Use `--json @-` for sensitive payloads so they do not appear in command arguments or shell history. The broker and upstream still see the body.
+[`clavigo curl`](ACCESS.md#call-an-api-from-the-terminal) sends a structured request through the private socket, [direct TLS](DIRECT.md) or a [trusted HTTPS gateway](ARCHITECTURE.md#remote-api-clients). The gateway sees client and session tokens and can act with their authority. Protect the endpoint setting and certificate trust store just as you protect the token file. Anyone who can modify `~/.clavigo/connection.toml` can redirect future client authentication. Any process running as the same user may read the token and reuse the client’s permissions. The CLI does not execute curl, read `.curlrc` or contact the supplied URL directly. The host can be a registered alias; verify the actual destination at approval. Use `--json @-` for sensitive payloads so they do not appear in command arguments or shell history. The broker and upstream still see the body.
 
 The [application proxy](ACCESS.md#connect-an-ordinary-http-client) uses a private Unix socket or opt-in loopback **HTTP**. Loopback does not authenticate the server. Another local process could bind the port while the broker is stopped and collect tokens. Prefer a socket in an owner-only directory on shared hosts. Bypass system HTTP proxies for local requests. Do not expose this listener through a port forward or public reverse proxy. The application token authorizes all matching grants, not just the service in its configured base URL.
 
@@ -61,11 +61,14 @@ A [detached signing resource](VAULT.md#sign-a-test-receipt-without-sharing-the-k
 
 The broker sees the message. Audit events retain its SHA-256, which can identify known or guessable content. The private key is software-held: the unlocked broker and an administrator with the database and unlock key remain trusted. A raw database rollback can restore stale authority. Local revocation cannot recall signatures or update external trust. Use only disposable keys.
 
-## Personal application launches
+## Project application launches
 
-`clavigo run -- COMMAND` is an administrator disclosing selected vault values to a trusted local program. It is not a broker grant. Anyone who controls the standalone account and knows the master password can also disclose a secret used by an HTTP binding. Broker restrictions protect against requesting clients, not the vault owner.
+`clavigo run -- COMMAND` gives a program plaintext. Check `clavigo status --json` before launching it:
 
-Treat `clavigo.toml` like code. A checkout can request unexpected paths or change how programs load code through variables such as `PATH` or `LD_PRELOAD`. Review the executable and every mapping, including changes to scripts the executable runs. The review pins secret versions, not the executable, dependencies or contents of the checkout. The program still runs as you. Keep untrusted code outside this account.
+- **Standalone:** The owner unlocks the vault and confirms one local disclosure. No broker grant is involved. Anyone who controls the account and knows the master password can also disclose a secret used by an HTTP binding.
+- **Directly paired:** A [project grant](DIRECT.md#import-and-authorize) can release the exact mapping without a new prompt. A session requires its own grant and cannot spend the parent’s project grant. The client reports the directory, profile and executable; none proves what ran. Trust the recipient to keep every value.
+
+Treat `clavigo.toml` like code. A checkout can request unexpected paths or change how programs load code through variables such as `PATH` or `LD_PRELOAD`. Review the executable and every mapping, including changes to scripts the executable runs. Review does not pin the executable, dependencies or checkout contents. Direct grants that follow rotation also allow replacements and rollbacks. The program still runs as you. Keep untrusted code outside this account.
 
 ## What standalone locking protects
 

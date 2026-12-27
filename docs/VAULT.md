@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [API access](ACCESS.md) · [Security](SECURITY.md)
 
-Run these commands on the machine that holds the vault. You can manage secrets and launch trusted applications without running a broker. Anyone who can unlock the database can manage all credentials without an independent operator review. Give workloads only their own client token and access to the broker socket. Keep the database, vault key and operator file outside client mounts and source repositories.
+For your own application, you can import credentials and launch it without a broker. This guide starts on the vault host. For a workstation using a shared vault, see [direct pairing and approved project launches](DIRECT.md). Anyone who can unlock the database can manage all credentials without an independent operator review. Keep the database, vault key and operator file outside client mounts and source repositories.
 
 ## Initialize once
 
@@ -59,7 +59,12 @@ A name mapped anywhere in this manifest comes from the selected table or is abse
 - Default launches inherit other shell variables except `CLAVIGO_*`.
 - Named profiles inherit only `HOME`, `PATH`, `LANG`, `TERM`, `TMPDIR`, `USER`, `SHELL` and `TZ` when not managed by the manifest. Set other required variables explicitly. For example, `clavigo run --profile test -- env NODE_ENV=test npm test`.
 
-The nearest `clavigo.toml` in the current directory or its parents wins. A broken or symlinked manifest stops discovery. Run from a trusted checkout. Check the displayed manifest, executable, names, paths and versions. Type `disclose` within one minute to authorize one launch, or `deny` to record a refusal. Enter alone cancels. The deadline limits the decision, not the process lifetime or the provider credential. A rotation during review cancels the entire launch. Each launch requires a master password and a decision in the same terminal. This uses the vault directly, even when the standalone broker is locked. It does not work inside a connected session or with `CLAVIGO_PASSWORD_FD`.
+The nearest `clavigo.toml` in the current directory or its parents wins. A broken or symlinked manifest stops discovery. Run from a trusted checkout. Check `clavigo status --json` first: the same `clavigo run -- COMMAND` has two authorization paths.
+
+- **Standalone:** Each launch opens the vault directly, even when the broker is locked. Enter the master password and check the displayed manifest, executable, names, paths and versions. Type `disclose` within one minute, or `deny` to record a refusal. Enter alone cancels. A rotation during review cancels the entire launch.
+- **Directly paired:** The broker checks the exact mapping against an existing [project grant](DIRECT.md#import-and-authorize). A matching grant permits a plaintext handoff **without another prompt**. Inside a session, only a grant for that session works. A socket or API gateway session cannot borrow project values.
+
+Neither path accepts `CLAVIGO_PASSWORD_FD`. A deadline limits the decision or handoff, not the process lifetime or the provider credential.
 
 A profile is not a sandbox. Applications can read files under `HOME`, reload `.env` files, use credentials passed in arguments and retain any values they receive. Use a separate account and [brokered access](ACCESS.md) for untrusted agents.
 
@@ -99,7 +104,7 @@ SHIPPING_TOKEN = "store/SHIPPING_API_KEY"
 
 The applications can use different variable names for the same key. If inventory already has a manifest, edit its existing mapping instead of adding a second assignment.
 
-Check every profile before moving a shared secret. A move leaves the old path in each manifest. Update those mappings before the next launch. Rotation at the same path needs no edit.
+Check every profile before moving a shared secret. A move leaves the old path in each manifest and removes all direct project grants referencing the secret, even those that follow rotation. Update the mappings and obtain new grants before the next direct launch. Rotation at the same path needs no manifest edit.
 
 `secrets check` also reports paths with a `value` field that have no manifest reference in the selected tree. They may still have consumers elsewhere. Do not delete them based on a scan alone.
 
@@ -195,7 +200,7 @@ clavigo crypto verify receipts.pem receipt.sig < receipt.txt
 
 A different receipt must fail. Trust the public key independently: a valid signature does not establish who owns the key, whether it has since been revoked or whether a software release is authorized. A detached signature is reusable. Never register a TUF role or other policy-restricted key for arbitrary detached signing.
 
-On an explicit broker, register the binding on the vault host and serve it with `clavigo server start receipts` and [terminal review](README.md#operator-authentication). Use a private socket or [direct connection](DIRECT.md), not an API gateway. Deliver only the authenticated public key to the requester. To switch versions, remove the old resource, explicitly bind the new version and restart the broker. Rotation, retirement or revocation blocks outstanding signatures, not verification of old ones.
+On an explicit broker, register the binding on the vault host and serve it with `clavigo server start receipts` and [terminal review](README.md#operator-authentication). Use a private socket or [direct TLS with terminal review](DIRECT.md#serve-named-resources), not an API gateway. Deliver only the authenticated public key to the requester. To switch versions, remove the old resource, explicitly bind the new version and restart the broker. Rotation, retirement or revocation blocks outstanding signatures, not verification of old ones.
 
 ## Store and rotate
 
@@ -237,14 +242,20 @@ Use `clavigo unlock models` in standalone mode or `clavigo server start models` 
 
 ## Recover without reviving access
 
-![A backup and its separate key restore versions and bindings to a new database. Grants are absent and serving stays disabled until review and activation.](figures/vault-recovery.svg)
+![A backup and its separate key restore secret history and bindings, not signing seeds, enrollments, sessions or grants. Serving stays disabled until review and activation.](figures/vault-recovery.svg)
 
 Suppose you backed up on Monday and removed an `sdk` disclosure on Tuesday. Restoring Monday’s snapshot on Wednesday brings back the binding. No old grant works, but after activation a client could ask for a new disclosure. Remove `sdk` from the restored vault **before** activating it. `--reviewed` records your decision; Clavigo cannot infer Tuesday’s change from Monday’s backup.
 
-1. Run `clavigo vault backup /private/backup.clavigo` to create a new authenticated, encrypted snapshot. The broker can stay online. This implementation holds the snapshot in memory and caps it at 128 MiB.
-2. On the recovery host, point `CLAVIGO_KEY_FILE` at the separately recovered key file (the original master password is also required for a wrapped key) and `CLAVIGO_VAULT` at a **new** database path. Run `clavigo vault restore /private/backup.clavigo`.
-3. Run `clavigo server resources list`. Check every destination and disclosure against current policy. Remove stale bindings and replace credentials revoked since the snapshot. Review client, context and operator settings separately; the backup excludes them. Neither sessions nor standing grants are restored.
-4. Run `clavigo vault activate --reviewed`. Reconfigure [client and operator identities](README.md#broker-settings) for this recovered database, **skipping `server init`**. Start `clavigo server start NAME [NAME ...]` with the recovered paths. Activation allows serving but supplies no permissions. Issue new grants only after review.
+**Source host.** Run `clavigo vault backup FILE` with a new destination in a private directory. The broker can stay online. The authenticated, encrypted snapshot is held in memory and capped at 128 MiB. Keep the matching key file separately. Backups preserve managed public keys, **not the ability to sign**.
+
+**Recovery host.** For [older snapshots](RELEASES.md#recover-an-older-snapshot), restore and upgrade offline first. For schema 7, use a clean administrator shell. Set `CLAVIGO_KEY_FILE` to the absolute path of the recovered key file and `CLAVIGO_VAULT` to a **new** absolute database path in a separate private directory. Run `clavigo vault restore FILE`. A wrapped key also requires the original master password. Keep these paths selected throughout recovery. Do not run `clavigo init`, bare `clavigo server init` or the disposable broker setup.
+
+### Review the restored vault
+
+1. Keep brokers stopped. Run `clavigo vault check`, `clavigo server machines list` and `clavigo access list --all`. Expect no enrolled machines or grants. Check `clavigo server resources list` against current policy. Remove stale bindings and replace any provider credentials revoked since the snapshot.
+2. Use `clavigo secrets list` and `clavigo secrets history PATH` to check every managed version is revoked. Compare public keys, bindings and revocations with records kept outside this vault. Stop on discrepancies or missing evidence. The restored audit ends at the snapshot; Clavigo cannot do this comparison for you.
+3. Only after review, run `clavigo vault activate --reviewed`. Activation refuses retained signing seeds or non-revoked managed versions. It does not restore access. If signing is still needed, [create replacement versions and review new bindings](#managed-ed25519-keys) separately.
+4. Reconfigure only the intended service, keeping the restored vault and key paths. For a Unix broker, configure a private `CLAVIGO_SOCKET`, fresh client identities in `CLAVIGO_CLIENTS` and a reviewed operator identity. To create **only** a terminal review identity, set `CLAVIGO_OPERATOR_FILE` to a new private path and run `clavigo server init --operator "$CLAVIGO_OPERATOR_FILE"`. Start `clavigo server start NAME [NAME ...]`. For [direct TLS](DIRECT.md#connect-directly), skip vault initialization, omit socket and client settings and pair fresh identities. Start configured Unix and gateway brokers before allowing pairing on the same vault. Issue grants anew.
 
 To rehearse this scenario on Linux, run `GOPROXY=off sh integration/recovery.sh` from the repository root with Go dependencies cached, OpenSSL, rootless Podman and `docker.io/nginxinc/nginx-unprivileged:stable-alpine` already available. The [drill](../integration/recovery.sh) destroys the source container before restoring in a fresh one. It uses an unattended key, a new operator and the same test client. The old session must fail authentication, and the original client must be denied until a fresh grant permits exactly one HTTPS read. Both containers share a host kernel; repeat on a separately provisioned host before relying on recovery.
 

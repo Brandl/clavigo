@@ -56,6 +56,9 @@
 | [Review selection](../internal/broker/terminal_test.go) and [decision freshness](../internal/broker/freshness_test.go) | Pending versus decided requests, one-read limits, expired proofs and rejection of malformed decisions. |
 | [Personal project](../integration/project_test.go) | Literal import, collision rollback, explicit terminal decision, shared path rotation and audit before plaintext handoff. |
 | [Vault lifecycle](../integration/vault_test.go) | Known disposable values and their base64 forms in selected outputs, database and snapshot; wrong key, version and secret-ID binding, rotation and restore gating. |
+| [Pairing decisions](../internal/vault/pairing_test.go) and [direct clients](../integration/direct_test.go) | Enrollment replay and substitution, configured identity conflicts, separate permissions and revocation. |
+| [Managed keys](../internal/vault/managed_test.go), [recovery](../internal/vault/key_recovery_test.go) and [upgrades](../internal/vault/update_test.go) | Ordinary disclosure refused, public history retained, signing seeds removed from pending restores but preserved on live upgrades. This does not detect raw database rollback. |
+| [Signature authority](../internal/vault/sign_test.go) and [detached signatures](../integration/sign_test.go) | Exact message comparison, recipient and key version checks, one-use collection, revocation and uncertain delivery. |
 | [HTTP clients](../integration/proxy_test.go) and [approval boundaries](../integration/integration_test.go) | Header separation, ambiguity, fixed-scope rejection, lost responses, single-use races, redirects and withheld upstream errors. |
 | [Sessions](../integration/session_test.go) and [workloads](../integration/workload_linux_test.go) | Context isolation, expiry, revocation, exact delivery and mount boundaries. The rootless container check requires the opt-in image. |
 

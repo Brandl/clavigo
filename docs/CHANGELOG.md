@@ -1,6 +1,6 @@
 # Changelog
 
-[Downloads and verification](RELEASES.md) · [Roadmap](PLAN.md)
+[Release policy and vault upgrades](RELEASES.md) · [Roadmap](PLAN.md)
 
 ## Unreleased
 
@@ -11,7 +11,7 @@
 
 - Generate and rotate [managed Ed25519 keys](VAULT.md#managed-ed25519-keys) on the vault host. Inspect version states, retire or revoke individual versions and export public keys only.
 - Register one version for [detached test signatures](VAULT.md#sign-a-test-receipt-without-sharing-the-key) with `server resources add --sign`. Each `crypto sign` request requires terminal review. `crypto verify` works offline. Release signing remains on hold.
-- Backups retain public key history but exclude managed private keys. Restore marks all recovered key versions revoked, including versions active when the backup was taken.
+- Backups retain public key history but exclude managed signing seeds. Restoring a snapshot or [upgrading an older restore awaiting review](RELEASES.md#recover-an-older-snapshot) revokes all recovered versions. Activation refuses any remaining signing authority. Upgrading a live vault preserves its keys.
 - Pairing requires terminal confirmation of the name and fingerprint. Configured gateway and Unix client names become reserved at startup.
 - Schema 7 accepts [explicit offline upgrades](RELEASES.md#upgrade-a-vault) from schemas 3–6. Revoke active manual enrollments with the original binary first. Keep the matching original executable and key for recovery.
 
@@ -56,7 +56,7 @@ Find duplicate credentials across projects, consolidate them without changing ap
 ### Updates and recovery
 
 - [Check for a signed update](RELEASES.md#update-policy) with `clavigo update --check`. Self-installation requires a tagged build with a publisher key and a signed release. Development builds cannot replace themselves.
-- **Schema 4:** Use the new binary’s `clavigo update --database` to upgrade a stopped schema 3 vault. The updater verifies an encrypted recovery snapshot before changing the database. Normal opens never migrate data. Restore older snapshots with the matching binary first. Backups exclude machine enrollments and borrowing grants. Use disposable credentials.
+- **Schema 4:** Introduced explicit upgrades from schema 3 with a verified encrypted recovery snapshot. Normal opens never migrate data. Backups exclude machine enrollments and borrowing grants. Follow the [current recovery instructions](RELEASES.md#recover-an-older-snapshot) for older backups.
 
 ## v0.1.0-alpha.1 — tagged 2026-12-26
 

@@ -5,7 +5,7 @@
 | I want to… | Start here |
 | --- | --- |
 | Use one vault from two machines | [Pair a machine, rotate and borrow](DIRECT.md) |
-| See what changed and verify a download | [Changelog](CHANGELOG.md) · [Alpha builds](RELEASES.md) |
+| See what changed or upgrade a vault | [Changelog](CHANGELOG.md) · [Release policy and offline upgrades](RELEASES.md) |
 | Trace a disclosure, denial or grant use | [Review access history](VAULT.md#review-access-history) · [Investigate a suspicious launch](VAULT.md#investigate-a-suspicious-launch) |
 | Replace a `.env` file and launch an existing application | [Import, project mappings and profiles](VAULT.md#replace-a-dotenv-file) |
 | Share one credential across existing projects | [Consolidate existing projects](VAULT.md#consolidate-existing-projects) |
@@ -17,7 +17,7 @@
 | Back up the vault or recover it on another host | [Backup and recovery](VAULT.md#recover-without-reviving-access) |
 | Choose a standalone or managed broker | [Setup, client access and shutdown](ARCHITECTURE.md#standalone-or-server) |
 | Start, inspect or lock the local broker | [Standalone setup](#standalone-setup) · [Check what is running](#check-what-is-running) |
-| Connect a CLI to a broker on another machine | [Private HTTPS gateway](ARCHITECTURE.md#remote-api-clients) · [Client certificate enrollment](ARCHITECTURE.md#enroll-a-client-at-the-gateway) |
+| Connect a CLI to a broker on another machine | [Direct pairing](DIRECT.md#connect-directly) · [API-only HTTPS gateway](ARCHITECTURE.md#remote-api-clients) |
 | Review a pending request | [Terminal and OIDC review](#operator-authentication) |
 | Use Clavigo as an agent or recover from a failed call | [Agent guide](AGENT-GUIDE.md) · `clavigo help agents` |
 | See an approval without a provider account | [Try it locally](#try-it-locally) |
@@ -175,6 +175,7 @@ Select a pending request, or use `clavigo access review ID` directly. Check the 
 | Administrator-fixed GET | `approve` for one exact call |
 | Scoped API | `grant` for the displayed rules and limits |
 | Plaintext handoff | `disclose` only if the recipient may keep the value |
+| [Detached test signature](VAULT.md#sign-a-test-receipt-without-sharing-the-key) | Terminal only: check the recipient and public key, supply an independently reviewed file and type `sign` only after a match. Approval and collection share a one-minute window. |
 
 Type `deny` to reject. Closing a review without deciding is not a denial.
 

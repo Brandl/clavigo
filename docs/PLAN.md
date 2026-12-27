@@ -4,14 +4,14 @@
 
 Review one milestone at a time. Checked entries describe work at the referenced commit, not necessarily today’s interface. Use the [current walkthrough](README.md#try-it-locally) for commands. Record each completed item in the next commit with the resolving short hash.
 
-## First alpha release
+## First alpha source tag
+
+`v0.1.0-alpha.1` remains a [source tag](CHANGELOG.md#v010-alpha1--tagged-2026-12-26). Its historical workflow could create a draft. Do not rerun it or publish binaries for that tag.
 
 - [x] ~~Require a patched Go toolchain and include the Apache 2.0 license and third-party notices in the release configuration.~~ (96181cc)
 - [x] ~~Document alpha limitations, private reporting and contributor checks.~~ (5178bfe)
 - [ ] Review public GitHub logs, artifacts and branch protections. Enable and verify private vulnerability reporting.
 - [x] ~~Report the Go module version offline and prepare a tag-triggered GitHub Actions workflow for Linux and macOS on AMD64 and ARM64.~~ (a1fa70d)
-- [ ] Run the [release workflow](RELEASES.md#cut-an-alpha-maintainers) for `v0.1.0-alpha.1` and confirm all four native smoke tests pass.
-  - [ ] Review the release notes, checksums and downloaded binaries before publishing the draft as a prerelease.
 
 ## v0.3 — Signed update verification and database migrations
 
@@ -34,7 +34,8 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
 - [x] ~~Generate typed Ed25519 keys inside the vault and migrate schemas 3 and 4 through `clavigo update`.~~ (1a77f4b)
   - [x] ~~Exclude managed keys from ordinary disclosure and mutation, and document software custody limits.~~ (1a77f4b)
   - [x] ~~Support versioned `crypto public-key` export, rotation, retirement and revocation.~~ (1a77f4b)
-  - [ ] Prevent stale recovery snapshots from restoring signing authority. Test reconciliation against independent revocation records.
+  - [x] ~~Remove signing seeds from legacy restores awaiting review during upgrade. Refuse activation with retained authority and preserve live keys.~~ (d449a51)
+  - [ ] Verify recovery against independently retained revocation records, including after a raw database rollback. Do not rely on the restored history alone.
 - [x] ~~Add `crypto sign` and `crypto verify`. Keep permissions and operator review under `access`.~~ (522faca)
   - [x] ~~Bind each approval to one detached signature, exact payload, key version and recipient. Reject substitutions, expired decisions and replay.~~ (522faca)
   - [x] ~~Compare an independently supplied file during terminal review. Verify offline and record the decision and use without storing the payload in audit metadata.~~ (522faca)
@@ -43,7 +44,7 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
   - [ ] Keep the root of trust offline. Evaluate TUF for delegation, rollback protection, revocation and compromise recovery while preserving offline verification.
   - [ ] Authenticate GitHub Actions through OIDC bound to the repository, workflow and release tag. Keep private keys out of CI.
   - [ ] Bootstrap a dedicated signing service independently from reviewed source. Do not update it through the channel it signs.
-  - [ ] Rehearse a signed draft with a separate operator before granting production signing authority.
+  - [ ] Rehearse the full verification chain with disposable credentials and a separate operator. Publish nothing.
 
 ## 0. Define what the operator approves
 
@@ -189,7 +190,7 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
 ## 3f. Extend scoped API access
 
 - [ ] Generalize the existing fixed GET restriction to administrator-defined method and path ceilings for scoped APIs. Apply them to administrator grants and operator approvals.
-  - [ ] Automatically approve proposals within explicit policy and require review for exceptions within the ceiling.
+  - [ ] Reuse existing grants only within the ceiling. Require an explicit decision for new authority and reject requests above the ceiling.
 - [ ] Add rate limits and constrained query parameters without weakening path matching.
 - [ ] Review related requests together while recording independent grants for each resource.
 

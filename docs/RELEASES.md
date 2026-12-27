@@ -1,66 +1,55 @@
-# Alpha builds
+# Releases and vault upgrades
 
 [Documentation](README.md) · [Changelog](CHANGELOG.md) · [Security review](CONFIDENTIALITY.md)
 
-**Distribution is on hold.** v0.3 remains source-only. Build from reviewed source and use disposable credentials. No release key should be provisioned during v0.4 development. This build uses schema 7.
+**Distribution is on hold.** [Build from reviewed source](../README.md#try-it-locally) on Linux or macOS and use disposable credentials. v0.3 remains source-only. Do not provision release keys, establish official trust, tag, sign or distribute a release during v0.4 development. A tag or a checksum downloaded alongside an archive does not authenticate a binary.
 
-## Update policy
+## Upgrade a vault
 
-`clavigo update --check [--json]` checks GitHub Releases on demand. Stable builds select stable releases. Alpha builds also consider newer alphas. Use `--channel stable`, `--channel alpha` or `--version TAG` to select explicitly. Downgrades are refused. No signed release is available yet; a tagged binary with the publisher key embedded is required for self-update.
+This build uses schema 7. Upgrade a live vault only on its host. For a backup, follow [Recover an older snapshot](#recover-an-older-snapshot) instead. A connected client cannot migrate the server.
 
-`clavigo update` asks before installation. `--yes` skips confirmation only. The updater verifies an Ed25519 signature over the version, supported schemas and archive hashes, then checks the target archive and Go build information. Only a user-owned `~/.local/bin/clavigo` is replaced. Other installations must use their original installation method. The old executable is retained alongside the new one. Brokers never restart automatically. A connected client never updates the server database.
+**Vault host, before the upgrade.** Keep the original executable and matching key file. Install the new binary separately. Stop all vault users, including independently managed brokers. The directory and SQLite locks cannot detect an idle older service. For an explicit vault, confirm `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` still name the intended database and key. For standalone use the original account without explicit settings.
 
-### Upgrade a vault
+- **Schema 3:** There are no enrolled machines to replace.
+- **Schemas 4 and 5:** Active manual enrollments block migration. With the **original binary**, check its help, list the machines and review their access before explicitly revoking each active enrollment. Most builds use `clavigo server machines list` and `clavigo server machines revoke NAME`. Early schema 4 builds with a top-level `machines` command used `clavigo machines list` and `clavigo machines revoke NAME` instead. Revocation removes sessions and personal grants. Retired names stay reserved.
+- **Schema 6:** Keep paired machines and their credentials. Do not revoke them for this upgrade.
 
-For an older binary without self-update, install the new binary separately. Stop **all** processes using the vault, including any independently managed server.
-
-Schema 7 keeps existing paired machines. When sharing a vault, start all configured gateway and Unix brokers before enabling pairing after upgrade. Their client names are permanently reserved on startup; the vault cannot discover offline configurations.
-
-Schema 6 replaces manual direct enrollment. If `clavigo server machines list` on schema 4 or 5 shows active machines, plan their replacement before upgrading. The update refuses to import them. With the original executable, review existing access and explicitly revoke each with `clavigo server machines revoke NAME`. This removes its sessions and personal grants. Retired names remain reserved. After upgrading, remove `CLAVIGO_CLIENTS` and `CLAVIGO_CONTEXTS` from the direct service, [pair fresh names](DIRECT.md) and review permissions anew. Do not remove these settings from unrelated gateway deployments.
-
-Use the new binary on the vault host:
+**Vault host, new binary.** Check the source and required schema, then run the update separately:
 
 ```sh
 clavigo update --database --check --json
 clavigo update --database
 ```
 
-This path works offline without release credentials. The local broker directory lock and SQLite exclusive lock protect the migration, but cannot detect an idle older service. The updater validates the old database and key, writes and verifies an encrypted `.schema3.backup`, `.schema4.backup`, `.schema5.backup` or `.schema6.backup` beside the database, then applies the schema change and integrity checks in one transaction. Normal opens never migrate. The live vault retains permissions; the recovery snapshot excludes grants and sessions.
+The check reads the schema number, not the key or enrollment state. The update works offline. It verifies the old database and key, writes and verifies an encrypted `.schemaN.backup` beside the database (`N` is the old schema), then migrates and checks the database in one transaction. Normal opens never migrate. An active vault retains its managed keys and remaining permissions. The recovery snapshot excludes signing seeds, machine enrollments, sessions and grants.
 
-If interrupted, keep both binaries and all recovery material. Check the schema before starting any service. Database commit and binary replacement are separate operations. If schema 7 committed, use the new binary. If still at 3, 4, 5 or 6, preserve any existing snapshot elsewhere before retrying. To recover an older snapshot, restore with the matching old binary and key into a fresh location, then upgrade and review before activation. Never reactivate an old live database to recover access.
+**Before restarting**, remove `CLAVIGO_CLIENTS` and `CLAVIGO_CONTEXTS` only from former manual direct services. Start configured gateway and Unix brokers before enabling direct pairing on the same vault. Schema 7 reserves their client names on startup; it cannot discover offline configurations. [Pair replacements under fresh names](DIRECT.md) for revoked manual enrollments and grant permissions anew.
 
-## Choose an archive
+If interrupted, keep both binaries and all recovery material. Check the schema before restarting. Database commit and binary replacement are separate operations. If schema 7 committed, use the new binary. Otherwise preserve any existing upgrade snapshot elsewhere before retrying. Never roll back by replacing a live database with an old copy.
 
-Choose a published prerelease from [GitHub Releases](https://github.com/Brandl/clavigo/releases). A Git tag alone does not mean binaries are available. If there is no published build, [build from source](../README.md#try-it-locally). Run `uname -sm` to choose an archive:
+## Recover an older snapshot
 
-| System | Archive suffix |
-| --- | --- |
-| Linux, x86_64 | `linux_amd64.tar.gz` |
-| Linux, aarch64 | `linux_arm64.tar.gz` |
-| macOS, Intel | `darwin_amd64.tar.gz` |
-| macOS, Apple silicon | `darwin_arm64.tar.gz` |
+For schema 7 use the [current recovery procedure](VAULT.md#recover-without-reviving-access). For schemas 3–6:
 
-Windows is not supported. `clavigo secrets materialize` requires Linux tmpfs. The macOS builds are not signed with an Apple Developer ID or notarized. If Gatekeeper blocks a build, build from reviewed source rather than disabling platform protections.
+1. On an isolated recovery host, use the matching old binary and key to restore the encrypted snapshot to a **new** database. Leave it awaiting review. **Do not activate it or start a broker with the old binary.** Some schema 5 and 6 builds retained managed signing seeds.
+2. With the restored paths still selected, run the two database update commands above using the current binary. Migration of a restore awaiting review removes managed signing seeds and revokes those versions. It does not activate the vault.
+3. Follow the [review and activation steps](VAULT.md#review-the-restored-vault). Compare the public key history, revocations and bindings against independent records. A backup cannot tell you what changed after it was taken.
 
-## Verify before running
+If an earlier upgrade left signing authority in a pending schema 7 restore, activation now refuses it. Leave that database offline and repeat recovery from the original backup into a fresh location. If someone already activated the old restore, stop serving it and investigate separately. An active database is not distinguishable from a normal live vault by its schema number.
 
-Download the archive and `checksums.txt` from the same release into an empty directory. For example, on x86-64 Linux:
+## Update policy
 
-```bash
-read -r -p 'Release tag (including v): ' tag
-archive="clavigo_${tag#v}_linux_amd64.tar.gz"
-awk -v file="$archive" '$2 == file' checksums.txt | shasum -a 256 -c - &&
-  tar -xzf "$archive" &&
-  ./clavigo --version
-```
+`clavigo update --check [--json]` requires a tagged build with an embedded publisher key. No signed release is available. This is separate from the offline `--database` commands above.
 
-Expect `OK` and `clavigo` followed by the exact release tag. Stop on any mismatch. The checksum detects damaged downloads, not a compromised publisher. The archive contains the binary, guides, license and third-party notices; no Go installation is needed. Put `clavigo` on your `PATH` and follow the [disposable example](../README.md#try-it-locally).
+The current updater discovers releases on GitHub. Stable builds select stable releases; alpha builds also consider newer alphas. `--channel stable`, `--channel alpha` or `--version TAG` selects explicitly. Downgrades are refused. The updater verifies an Ed25519 signature over the version, supported schemas and archive hashes, then checks the target archive and Go build information. It asks before installing unless given `--yes`, replaces only a user-owned `~/.local/bin/clavigo`, retains the previous binary and never restarts brokers.
+
+The [current packaging workflow](../.github/workflows/release.yml) has draft creation and publication disabled. The single-key updater is not the planned TUF trust chain. See the [v0.4 release gates](PLAN.md#v04--machine-pairing-managed-keys-and-signing). Publisher signing tools and operator procedures stay outside this checkout. They must use the same authorization checks as other projects. Keep the root offline, private keys out of CI and the signing service independent of its own update channel.
 
 ## Check a public TUF fixture
 
-The [offline interoperability test](../integration/tuf/interop_test.go) uses an isolated Go module so it does not change the production updater or binary. It accepts a disposable repository produced independently, not a private key. Keep fixtures outside the checkout. Supply:
+The [offline interoperability test](../integration/tuf/interop_test.go) uses an isolated Go module. It tests a disposable repository, not the production updater or an official trust root. Keep fixtures outside the checkout. Supply:
 
-- `trusted-root.json`: the independently selected starting root, not a file discovered by the client. Include each subsequent numbered root in `metadata/` when testing rotation.
+- `trusted-root.json`: select the starting root independently and check its digest against a separately trusted value. Include each subsequent numbered root in `metadata/` when testing rotation.
 - `metadata/`: standard TUF `timestamp.json`, snapshot and targets metadata, using versioned filenames for consistent snapshots. Use unexpired metadata and a flat target namespace.
 - `targets/probe.txt`: the original nonempty public target bytes under the logical filename.
 
@@ -71,13 +60,3 @@ CGO_ENABLED=0 GOPROXY=off go test -count=1 -v -fixture /absolute/path/to/fixture
 ```
 
 The test uses the standard Go updater with a local-only fetcher. It checks the target, rejects changed target bytes and corrupts each online role’s signatures in separate fresh runs. It does not establish hardware custody, threshold enforcement under missing signatures, or persistent rollback protection. The main module’s `go test ./...` does not run this separate test.
-
-## Cut an alpha (maintainers)
-
-The [release workflow](../.github/workflows/release.yml) has draft creation disabled. The current single-key verifier is not the final trust architecture. Do not tag, sign or distribute a build until the [v0.4 release gates](PLAN.md#v04--machine-pairing-managed-keys-and-signing) are met.
-
-This repository builds packages and verifies updates. The publisher’s signing tools and approval procedures live outside the checkout. They must use the same key operations and authorization checks available to other projects, with no privileged path for Clavigo itself.
-
-Keep the root offline and operational private keys out of GitHub Actions. The planned independently administered broker must authorize exact release manifests, and clients must verify delegated authority offline. Bootstrap the signing service from reviewed source, not its own update channel.
-
-`clavigo --version` reads Go’s embedded module version. An untagged commit normally gets a pseudo-version, local changes add `+dirty`, and builds without version information report `(devel)`. For a local rehearsal, use a fresh checkout of the exact tag with full history, the Go version from `go.mod`, GoReleaser 2.20.7 and a fresh Go module cache. Export `CLAVIGO_RELEASE_PUBLIC_KEY` for the rehearsal. Run `go mod download` then `goreleaser release -f .github/goreleaser.yml --skip=publish`. Inspect `dist/` and verify the packaged version matches the tag.

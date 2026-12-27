@@ -15,7 +15,9 @@ inventory ── TLS 1.3, inventory certificate + own token ────┘     
 
 Unlike the [API gateway](ARCHITECTURE.md#remote-api-clients), this listener terminates TLS inside Clavigo. Do not give the server key to a reverse proxy. Restrict connectivity to trusted clients on a private network. The server requires both a registered certificate and the corresponding bearer. A certificate proves key possession, not the identity of a process or physical computer.
 
-**Broker terminal.** Configure `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` as distinct absolute paths in private directories. Run `clavigo server init` once on a fresh host. Protect the unattended key separately from snapshots. Provide a trusted server certificate chain and its private key in one owner-only PEM. The non-CA leaf needs `serverAuth` and a DNS SAN matching the broker hostname.
+**Broker terminal.** Configure `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` as distinct absolute paths in separate private directories. Run `clavigo server init` **only to create a fresh vault**. For a reviewed, activated restore, keep its existing paths and skip initialization. Protect the unattended key separately from snapshots. Provide a trusted server certificate chain and its private key in one owner-only PEM. The non-CA leaf needs `serverAuth` and a DNS SAN matching the broker hostname.
+
+For this project-only service, leave `CLAVIGO_CLIENTS`, `CLAVIGO_CONTEXTS`, `CLAVIGO_SOCKET`, `CLAVIGO_PROXY_LISTEN`, `CLAVIGO_OPERATOR_FILE` and `CLAVIGO_OIDC_ISSUER` unset. Substitute the host’s private address and PEM path:
 
 ```sh
 export CLAVIGO_TLS_LISTEN=10.10.0.5:8443
@@ -23,7 +25,7 @@ export CLAVIGO_TLS_FILE=/keys/server.pem
 clavigo server start
 ```
 
-Leave `CLAVIGO_CLIENTS`, `CLAVIGO_CONTEXTS`, the client socket and application proxy unset. With no resource names this serves projects only. To serve registered APIs or [detached signing resources](VAULT.md#sign-a-test-receipt-without-sharing-the-key) too, supply their names and configure [operator review](ARCHITECTURE.md#server). Signing requires the local terminal operator.
+With no resource names, the vault administrator grants project access on the host. There is no operator listener. To serve APIs or accept signature requests as well, use the [named-resource setup](#serve-named-resources) instead.
 
 **Workstation terminal.** Use a fresh account without `~/.clavigo` or explicit Clavigo settings. Confirm the origin with the administrator. The workstation must already trust the server through its system trust store or an independently provisioned CA bundle (absolute path in `SSL_CERT_FILE`). An explicit bundle replaces system roots during pairing. Never disable verification.
 
@@ -79,7 +81,7 @@ clavigo access grant --borrow inventory /work/inventory --duration 1h --uses 10 
   SHIPPING_KEY=shared/shipping/SHIPPING_KEY
 ```
 
-On each workstation run `clavigo access list` then `clavigo run -- npm start`. Rotate on the store machine with `clavigo secrets put shared/shipping/SHIPPING_KEY`. Check `clavigo secrets history shared/shipping/SHIPPING_KEY`. Restart both applications. Running processes retain previous values.
+Move the original `.env` outside the checkout and unset exported copies so the application cannot silently use an old value. On each workstation run `clavigo access list` then `clavigo run -- npm start` from the approved directory. Each matching launch spends a use without a new prompt. Rotate on the store machine with `clavigo secrets put shared/shipping/SHIPPING_KEY`. Check `clavigo secrets history shared/shipping/SHIPPING_KEY`. Relaunch both applications through Clavigo. Running processes retain previous values.
 
 - Use `--profile NAME` on the grant and launch for a named profile. Specify every `VARIABLE=PATH` in one grant. Changes require a new approval. Moving or deleting a referenced secret removes the grant. Only the `value` field is delivered, up to 256 variables and 64 KiB of values combined.
 - `--duration permanent --uses unlimited` permits repeated handoffs until revocation. Without `--follow-rotation`, changing any version invalidates the grant. With it, replacements **and rollbacks** are eligible.
@@ -97,4 +99,30 @@ clavigo vault audit --exposures
 
 `server machines permissions NAME` replaces both permissions. Omit both flags to clear them. The optional `--audit` allows **vault-wide decrypted history**, not just the management prefix. Identity is the exact recorded actor; query a session as `session:ID`. Exposure filtering finds recorded argument matches only. Remote project launches report at most the executable basename, not arguments. A disclosure records a committed handoff, not proof the child ran. Remote reports are buffered up to 8 MiB; narrow large queries or inspect locally.
 
-Backups exclude pairing requests, machine registrations, sessions and grants. Review recovery settings and issue fresh identities before reopening access. Keep recovery keys and host access independent of this service.
+Backups exclude pairing requests, machine registrations, sessions and grants. [Review the restored vault](VAULT.md#review-the-restored-vault) before reopening access. Keep recovery keys and host access independent of this service.
+
+## Serve named resources
+
+To let paired clients request an API grant or a [detached test signature](VAULT.md#sign-a-test-receipt-without-sharing-the-key), register the resources on the vault host first. This example assumes a disposable signing resource named `receipts`. The workstation needs its trusted public key, not the operator file.
+
+**Broker terminal.** Stop the project-only broker if running. Keep the same vault, key and TLS settings. Leave the client socket, proxy, `CLAVIGO_CLIENTS` and `CLAVIGO_CONTEXTS` unset. For terminal review, leave OIDC unset. If there is no review identity yet, create one once in a private directory:
+
+```sh
+mkdir -m 700 "$HOME/bakery-review" &&
+  clavigo server init --operator "$HOME/bakery-review/operator.json"
+```
+
+This creates only the review identity. To use an existing identity, skip creation and substitute its absolute path in **both** terminals. Start the direct broker with only the registered names to serve:
+
+```sh
+export CLAVIGO_OPERATOR_FILE="$HOME/bakery-review/operator.json"
+clavigo server start receipts
+```
+
+**Operator terminal on the vault host.** This shell does not inherit the broker’s exports. For each pending request, use the same operator file, not the vault key:
+
+```sh
+CLAVIGO_OPERATOR_FILE="$HOME/bakery-review/operator.json" clavigo access review
+```
+
+Check the recipient and [review the exact operation](README.md#operator-authentication). Signing requires terminal review and an independently prepared comparison file. For API-only service, [OIDC](README.md#operator-authentication) is an alternative to the operator file. Neither listener approves project borrowing or machine pairing.

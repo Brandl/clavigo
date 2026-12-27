@@ -31,7 +31,7 @@ const usage = `usage: clavigo --version
        ` + consolidateUsage + `
        clavigo secrets scan DIRECTORY [--json]
        clavigo secrets check DIRECTORY [--json]
-       clavigo run [--profile NAME] -- COMMAND [ARG...]   (personal plaintext delivery)
+       clavigo run [--profile NAME] -- COMMAND [ARG...]   (personal or direct project disclosure)
        clavigo unlock [NAME ...]       (select resources, 30 minutes)
        clavigo status [--json]
        clavigo lock
@@ -101,7 +101,7 @@ func commandHelp(command string) error {
 	case "access":
 		fmt.Println("\nList shows your permissions. List --all, grant, revoke and session administration require local vault administration. Review uses the independent operator identity.")
 	case "run":
-		fmt.Println("\nPersonal runs read clavigo.toml and require your master password and disclosure confirmation. Direct vault runs require an operator-approved mapping.\n--profile selects only that table and a minimal shell environment, not the default mappings.\n--secret requests one credential from a broker instead.\n--report-command permits sending arguments to that broker for redaction and audit. Unrelated secrets may be visible.")
+		fmt.Println("\nPersonal runs read clavigo.toml and require your master password and disclosure confirmation. Direct vault runs spend an approved machine or session grant without another prompt. Sessions need their own grant.\n--profile selects only that table and a minimal shell environment, not the default mappings.\n--secret requests one credential from a broker instead.\n--report-command permits sending arguments to that broker for redaction and audit. Unrelated secrets may be visible.")
 	case "status":
 		fmt.Println("\nShows broker availability, not permission to read a secret or call an API.")
 	}
