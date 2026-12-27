@@ -2,30 +2,127 @@ package integration
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"math/big"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/creack/pty"
 )
 
-func TestDirectVault(t *testing.T) {
-	bin := build(t)
+func pairClient(t *testing.T, ctx context.Context, bin string, host []string, origin, ca, name string) []string {
+	t.Helper()
+	home := t.TempDir()
+	env := []string{"HOME=" + home}
+	cmd := exec.CommandContext(ctx, bin, "connect", origin, "--name", name)
+	cmd.Env = append(env, "SSL_CERT_FILE="+ca)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill()
+	log := bufio.NewScanner(stderr)
+	if !log.Scan() || log.Text() != "Machine: "+name || !log.Scan() {
+		t.Fatalf("no pairing prompt: %s", log.Text())
+	}
+	fingerprint := log.Text()
+	if !log.Scan() || !regexp.MustCompile(`^Pairing code: [0-9]{3}-[0-9]{3}$`).MatchString(log.Text()) {
+		t.Fatal("missing code")
+	}
+	code := strings.TrimPrefix(log.Text(), "Pairing code: ")
+	if _, err := os.Stat(filepath.Join(home, ".clavigo")); !os.IsNotExist(err) {
+		t.Fatal("installed credentials before approval")
+	}
+	approve := func(env []string, code string) ([]byte, error) {
+		admin := exec.CommandContext(ctx, bin, "server", "machines", "approve", code)
+		admin.Env = env
+		return admin.CombinedOutput()
+	}
+	if _, err := approve(env, code); err == nil {
+		t.Fatal("approved without vault authority")
+	}
+	if _, err := approve(host, "invalid"); err == nil {
+		t.Fatal("approved invalid code")
+	}
+	approval, err := approve(host, code)
+	if err != nil || !strings.Contains(string(approval), fingerprint) || !strings.Contains(string(approval), name) {
+		t.Fatalf("approve: %v: %s", err, approval)
+	}
+	if _, err := approve(host, code); err == nil {
+		t.Fatal("approved code twice")
+	}
+	var diagnostics []string
+	for log.Scan() {
+		diagnostics = append(diagnostics, log.Text())
+	}
+	if err := cmd.Wait(); err != nil || !strings.Contains(out.String(), "as "+name+".") {
+		t.Fatalf("pair: %v: %v", err, diagnostics)
+	}
+	for _, file := range []string{"machine.pem", "server.crt", "client", "connection.toml"} {
+		info, err := os.Lstat(filepath.Join(home, ".clavigo", file))
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+			t.Fatal("missing or exposed", file)
+		}
+	}
+	read := func(path string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	file := func(name string) []byte { return read(filepath.Join(home, ".clavigo", name)) }
+	if bytes.Equal(file("server.crt"), read(ca)) {
+		t.Fatal("pinned the CA instead of the broker leaf")
+	}
+	public, rest := pem.Decode(file("machine.pem"))
+	private, _ := pem.Decode(rest)
+	db := read(strings.TrimPrefix(host[0], "CLAVIGO_VAULT="))
+	if public == nil || private == nil || !bytes.Contains(db, public.Bytes) || bytes.Contains(db, private.Bytes) || bytes.Contains(db, file("client")) {
+		t.Fatal("expected only the public leaf and bearer digest in the vault")
+	}
+	// A new shell needs neither the CA bundle nor environment credentials.
+	list := exec.CommandContext(ctx, bin, "access", "list", "--json")
+	list.Env = env
+	var initial struct {
+		Context struct {
+			Identity string `json:"identity"`
+			Enrolled bool   `json:"enrolled"`
+		} `json:"context"`
+		Grants []json.RawMessage `json:"grants"`
+	}
+	data, err := list.Output()
+	if err != nil || json.Unmarshal(data, &initial) != nil || !initial.Context.Enrolled || initial.Context.Identity != name || len(initial.Grants) != 0 {
+		t.Fatalf("initial permissions: %v: %s", err, data)
+	}
+	return env
+}
+
+func directTLS(t *testing.T) (string, string) {
+	t.Helper()
 	dir := t.TempDir()
-	t.Chdir(dir)
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
 	write := func(name string, data []byte) string {
 		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, data, 0600); err != nil {
@@ -33,16 +130,109 @@ func TestDirectVault(t *testing.T) {
 		}
 		return p
 	}
+	rootPub, rootKey, _ := ed25519.GenerateKey(rand.Reader)
+	ca := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Bakery Test CA"}, IsCA: true, BasicConstraintsValid: true,
+		NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageCertSign}
+	root, err := x509.CreateCertificate(rand.Reader, ca, ca, rootPub, rootKey)
+	if err != nil {
+		t.Fatal(err)
+	}
 	pub, key, _ := ed25519.GenerateKey(rand.Reader)
-	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	der, err := x509.CreateCertificate(rand.Reader, leaf, leaf, pub, key)
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, NotBefore: ca.NotBefore, NotAfter: ca.NotAfter,
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, leaf, ca, pub, rootKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	pin := write("server.crt", cert)
 	pk, _ := x509.MarshalPKCS8PrivateKey(key)
 	pair := write("server.pem", append(cert, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pk})...))
+	return pair, write("ca.crt", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: root}))
+}
+
+func startDirect(t *testing.T, ctx context.Context, bin string, host []string, pair string, names ...string) string {
+	t.Helper()
+	srv := exec.CommandContext(ctx, bin, append([]string{"server", "start"}, names...)...)
+	srv.Env = append(host, "CLAVIGO_TLS_LISTEN=127.0.0.1:0", "CLAVIGO_TLS_FILE="+pair)
+	stderr, _ := srv.StderrPipe()
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { srv.Process.Kill(); srv.Wait() })
+	line, _ := bufio.NewReader(stderr).ReadString('\n')
+	if !strings.HasPrefix(line, "Listening on ") {
+		t.Fatal(line)
+	}
+	return "https://" + strings.TrimSpace(strings.TrimPrefix(line, "Listening on "))
+}
+
+func TestPairedAPI(t *testing.T) {
+	bin := build(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var calls atomic.Int32
+	endpoint, ca := tlsFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path != "/jobs" || r.Header.Get("Authorization") != "Bearer "+bearer {
+			t.Error("wrong request or credential at upstream")
+		}
+		io.WriteString(w, "result")
+	})
+	dir := t.TempDir()
+	host := []string{"CLAVIGO_VAULT=" + dir + "/vault.db", "CLAVIGO_KEY_FILE=" + dir + "/key"}
+	admin := func(input string, args ...string) { vaultCommand(t, bin, host, input, args...) }
+	admin("", "server", "init")
+	admin(password, "server", "init", "--operator", dir+"/operator.json")
+	admin(bearer, "secrets", "put", "bakery/builds")
+	admin("", "server", "resources", "add", "builds", "bakery/builds", "value", strings.TrimSuffix(endpoint, "/v1/models"))
+	for _, subject := range []string{"global", "identity:store", "machine:store"} {
+		admin("", "access", "grant", "builds", subject, "--allow", "GET /jobs")
+	}
+	pair, brokerCA := directTLS(t)
+	url := startDirect(t, ctx, bin, append(host, ca, "CLAVIGO_OPERATOR_FILE="+dir+"/operator.json"), pair, "builds")
+	store := pairClient(t, ctx, bin, host, url, brokerCA, "store")
+	client := func(args ...string) *exec.Cmd {
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.Env = store
+		return cmd
+	}
+	call := func() *exec.Cmd { return client("curl", "https://builds/jobs") }
+	if out, err := call().CombinedOutput(); err == nil || !bytes.Contains(out, []byte("403")) || calls.Load() != 0 {
+		t.Fatal("inherited an API permission", err, string(out))
+	}
+	d := deployment{binary: bin, socket: dir + "/broker.sock", key: bearer}
+	_, msg, err := d.approvedCommand(t, client("access", "request", "builds", "--allow", "GET /jobs"), func(link string) {
+		d.review(t, link, "grant")
+	})
+	if err != nil || calls.Load() != 0 {
+		t.Fatal("separate API approval", err, msg)
+	}
+	if out, err := call().CombinedOutput(); err != nil || string(out) != "result" || calls.Load() != 1 {
+		t.Fatal("approved call", err, string(out))
+	}
+	if call().Run() == nil || calls.Load() != 1 {
+		t.Fatal("spent an inherited grant")
+	}
+	admin("", "server", "machines", "revoke", "store")
+	if call().Run() == nil || calls.Load() != 1 {
+		t.Fatal("dispatch after revocation")
+	}
+}
+
+func TestDirectVault(t *testing.T) {
+	bin := build(t)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	write := func(name string, data []byte) {
+		if err := os.WriteFile(name, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	host := []string{"CLAVIGO_VAULT=" + dir + "/vault.db", "CLAVIGO_KEY_FILE=" + dir + "/key"}
 	run := func(env []string, ok bool, input string, args ...string) string {
 		t.Helper()
@@ -56,35 +246,23 @@ func TestDirectVault(t *testing.T) {
 		return string(out)
 	}
 	run(host, true, "", "server", "init")
-	enroll := func(name string, flags ...string) string {
-		machine, _ := machineFile(t)
-		data, _ := os.ReadFile(machine)
-		block, _ := pem.Decode(data)
-		run(host, true, "", append([]string{"server", "machines", "enroll", name, write(name+".crt", pem.EncodeToMemory(block))}, flags...)...)
-		return machine
-	}
-	a := enroll("store", "--manage", "shared", "--audit")
-	b := enroll("stock")
-	srv := exec.CommandContext(ctx, bin, "server", "start")
-	srv.Env = append(host, "CLAVIGO_TLS_LISTEN=127.0.0.1:0", "CLAVIGO_TLS_FILE="+pair, `CLAVIGO_CLIENTS={"store":"store-fixture","stock":"stock-fixture"}`)
-	stderr, _ := srv.StderrPipe()
-	if err := srv.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { cancel(); srv.Wait() }()
-	line, _ := bufio.NewReader(stderr).ReadString('\n')
-	if !strings.HasPrefix(line, "Listening on ") {
-		t.Fatal(line)
-	}
-	url := "https://" + strings.TrimSpace(strings.TrimPrefix(line, "Listening on "))
-	connect := func(name, machine string, ok bool) []string {
-		env := []string{"HOME=" + t.TempDir()}
-		run(env, ok, "", "connect", url, write(name+".token", []byte(name+"-fixture")), machine, pin)
-		return env
-	}
-	connect("stock", a, false)
-	store := connect("store", a, true)
-	stock := connect("stock", b, true)
+	pair, ca := directTLS(t)
+	url := startDirect(t, ctx, bin, host, pair)
+	clean := []string{"HOME=" + t.TempDir()}
+	run(clean, false, "", "connect", url, "--name", "store") // untrusted server
+	run(append(clean, "SSL_CERT_FILE="+ca), false, "", "connect", strings.Replace(url, "127.0.0.1", "localhost", 1), "--name", "store")
+	store := pairClient(t, ctx, bin, host, url, ca, "store")
+	stock := pairClient(t, ctx, bin, host, url, ca, "stock")
+	run(store, false, "", "connect", url, "--name", "other")
+	run(store, false, "", "secrets", "list")
+	run(store, false, "", "vault", "audit")
+	run(store, false, "", "server", "machines", "approve", "482-719")
+	run(store, false, "", "secrets", "generate", "bakery/demo", "--type", "ed25519")
+	run(store, false, "", "crypto", "public-key", "bakery/demo")
+	// A second, valid machine key cannot present the first machine's bearer.
+	files := func(env []string) string { return strings.TrimPrefix(env[0], "HOME=") + "/.clavigo/" }
+	run([]string{"CLAVIGO_BROKER=" + url, "CLAVIGO_CLIENT_TOKEN_FILE=" + files(store) + "client", "CLAVIGO_MACHINE_FILE=" + files(stock) + "machine.pem", "CLAVIGO_SERVER_CERT=" + files(store) + "server.crt"}, false, "", "status")
+	run(host, true, "", "server", "machines", "permissions", "store", "--manage", "shared", "--audit")
 	write(".env", []byte("KEY=sample-old\n"))
 	run(store, true, "", "secrets", "import", "shared/shipping", ".env")
 	if err := os.Remove(".env"); err != nil {
@@ -114,6 +292,7 @@ func TestDirectVault(t *testing.T) {
 		}
 		defer tty.Close()
 		tty.WriteString(decision + "\n")
+		io.Copy(io.Discard, tty) // Drain terminal output before waiting on macOS.
 		err = cmd.Wait()
 		if (err == nil) != (decision == "disclose") {
 			t.Fatal("review", err)
@@ -139,7 +318,7 @@ func TestDirectVault(t *testing.T) {
 		launch(env, true, "sample-old")
 	}
 	check := run(host, true, "", "vault", "check")
-	if strings.Count(check, "certificate expires") != 2 || strings.Count(check, "permanent unlimited project grant") != 2 {
+	if strings.Contains(check, "certificate expires") || strings.Count(check, "permanent unlimited project grant") != 2 {
 		t.Fatal("missing authority warnings")
 	}
 	metadata := run(store, true, "", "secrets", "inspect", path, "--json")
@@ -203,7 +382,11 @@ func TestDirectVault(t *testing.T) {
 			t.Fatal("authority survived restore")
 		}
 	}
+	run(host, true, "", "server", "machines", "permissions", "store")
+	run(store, false, "", "secrets", "list")
+	run(store, false, "", "vault", "audit")
 	run(host, true, "", "server", "machines", "revoke", "stock")
+	run(append(clean, "SSL_CERT_FILE="+ca), false, "", "connect", url, "--name", "stock")
 	run(stock, false, "", "status")
 	launch(stock, false, "sample-new")
 }

@@ -111,7 +111,7 @@ func (b *broker) execute(ctx context.Context, actor scope.Context, op operation)
 	if !op.valid() {
 		return outcome{}, errInvalidCall
 	}
-	token := b.identities[actor.Client]
+	token := b.identity(actor.Client)
 	if token == "" {
 		return outcome{}, errDenied
 	}

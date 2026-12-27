@@ -3,6 +3,8 @@ package broker
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/x509"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -48,14 +50,33 @@ func (b *broker) loadContexts() error {
 	return nil
 }
 
+// Machine names are never reassigned. Keep their grants and sessions in a
+// different domain from gateway bearers, which cannot contain a colon.
+func (b *broker) identity(name string) string {
+	if b.direct && name != "" {
+		return "paired:" + name
+	}
+	return b.identities[name]
+}
+
 func (b *broker) parent(name string) []byte {
 	encoded, _ := json.Marshal(b.contexts[name])
-	sum := sha256.Sum256(append(encoded, b.identities[name]...))
+	sum := sha256.Sum256(append(encoded, b.identity(name)...))
 	return sum[:]
 }
 
-func (b *broker) authenticate(token string) (scope.Context, bool) {
+func (b *broker) authenticate(token string, peer *x509.Certificate) (scope.Context, bool) {
 	c := scope.Context{Client: b.clients[token]}
+	if b.direct {
+		if peer == nil {
+			return c, false
+		}
+		name, err := b.binding.MachineClient(peer, token)
+		if err != nil && err != sql.ErrNoRows {
+			return c, false
+		}
+		c.Client = name
+	}
 	if c.Client == "" {
 		if !b.api() {
 			return c, false
@@ -63,12 +84,15 @@ func (b *broker) authenticate(token string) (scope.Context, bool) {
 		var parent []byte
 		var err error
 		c, parent, err = b.binding.Session(token)
-		if err != nil || b.identities[c.Client] == "" || subtle.ConstantTimeCompare(parent, b.parent(c.Client)) != 1 {
+		if err != nil || b.identity(c.Client) == "" || subtle.ConstantTimeCompare(parent, b.parent(c.Client)) != 1 {
 			return c, false
 		}
 	}
 	m := b.contexts[c.Client]
 	c.Machine, c.Workload = m.Machine, m.Workload
+	if b.direct {
+		c.Enrolled, c.Machine = true, c.Client
+	}
 	return c, true
 }
 
@@ -118,7 +142,7 @@ func (b *broker) endSession(w http.ResponseWriter, r *http.Request, c scope.Cont
 func (b *broker) accessList(w http.ResponseWriter, r *http.Request, c scope.Context) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	if err := b.binding.List(w, b.allowed(b.routes.bindings, c), c, b.identities[c.Client]); err != nil {
+	if err := b.binding.List(w, b.allowed(b.routes.bindings, c), c, b.identity(c.Client)); err != nil {
 		w.WriteHeader(http.StatusForbidden)
 	}
 }

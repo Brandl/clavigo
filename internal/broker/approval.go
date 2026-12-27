@@ -64,7 +64,11 @@ func newBroker(names []string) (*broker, error) {
 	}
 	b := &broker{direct: direct, clients: make(map[string]string), pending: make(map[string]*approval), ttl: 5 * time.Minute}
 	var clients map[string]string
-	if json.Unmarshal([]byte(os.Getenv("CLAVIGO_CLIENTS")), &clients) != nil || len(clients) == 0 {
+	if direct {
+		if _, ok := os.LookupEnv("CLAVIGO_CLIENTS"); ok || os.Getenv("CLAVIGO_CONTEXTS") != "" {
+			return nil, errors.New("direct TLS uses paired machines, not CLAVIGO_CLIENTS or CLAVIGO_CONTEXTS")
+		}
+	} else if json.Unmarshal([]byte(os.Getenv("CLAVIGO_CLIENTS")), &clients) != nil || len(clients) == 0 {
 		return nil, errors.New("set CLAVIGO_CLIENTS to a JSON object mapping client names to tokens")
 	}
 	b.identities = clients
@@ -126,11 +130,6 @@ func (b *broker) authenticated(next func(http.ResponseWriter, *http.Request, sco
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		c, valid := b.authenticate(token)
-		if !valid {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
 		var peer *x509.Certificate
 		if b.direct {
 			if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 {
@@ -138,9 +137,9 @@ func (b *broker) authenticated(next func(http.ResponseWriter, *http.Request, sco
 				return
 			}
 			peer = r.TLS.PeerCertificates[0]
-			c.Enrolled, c.Machine = true, c.Client
 		}
-		if !b.binding.AcceptClient(c.Client, peer) {
+		c, valid := b.authenticate(token, peer)
+		if !valid || !b.binding.AcceptClient(c.Client, peer) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}

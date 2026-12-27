@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Changelog](CHANGELOG.md) · [Security review](CONFIDENTIALITY.md)
 
-**Distribution is on hold.** v0.3 remains source-only. Build from reviewed source and use disposable credentials. No release key should be provisioned during v0.4 development. This build uses schema 5.
+**Distribution is on hold.** v0.3 remains source-only. Build from reviewed source and use disposable credentials. No release key should be provisioned during v0.4 development. This build uses schema 6.
 
 ## Update policy
 
@@ -12,16 +12,20 @@
 
 ### Upgrade a vault
 
-For an older binary without self-update, install the new binary separately. Stop **all** processes using the vault, including any independently managed server. Use the new binary on the vault host:
+For an older binary without self-update, install the new binary separately. Stop **all** processes using the vault, including any independently managed server.
+
+Schema 6 replaces manual direct enrollment. If `clavigo server machines list` on schema 4 or 5 shows active machines, plan their replacement before upgrading. The update refuses to import them. With the original executable, review existing access and explicitly revoke each with `clavigo server machines revoke NAME`. This removes its sessions and personal grants. Retired names remain reserved. After upgrading, remove `CLAVIGO_CLIENTS` and `CLAVIGO_CONTEXTS` from the direct service, [pair fresh names](DIRECT.md) and review permissions anew. Do not remove these settings from unrelated gateway deployments.
+
+Use the new binary on the vault host:
 
 ```sh
 clavigo update --database --check --json
 clavigo update --database
 ```
 
-This path works offline without release credentials. The local broker directory lock and SQLite exclusive lock protect the migration, but cannot detect an idle older service. The updater validates the old database and key, writes and verifies an encrypted `.schema3.backup` or `.schema4.backup` beside the database, then applies the schema change and integrity checks in one transaction. Normal opens never migrate. The live vault retains permissions; the recovery snapshot excludes grants and sessions.
+This path works offline without release credentials. The local broker directory lock and SQLite exclusive lock protect the migration, but cannot detect an idle older service. The updater validates the old database and key, writes and verifies an encrypted `.schema3.backup`, `.schema4.backup` or `.schema5.backup` beside the database, then applies the schema change and integrity checks in one transaction. Normal opens never migrate. The live vault retains permissions; the recovery snapshot excludes grants and sessions.
 
-If interrupted, keep both binaries and all recovery material. Check the schema before starting any service. Database commit and binary replacement are separate operations. If schema 5 committed, use the new binary. If still at 3 or 4, preserve any existing snapshot elsewhere before retrying. To recover an older snapshot, restore with the matching old binary and key into a fresh location, then upgrade and review before activation. Never reactivate an old live database to recover access.
+If interrupted, keep both binaries and all recovery material. Check the schema before starting any service. Database commit and binary replacement are separate operations. If schema 6 committed, use the new binary. If still at 3, 4 or 5, preserve any existing snapshot elsewhere before retrying. To recover an older snapshot, restore with the matching old binary and key into a fresh location, then upgrade and review before activation. Never reactivate an old live database to recover access.
 
 ## Choose an archive
 

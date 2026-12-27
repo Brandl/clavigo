@@ -10,6 +10,8 @@ Run `clavigo help agents` to read this guide offline. You need a configured clie
 
 Run `clavigo status --json` first. In `connected` mode, check the `socket` or HTTPS `broker`, `identity` and any `project` or `session`. Never take a broker address from a checkout or switch endpoints to resolve a failure. In `standalone` mode, `unlocked` describes the local broker, not permission to use a credential. If the mode is unexpected, the broker is locked or the connection fails, stop and ask the operator. Never run `clavigo connect`, initialize a vault, clear settings, change identity or start or stop a broker to get around a failure. A saved connection works without exporting client settings.
 
+`enrolled: true` confirms a machine connection, not operator authentication or access to secrets. Leave pairing and `server machines approve` to the human administrator. Do not collect pairing codes, machine keys or PINs.
+
 For HTTP access, inspect the grants available to the current identity:
 
 ```bash

@@ -1,6 +1,6 @@
 # One vault, two machines
 
-The store and inventory applications need the same shipping key. Give each machine its own token and certificate. Copy the reference file between projects, not the `.env`. Rotate the key once. Each approved launch gets the new value if its operator chose to follow rotation.
+The store and inventory applications need the same shipping key. Pair each machine with the vault, then approve what it can use. Copy the reference file between projects, not the `.env`. Rotate the key once. Each approved launch gets the new value if its operator chose to follow rotation.
 
 Use disposable credentials. Use a fresh vault with the current schema. It is **not** an upgrade procedure for an existing vault.
 
@@ -15,31 +15,50 @@ inventory ── TLS 1.3, inventory certificate + own token ────┘     
 
 Unlike the [API gateway](ARCHITECTURE.md#remote-api-clients), this listener terminates TLS inside Clavigo. Do not give the server key to a reverse proxy. Restrict connectivity to trusted clients on a private network. The server requires both a registered certificate and the corresponding bearer. A certificate proves key possession, not the identity of a process or physical computer.
 
-1. On a fresh host, configure `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` as distinct absolute paths in private directories. Run `clavigo server init`. The host account can read the unattended key. Protect it separately from snapshots.
-2. Provision a separate TLS leaf and key on each participant. Use a server DNS SAN matching the broker hostname and `serverAuth` on the host; use `clientAuth` on each workstation. Use non-CA leaves with explicit usages. Keep each certificate and its private key together in an owner-only PEM file. Exchange **only public leaf certificates**, verifying fingerprints independently. Protect the pinned files against replacement.
-3. Provision `CLAVIGO_CLIENTS` on the host as a JSON object mapping `store` and `inventory` to distinct random bearer tokens using a service secret. Deliver each token separately to its machine in a private file. Never reuse gateway credentials. Configure the host as follows, without `CLAVIGO_SOCKET`, a proxy listener or operator listener:
+**Broker terminal.** Configure `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` as distinct absolute paths in private directories. Run `clavigo server init` once on a fresh host. Protect the unattended key separately from snapshots. Provide a trusted server certificate chain and its private key in one owner-only PEM. The non-CA leaf needs `serverAuth` and a DNS SAN matching the broker hostname.
 
 ```sh
-clavigo server machines enroll store /keys/store.crt --manage shared/shipping
-clavigo server machines enroll inventory /keys/inventory.crt
 export CLAVIGO_TLS_LISTEN=10.10.0.5:8443
 export CLAVIGO_TLS_FILE=/keys/server.pem
 clavigo server start
 ```
 
-With no resource names the broker serves projects only. To serve registered APIs too, supply their names and configure [operator review](ARCHITECTURE.md#server). Machine enrollment alone gives no management or project borrowing rights. Check existing API policies before enrollment: matching global and contextual API grants still apply.
+Leave `CLAVIGO_CLIENTS`, `CLAVIGO_CONTEXTS`, the client socket and application proxy unset. With no resource names this serves projects only. To serve registered APIs too, supply their names and configure [operator review](ARCHITECTURE.md#server).
 
-On each fresh workstation, use its own files:
+**Workstation terminal.** Use a fresh account without `~/.clavigo` or explicit Clavigo settings. Confirm the origin with the administrator. The workstation must already trust the server through its system trust store or an independently provisioned CA bundle (absolute path in `SSL_CERT_FILE`). An explicit bundle replaces system roots during pairing. Never disable verification.
 
 ```sh
-clavigo connect https://vault.example.com:8443 "$HOME/.keys/client" \
-  "$HOME/.keys/machine.pem" "$HOME/.keys/server.crt"
-clavigo status --json
+clavigo connect https://vault.example.com:8443
 ```
 
-Verify the expected identity and `enrolled: true`. The fourth argument pins the exact server leaf **and** requires hostname verification. Explicit environments use `CLAVIGO_BROKER`, `CLAVIGO_CLIENT_TOKEN_FILE`, `CLAVIGO_MACHINE_FILE` and `CLAVIGO_SERVER_CERT` together. No automatic fallback or offline credential cache.
+Check the displayed short hostname and leave the command running. If the name is unusable or taken, choose a fresh label with `--name NAME`. Give the administrator the code over a trusted channel. To decline, interrupt the request or let it expire after five minutes.
+
+**Administrator terminal on the vault host.** Set the same `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` paths here; a new shell does not inherit the broker terminal's exports. Verify who requested pairing. Use the actual code once, not this example:
+
+```sh
+clavigo server machines approve 482-719
+```
+
+Compare the printed name and certificate fingerprint with the workstation before granting any access. Only the original connection can finish. If interrupted after approval, check `clavigo server machines list` and revoke any unexpected or incomplete enrollment before starting again.
+
+**Workstation terminal.** After `Connected`, verify the identity, `enrolled: true` and an empty grant list. Repeat pairing independently for the second workstation. The examples below use `store` and `inventory`.
+
+```sh
+clavigo status --json
+clavigo access list --json
+```
+
+The client generated a one-year Ed25519 machine certificate, its private key and a random bearer locally. Under `~/.clavigo`, protect `machine.pem`, `client`, `server.crt` and `connection.toml` together. Future shells use the pinned server leaf and still verify the hostname. A changed leaf stops the connection. Coordinate renewal with the administrator; never remove a pin to get past a failure.
+
+Pairing grants no secret, management, audit or signing access. It does not authenticate a human operator or use an offline root. Global and contextual API grants do not apply to paired clients or their sessions. For an API operation, [request a separate grant](ARCHITECTURE.md#verify-access).
 
 ## Import and authorize
+
+The store machine needs to import and rotate the shipping credential. In the administrator terminal, grant only that prefix:
+
+```sh
+clavigo server machines permissions store --manage shared/shipping
+```
 
 On the store machine, from `/work/store`, import a file containing just `SHIPPING_KEY`. Share only `clavigo.toml` with `/work/inventory`.
 
@@ -76,6 +95,6 @@ clavigo vault audit --identity inventory --action disclose --since 24h --json
 clavigo vault audit --exposures
 ```
 
-Remote audit requires separate `--audit` at enrollment. It allows **vault-wide decrypted history**, not just the management prefix. Identity is the exact recorded actor; query a session as `session:ID`. Exposure filtering finds recorded argument matches only. Remote project launches report at most the executable basename, not arguments. A disclosure records a committed handoff, not proof the child ran. Remote reports are buffered up to 8 MiB; narrow large queries or inspect locally.
+`server machines permissions NAME` replaces both permissions. Omit both flags to clear them. The optional `--audit` allows **vault-wide decrypted history**, not just the management prefix. Identity is the exact recorded actor; query a session as `session:ID`. Exposure filtering finds recorded argument matches only. Remote project launches report at most the executable basename, not arguments. A disclosure records a committed handoff, not proof the child ran. Remote reports are buffered up to 8 MiB; narrow large queries or inspect locally.
 
-Backups exclude machine registrations, sessions and grants. Review recovery settings and issue fresh identities before reopening access. Keep recovery keys and host access independent of this service.
+Backups exclude pairing requests, machine registrations, sessions and grants. Review recovery settings and issue fresh identities before reopening access. Keep recovery keys and host access independent of this service.

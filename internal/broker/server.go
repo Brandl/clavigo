@@ -2,6 +2,7 @@ package broker
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Brandl/clavigo/internal/credential"
 )
 
 func Serve(parent context.Context, socket string, args []string, ready func() error) error {
@@ -87,6 +90,9 @@ func Serve(parent context.Context, socket string, args []string, ready func() er
 	errs := make(chan error, 3)
 	start := func(l net.Listener, h http.Handler) {
 		s := &http.Server{Handler: h, ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+		if b.direct && l == client {
+			s.TLSNextProto = map[string]func(*http.Server, *tls.Conn, http.Handler){credential.PairingProtocol: b.pair}
+		}
 		context.AfterFunc(ctx, func() { s.Close() })
 		go func() { errs <- s.Serve(l) }()
 	}

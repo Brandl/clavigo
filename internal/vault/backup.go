@@ -12,11 +12,12 @@ import (
 const backupLabel = "clavigo/v1/backup"
 const snapshotLimit = 128 << 20
 
-const clearAuthority = `DELETE FROM sessions; DELETE FROM grants; DELETE FROM api_grants; DELETE FROM machines; UPDATE vault SET needs_review=1`
+const clearLegacyAuthority = `DELETE FROM sessions; DELETE FROM grants; DELETE FROM api_grants; DELETE FROM machines; UPDATE vault SET needs_review=1`
+const clearAuthority = `DELETE FROM pairings; ` + clearLegacyAuthority
 
 // Recovery never restores signing authority. Keep public history, but discard
 // sealed seeds and revoke even versions that were active at snapshot time.
-// Repeat on restore for snapshots made by earlier schema 5 builds.
+// Repeat on restore for snapshots made before seed removal was introduced.
 const clearSigningKeys = `
 UPDATE versions SET ciphertext=x'' WHERE (secret,version) IN (SELECT secret,version FROM managed_keys);
 UPDATE managed_keys SET state='revoked' WHERE state!='revoked';`

@@ -11,7 +11,7 @@ Usage: clavigo <command> [options]
 
 Getting started
   init       Create a personal vault
-  connect    Connect to a broker
+  connect    Pair a machine or connect to an API gateway
   status     Show identity and connection
   unlock     Start the local broker
   lock       Stop the local broker

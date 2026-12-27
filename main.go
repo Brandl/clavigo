@@ -25,7 +25,8 @@ const usage = `usage: clavigo --version
        ` + updateUsage + `
        clavigo init   (create a personal vault)
        clavigo server init [--operator OPERATOR_FILE]
-       clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM [SERVER_CERT]]
+       clavigo connect HTTPS_ORIGIN [--name NAME]   (direct pairing)
+       clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM]   (API gateway)
        ` + importUsage + `
        ` + consolidateUsage + `
        clavigo secrets scan DIRECTORY [--json]
@@ -68,7 +69,11 @@ func commandHelp(command string) error {
 	case "update":
 		fmt.Println("\nCheck or install a signed release. --database applies only the installed binary's local vault migrations. Stop the broker first. --check makes no changes.")
 	case "connect":
-		fmt.Println("\nUse an HTTPS broker and absolute paths to owner-only files. MACHINE_PEM contains the enrolled certificate and private key. For direct vault access, pin the broker's public leaf with SERVER_CERT. Saves references only. Never replaces an existing setup.")
+		fmt.Println("\nPair with a trusted direct broker. Show the code to a vault administrator for clavigo server machines approve CODE. Defaults to the short hostname. Generates a private machine key and bearer locally; pairing grants no permissions. Never replaces an existing setup.\nFor a separate API gateway, supply absolute paths to existing owner-only credentials instead.")
+	case "server machines", "server machines approve":
+		fmt.Println("\nOn the vault host, approve only a code verified with the requesting person. It is valid once for five minutes. Approval grants no permissions. Check the machine and certificate fingerprint before granting access.")
+	case "server machines permissions":
+		fmt.Println("\nReplace management and vault-wide audit permissions on the vault host. Omit both flags to remove both. This never grants plaintext access.")
 	case "secrets":
 		fmt.Println("\nScan is offline. Check compares with a personal vault. List, inspect and history show metadata only.")
 	case "crypto", "crypto public-key":
@@ -163,8 +168,8 @@ func run(argv []string) error {
 		}
 	}
 	if cmd == "connect" {
-		if n < 2 || n > 4 {
-			return errors.New("usage: clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM [SERVER_CERT]]")
+		if n < 1 || n > 3 || n == 2 && args[1] == "--name" {
+			return errors.New("invalid arguments; see clavigo connect --help")
 		}
 		return connect(args)
 	}

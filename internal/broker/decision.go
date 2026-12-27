@@ -127,7 +127,7 @@ func (b *broker) applyDecision(id string, d decision) error {
 				return err
 			}
 		}
-		a.granted, err = a.binding.Grant(id, a.actor, b.identities[a.actor.Client], a.version, approved, d.follow, a.expires)
+		a.granted, err = a.binding.Grant(id, a.actor, b.identity(a.actor.Client), a.version, approved, d.follow, a.expires)
 	case "disclose":
 		err = a.binding.AuthorizeDisclosure(id, a.actor.Client, b.identities[a.actor.Client], a.version, a.expires)
 	case "deny":

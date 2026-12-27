@@ -154,7 +154,7 @@ clavigo secrets retire bakery/demo 2
 
 Rotation creates fresh key material and retires the previous active version. A retired version can be revoked. Neither state can return to active through the CLI. `crypto public-key` prints PEM for the specified version or the latest version, even if revoked. Check its state separately. Local revocation cannot notify external verifiers.
 
-Managed keys cannot be borrowed, bound to resources, moved, deleted, overwritten or rolled back through ordinary secret commands. The vault encrypts the seed separately from ordinary fields. This is a software restriction: the host administrator, unlocked process and holder of the database and unlock key remain trusted. `vault backup` removes encrypted signing seeds from the snapshot. Restoring any supported schema 5 snapshot revokes all managed versions locally, even after activation. Public keys remain available. Generate replacement versions with `secrets rotate` and authorize their public keys independently. A raw database copy bypasses these recovery safeguards.
+Managed keys cannot be borrowed, bound to resources, moved, deleted, overwritten or rolled back through ordinary secret commands. The vault encrypts the seed separately from ordinary fields. This is a software restriction: the host administrator, unlocked process and holder of the database and unlock key remain trusted. `vault backup` removes encrypted signing seeds from the snapshot. Restoring a current-schema snapshot revokes all managed versions locally, even after activation. Public keys remain available. Generate replacement versions with `secrets rotate` and authorize their public keys independently. A raw database copy bypasses these recovery safeguards.
 
 ## Store and rotate
 

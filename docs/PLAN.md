@@ -23,7 +23,11 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
   - [ ] Test interrupted updates, recovery of the matching binary and database, and refusal of unknown schemas. Verify credential versions, audit history and access limits without resurrecting revoked authority.
   - [x] ~~Keep remote client updates independent of server upgrades. Verify a schema 3 recovery snapshot using the matching binary and upgrade the restored database.~~ (d21e835)
 
-## v0.4 — Managed keys and signing
+## v0.4 — Machine pairing, managed keys and signing
+
+- [x] ~~Pair a direct client with a one-time code and explicit vault-host approval. Keep the private key local and grant no permissions at enrollment.~~ (62e3705)
+  - [ ] Rehearse on separate disposable hosts before onboarding a workstation. Check certificate renewal, denial, revocation and interrupted pairing.
+  - [ ] Review hardware-backed operator authentication separately from machine identity and offline root authority.
 
 - [x] ~~Generate typed Ed25519 keys inside the vault and migrate schemas 3 and 4 through `clavigo update`.~~ (1a77f4b)
   - [x] ~~Exclude managed keys from ordinary disclosure and mutation, and document software custody limits.~~ (1a77f4b)

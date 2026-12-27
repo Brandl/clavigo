@@ -14,7 +14,7 @@ During alpha, fixes target `main`. There are no maintained older release branche
 
 [Documentation](README.md) · [Architecture](ARCHITECTURE.md) · [Vault recovery](VAULT.md#recover-without-reviving-access)
 
-Assume a compromised client can exercise all its effective permissions and copy every response. **A machine label is not proof of the machine.** Today it is an assignment to a bearer token. A copy of the token carries the assignment.
+Assume a compromised client can exercise all its effective permissions and copy every response. **A machine label is not proof of the machine.** On the client socket it is an assignment to a bearer token. [Direct pairing](DIRECT.md) instead proves possession of a software key. A process that can copy the machine PEM and bearer can impersonate the machine.
 
 ![A client holding a project key can list models and run paid inference if the key permits both. A client with a grant for the model list can only run the registered GET.](figures/scope-of-access.svg)
 
@@ -32,6 +32,12 @@ Assume a compromised client can exercise all its effective permissions and copy 
 Enter the master password only into a trusted local Clavigo terminal, never a browser. `clavigo access review [ID]` derives the operator key locally for one invocation. A separate Unix socket requires mutually authenticated TLS 1.3. Protect `operator.json`: it contains the broker’s private review key, the operator certificate and salt. Replacing it does not recover the vault. The browser listener exists only in OIDC mode. Failed OIDC authentication never falls back to local review.
 
 An OIDC approval link can appear in history or a notification preview. Opening the link alone neither grants access nor contacts the provider. The operator must sign in and submit an explicit decision. The broker checks the host, origin and review proof. The OIDC callback uses loopback HTTP; never forward this listener to another machine.
+
+## Pair only known machines
+
+Authenticate the requesting person and compare the code over a channel you trust. A name is a client claim. The code selects a waiting TLS connection, not a login or a transferable credential. `server machines approve` requires vault host administration, not just possession of the code. Review the certificate fingerprint before delegating permissions. Restrict network reachability: the broker limits pairing to 32 requests per five-minute window per vault, but a reachable client can exhaust that capacity.
+
+Pairing does not use or enroll a YubiKey, authenticate an operator, confer administrative access or involve an offline signing root. Protect the host administrator account independently. Host administration with the database and unlock key is not a second-person review.
 
 ## Limit what a client can do
 

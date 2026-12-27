@@ -17,33 +17,30 @@ func (v *vault) machines(action string, args []string) error {
 	if action == "list" && len(args) == 0 {
 		return v.printRows(`SELECT json_object('name',name,'manage',management,'audit',auditor,'revoked',revoked) FROM machines ORDER BY name`)
 	}
+	if action == "approve" && len(args) == 1 {
+		return v.approvePairing(args[0])
+	}
 	if len(args) == 0 || !credential.ValidName(args[0]) || args[0] == "operator" {
 		return errors.New(Usage)
 	}
 	name := args[0]
 	switch {
-	case action == "enroll" && len(args) >= 2:
-		flags := flag.NewFlagSet("enroll", flag.ContinueOnError)
+	case action == "permissions":
+		flags := flag.NewFlagSet("permissions", flag.ContinueOnError)
 		flags.SetOutput(io.Discard)
 		manage := flags.String("manage", "", "")
 		audit := flags.Bool("audit", false, "")
-		if flags.Parse(args[2:]) != nil || flags.NArg() != 0 || *manage != "" && !validPath(*manage) {
+		if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || *manage != "" && !validPath(*manage) {
 			return errors.New(Usage)
 		}
-		cert, err := credential.PublicCertificate(args[1], x509.ExtKeyUsageClientAuth)
-		if err != nil {
-			return err
-		}
-		err = v.write(func(tx *sql.Tx) error {
-			if _, err := tx.Exec(`INSERT INTO machines(name,certificate,management,auditor) VALUES(?,?,?,?)`, name, cert.Raw, *manage, *audit); err != nil {
+		return v.write(func(tx *sql.Tx) error {
+			var found string
+			if err := tx.QueryRow(`UPDATE machines SET management=?,auditor=? WHERE name=? AND revoked=0
+				AND EXISTS(SELECT 1 FROM vault WHERE needs_review=0) RETURNING name`, *manage, *audit, name).Scan(&found); err != nil {
 				return err
 			}
-			return event(tx, "enroll", name, "operator")
+			return event(tx, "machine-permissions", name, "operator")
 		})
-		if err == nil {
-			fmt.Printf("Enrolled %s until %s. Certificate SHA-256: %x\n", name, cert.NotAfter.UTC().Format(time.RFC3339), sha256.Sum256(cert.Raw))
-		}
-		return err
 	case action == "revoke" && len(args) == 1:
 		return v.write(func(tx *sql.Tx) error {
 			var found string
@@ -140,6 +137,13 @@ func (r *Binding) MachineRoots() (*x509.CertPool, error) {
 		pool.AddCert(cert)
 	}
 	return pool, rows.Err()
+}
+
+func (r *Binding) MachineClient(peer *x509.Certificate, token string) (string, error) {
+	digest := sha256.Sum256([]byte(token))
+	var name string
+	err := r.db.QueryRow(`SELECT name FROM machines JOIN machine_tokens USING(name) WHERE certificate=? AND digest=? AND revoked=0`, peer.Raw, digest[:]).Scan(&name)
+	return name, err
 }
 
 // An enrolled or retired name cannot be used through a bearer-only listener.
