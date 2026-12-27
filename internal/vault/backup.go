@@ -12,7 +12,8 @@ import (
 const backupLabel = "clavigo/v1/backup"
 const snapshotLimit = 128 << 20
 
-const clearAuthority = `DELETE FROM sessions; DELETE FROM grants; DELETE FROM api_grants; DELETE FROM machines; UPDATE vault SET needs_review=1`
+const clearLegacyAuthority = `DELETE FROM sessions; DELETE FROM grants; DELETE FROM api_grants; DELETE FROM machines; UPDATE vault SET needs_review=1`
+const clearAuthority = `DELETE FROM pairings; ` + clearLegacyAuthority
 
 // VACUUM INTO takes a consistent SQLite snapshot, including writes committed
 // while a broker is running. The temporary database still holds sealed values.

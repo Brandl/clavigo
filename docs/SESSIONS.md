@@ -29,6 +29,8 @@ This says which projects the client may enter. It grants no API operations by it
 
 ### Set standing permissions
 
+These subject grants apply to client socket and gateway identities only. [Paired machines](DIRECT.md) and their sessions require separate personal API approvals, even for an operation granted to `global`.
+
 ```bash
 clavigo access grant builds machine:dev-box --duration permanent --uses unlimited --allow 'GET /status'
 clavigo access grant builds project:bakery --duration permanent --uses unlimited --allow 'GET /bakery/runs'

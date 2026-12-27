@@ -118,7 +118,9 @@ func (r *Binding) eligible(tx *sql.Tx, c scope.Context, token string, visit func
 			continue
 		}
 		if subject, shared := strings.CutPrefix(p.Subject, "@"); shared {
-			if !c.Matches(subject) {
+			// Pairing must not pick up a global grant or a rule for a claimed
+			// hostname. Direct clients need a separately reviewed personal grant.
+			if c.Enrolled || !c.Matches(subject) {
 				continue
 			}
 			p.Subject = subject

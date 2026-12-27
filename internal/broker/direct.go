@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/Brandl/clavigo/internal/credential"
 )
@@ -33,7 +34,16 @@ func (b *broker) directListener() (net.Listener, error) {
 		return nil, err
 	}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, SessionTicketsDisabled: true, ClientAuth: tls.RequireAndVerifyClientCert, Certificates: []tls.Certificate{pair}}
-	cfg.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
+	// Only the pairing protocol accepts an as-yet unregistered leaf. TLS
+	// verifies possession; this connection can never carry an HTTP request.
+	pairing := cfg.Clone()
+	pairing.NextProtos = []string{credential.PairingProtocol}
+	pairing.ClientAuth = tls.RequireAnyClientCert
+	pairing.VerifyConnection = verifyPairingPeer
+	cfg.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		if slices.Equal(hello.SupportedProtos, pairing.NextProtos) {
+			return pairing, nil
+		}
 		roots, err := b.binding.MachineRoots()
 		if err != nil {
 			return nil, err

@@ -1,0 +1,85 @@
+package vault
+
+import (
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestPairingDecision(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLAVIGO_VAULT", filepath.Join(dir, "vault.db"))
+	t.Setenv("CLAVIGO_KEY_FILE", filepath.Join(dir, "vault.key"))
+	if err := initVault(nil); err != nil {
+		t.Fatal(err)
+	}
+	r, err := OpenService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	begin := func(name string) *Pairing {
+		t.Helper()
+		p, err := r.BeginPairing(&x509.Certificate{Subject: pkix.Name{CommonName: name}, Raw: []byte(name), NotAfter: time.Now().Add(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	expire := func(p *Pairing) {
+		t.Helper()
+		if _, err := r.db.Exec(`UPDATE pairings SET expires=0 WHERE id=?`, p.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	digest := sha256.Sum256([]byte("fixture"))
+	first, other := begin("bakery"), begin("shop")
+	if _, err := r.BeginPairing(first.peer); err == nil {
+		t.Fatal("issued a second code for a pending name")
+	}
+	if r.FinishPairing(first, digest[:]) == nil || r.approvePairing(first.Code) != nil {
+		t.Fatal("enrollment before approval or lost request")
+	}
+	if r.FinishPairing(other, digest[:]) == nil {
+		t.Fatal("approval transferred to another request")
+	}
+	replaced := *first
+	replaced.peer = other.peer
+	if r.FinishPairing(&replaced, digest[:]) == nil {
+		t.Fatal("certificate substitution")
+	}
+	expire(first)
+	expire(other)
+	if r.FinishPairing(first, digest[:]) == nil || r.approvePairing(other.Code) == nil {
+		t.Fatal("expired approval accepted")
+	}
+	p := begin("inventory")
+	r.CancelPairing(p)
+	if r.approvePairing(p.Code) == nil {
+		t.Fatal("approved a disconnected request")
+	}
+	p = begin("store")
+	if err := r.approvePairing(p.Code); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := filepath.Join(dir, "backup")
+	if err := r.backup(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAVIGO_VAULT", filepath.Join(dir, "restored"))
+	if err := restoreVault(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := openVault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.db.Close()
+	var n int
+	if err := restored.db.QueryRow(`SELECT (SELECT count(*) FROM pairings)+(SELECT count(*) FROM machines)+(SELECT count(*) FROM machine_tokens)`).Scan(&n); err != nil || n != 0 {
+		t.Fatal("restored pairing authority", err)
+	}
+}

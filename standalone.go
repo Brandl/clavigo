@@ -46,7 +46,7 @@ func standalone(command string) error {
 		// Never remove a vault on failure. Only undo creation of an empty directory.
 		defer os.Remove(dir)
 	} else if !exists {
-		return errors.New("no local setup; run clavigo init or clavigo connect HTTPS_ORIGIN TOKEN_FILE")
+		return errors.New("no local setup; run clavigo init or clavigo connect HTTPS_ORIGIN")
 	}
 	path := func(name string) string { return filepath.Join(dir, name) }
 	operator, token := path("operator.json"), path("client")

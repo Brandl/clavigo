@@ -65,11 +65,11 @@ func TestExecute(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.binding.Close()
-	worker, ok := b.authenticate("test-client")
+	worker, ok := b.authenticate("test-client", nil)
 	if !ok {
 		t.Fatal("worker authentication")
 	}
-	blocked, ok := b.authenticate("test-blocked")
+	blocked, ok := b.authenticate("test-blocked", nil)
 	if !ok {
 		t.Fatal("blocked client authentication")
 	}

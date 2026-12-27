@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/Brandl/clavigo/internal/client"
@@ -79,13 +80,58 @@ func connect(args []string) error {
 	if exists {
 		return errors.New("connect never replaces ~/.clavigo; check clavigo status")
 	}
+	if len(args) == 1 || args[1] == "--name" {
+		var name string
+		if len(args) == 1 {
+			host, err := os.Hostname()
+			if err != nil {
+				return err
+			}
+			name, _, _ = strings.Cut(host, ".")
+		} else {
+			name = args[2]
+		}
+		return pairMachine(dir, args[0], name)
+	}
 	c := connection{Broker: args[0], TokenFile: args[1]}
-	if len(args) >= 3 {
+	if len(args) == 3 {
 		c.MachineFile = &args[2]
 	}
-	if len(args) == 4 {
-		c.ServerCert = &args[3]
+	return c.save(dir, "")
+}
+
+func pairMachine(dir, origin, name string) (err error) {
+	files, err := client.Pair(origin, name)
+	if err != nil {
+		return err
 	}
+	defer clear(files.MachinePEM)
+	defer clear(files.Token)
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("machine enrolled but setup failed; ask the administrator to revoke %s: %w", name, err)
+		}
+	}()
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return err
+	}
+	defer os.Remove(dir) // Only if empty.
+	key, pin := filepath.Join(dir, "machine.pem"), filepath.Join(dir, "server.crt")
+	c := connection{Broker: origin, TokenFile: filepath.Join(dir, "client"), MachineFile: &key, ServerCert: &pin}
+	for path, value := range map[string][]byte{key: files.MachinePEM, pin: files.ServerCert, c.TokenFile: files.Token} {
+		if err := credential.WriteNew(path, value); err != nil {
+			return err
+		}
+		defer func() {
+			if err != nil {
+				os.Remove(path)
+			}
+		}()
+	}
+	return c.save(dir, name)
+}
+
+func (c connection) save(dir, paired string) error {
 	if err := c.configure(); err != nil {
 		return err
 	}
@@ -97,16 +143,21 @@ func connect(args []string) error {
 	if err != nil {
 		return err
 	}
-	if c.ServerCert != nil && !identity.Enrolled {
-		return errors.New("broker did not confirm machine enrollment")
+	if paired == "" && identity.Enrolled {
+		return errors.New("direct enrollment requires pairing with clavigo connect HTTPS_ORIGIN")
+	}
+	if paired != "" && (!identity.Enrolled || identity.Client != paired || identity.Machine != paired) {
+		return errors.New("broker did not confirm the expected machine enrollment")
 	}
 	if identity.Session != "" {
 		return errors.New("connect requires a client identity, not a temporary session")
 	}
-	if err := os.Mkdir(dir, 0700); err != nil {
-		return err
+	if paired == "" {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			return err
+		}
+		defer os.Remove(dir) // Only undo an empty directory on failure.
 	}
-	defer os.Remove(dir) // Only undo an empty directory on failure.
 	if err := credential.WriteNew(filepath.Join(dir, connectionFile), data); err != nil {
 		return err
 	}

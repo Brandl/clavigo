@@ -41,7 +41,8 @@ const Usage = `usage: clavigo vault backup FILE
        clavigo server resources list
        clavigo server resources inspect NAME
        clavigo server resources remove NAME
-       clavigo server machines enroll NAME PUBLIC_CERT [--manage PREFIX] [--audit]
+       clavigo server machines approve CODE
+       clavigo server machines permissions NAME [--manage PREFIX] [--audit]
        clavigo server machines list
        clavigo server machines revoke NAME
        clavigo access grant NAME SUBJECT --allow 'METHOD /path' [--duration TIME] [--uses N] [--follow-rotation]

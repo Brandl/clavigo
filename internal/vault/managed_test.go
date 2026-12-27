@@ -122,7 +122,7 @@ func TestUpgradeFromFour(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := v.db.Exec(`DROP TABLE managed_keys; PRAGMA user_version=4`); err != nil {
+	if _, err := v.db.Exec(`DROP TABLE pairings; DROP TABLE machine_tokens; DROP TABLE managed_keys; PRAGMA user_version=4`); err != nil {
 		t.Fatal(err)
 	}
 	v.db.Close()
@@ -130,7 +130,7 @@ func TestUpgradeFromFour(t *testing.T) {
 	if err != nil || backup != path+".schema4.backup" {
 		t.Fatal("schema 4 recovery", err)
 	}
-	if from, to, err := SchemaPlan(); err != nil || from != 5 || to != 5 {
-		t.Fatal("schema 5 unavailable", err)
+	if from, to, err := SchemaPlan(); err != nil || from != currentSchema || to != currentSchema {
+		t.Fatal("current schema unavailable", err)
 	}
 }

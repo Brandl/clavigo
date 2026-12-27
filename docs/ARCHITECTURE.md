@@ -63,7 +63,11 @@ After [verifying access](#verify-access), press Ctrl-C in the broker terminal. T
 
 ### Direct vault clients
 
-For [one vault across machines](DIRECT.md), the broker listens on a private address instead of the client socket. It terminates TLS itself and verifies the client's exact enrolled leaf against the bearer identity. Only this listener serves remote vault operations. A host operator approves project disclosures; a requesting machine cannot issue grants. Do not share the broker private key with a gateway.
+For [one vault across machines](DIRECT.md), the broker listens on a private address instead of the client socket. It terminates TLS itself. Do not share the broker private key with a gateway.
+
+`clavigo connect HTTPS_ORIGIN` negotiates the pairing protocol (`clavigo-pair/1` via ALPN) on that port. The client verifies the broker certificate and hostname. The broker checks a new self-signed client leaf and TLS proof of key possession. This connection cannot carry HTTP requests. A server-generated code selects the pending request for a local vault administrator. Approval is single-use, bound to the certificate fingerprint and valid only within the original five-minute window. Only the initiating connection can submit its bearer digest to finish. A restart loses that connection, not a completed enrollment.
+
+The client pins the verified server leaf and checks `/status` on a new connection before saving the connection settings. All HTTP operations require an enrolled TLS certificate and the corresponding bearer or child session. The broker rechecks enrollment on each request. Only this listener serves remote vault operations. A host operator approves project disclosures; a requesting machine cannot issue grants.
 
 ### Remote API clients
 
@@ -131,6 +135,7 @@ Both setups serve only named vault bindings: any combination of fixed and scoped
 | Interface | Who uses it | What it can do |
 | --- | --- | --- |
 | Private Unix socket, `CLAVIGO_SOCKET` | Authenticated clients | Check identity with `GET /status`. In API mode, request access, manage the current session, inspect grants and make calls. In disclosure mode, request and collect a handoff. |
+| Private direct TLS, `CLAVIGO_TLS_LISTEN` | Pairing clients or enrolled machines | Pair on a separate TLS protocol. Use mutual TLS plus bearer authentication for project and API operations. |
 | Optional loopback HTTP, `CLAVIGO_PROXY_LISTEN` | Applications with a client or session token | Call `/broker/…` only. No session creation, approval forms or vault administration. |
 | Private review socket beside `CLAVIGO_OPERATOR_FILE` | Local operator | List pending requests, inspect one and decide. `clavigo access review [ID]` authenticates both peers with TLS 1.3. No password crosses this socket. |
 | Loopback review UI, `CLAVIGO_LISTEN` | OIDC operator only | Authenticate through the identity provider and decide one request. The review link is not a bearer credential. |
@@ -151,7 +156,7 @@ Standalone means **no external service required**, not unrestricted direct vault
 3. **Inspect.** Standalone `status` checks the directory lock and reads the lease. A stale file alone is insufficient. Connected `status` authenticates through the selected socket or gateway. Neither result proves the caller has access to a particular operation.
 4. **Lock.** The CLI removes the lease and waits for the directory lock to be released. The broker checks the lease every 250 ms and stops after 30 minutes even if busy. [Grant deadlines keep running](README.md#check-what-is-running). A lock neither revokes a grant nor recalls a committed operation.
 
-For protected local use, the broker should run under a separate OS identity. Remote machine enrollment and mutual TLS for API clients are not implemented. An unavailable broker must never trigger direct vault access, a change of identity or routing to a different broker.
+For protected local use, the broker should run under a separate OS identity. An unavailable broker must never trigger direct vault access, a change of identity or routing to a different broker.
 
 All deployments should share one decision and execution path. Transport adapters authenticate peers, parse inputs and render results. The broker owns review proofs, grant selection and authorization; the vault commits spending before dispatch. Keep the current review and application interfaces separate until a replacement preserves those boundaries. See [server security](SECURITY.md#server-security-authenticate-separately-authorize-every-operation).
 
@@ -195,7 +200,7 @@ An unmatched API call returns a refusal rather than generating a review prompt. 
 
 ## How a session gets its permissions
 
-The broker maps an authenticated client token to a name. The operator may assign that name a machine, workload, eligible projects and resource denials through `CLAVIGO_CONTEXTS`. These are assertions about the token holder, **not proof of physical location, hardware or executable identity**.
+For socket and gateway clients the broker maps an authenticated client token to a name. The operator may assign that name a machine, workload, eligible projects and resource denials through `CLAVIGO_CONTEXTS`. These are assertions about the token holder, **not proof of physical location, hardware or executable identity**.
 
 `clavigo shell` and `clavigo run --session` use the same launcher. Both can select an explicit project or discover one from the nearest mapped ancestor of the resolved working directory. `CLAVIGO_PROJECTS` is a launcher preference. The broker checks membership independently. Moving to another folder after launch cannot change the active project, and the repository cannot grant itself access.
 
@@ -210,7 +215,9 @@ Suppose `dev-box` has `GET /status`, project `bakery` has `GET /runs/*/jobs`, an
 - Ending the original session removes its diagnostic grant. The machine and project grants belong to their respective subjects and remain available elsewhere.
 - Revoking the bakery grant affects the next operation in an already running session. An independent matching grant could still authorize it.
 
-A personal approval outside a session is bound to the original client name **and token**. An administrator grant to `identity:build-helper` matches the configured **name**, including a replacement token. Revoke name-based grants before reassigning an identity. A shared grant's finite budget is shared across all eligible callers.
+Directly paired machines and their sessions never inherit these administrator grants, including `global`. They use personal API approvals bound to the non-reassignable enrollment or a specific session.
+
+On the socket or gateway, a personal approval outside a session is bound to the original client name **and token**. An administrator grant to `identity:build-helper` matches the configured **name**, including a replacement token. Revoke name-based grants before reassigning an identity. A shared grant's finite budget is shared across all eligible callers.
 
 A compound subject such as `project:bakery,machine:dev-box` requires both conditions. Separate grants are alternatives: adding a narrower grant never shrinks an existing broad grant. Resource denials take precedence. Clavigo never combines the method from one grant with a path or condition from another.
 
@@ -289,7 +296,7 @@ The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM. Authent
 
 Clavigo cannot tell whether two opaque bearer tokens represent the same account. Following rotation delegates that judgment to whoever writes future versions, including rollbacks. Change accounts by replacing the binding instead.
 
-Initialization applies the [base schema](../internal/vault/vault.sql), [machine enrollment](../internal/vault/004.sql) and [managed keys](../internal/vault/005.sql) together. Only an [explicit update](RELEASES.md#update-policy) upgrades a live database. Opening or restoring a vault checks the schema version and key without installing tables or migrating data.
+Initialization applies the [base schema](../internal/vault/vault.sql), [machine enrollment](../internal/vault/004.sql), [managed keys](../internal/vault/005.sql) and [pairing](../internal/vault/006.sql) together. Only an [explicit update](RELEASES.md#update-policy) upgrades a live database. Opening or restoring a vault checks the schema version and key without installing tables or migrating data.
 
 Recovery deliberately differs from restart. A backup can contain a disclosure binding removed yesterday. Even without its old grants, activating it would allow **new** requests for that disclosure. Review the destinations and delivery modes before activation. Copying an old live database bypasses the [recovery procedure](VAULT.md#recover-without-reviving-access) and can resurrect consumed authority.
 

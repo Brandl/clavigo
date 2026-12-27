@@ -4,10 +4,13 @@
 
 ## Unreleased
 
-### v0.4 in development — managed keys
+### v0.4 in development — machine pairing and managed keys
+
+- [Pair a workstation](DIRECT.md) with `clavigo connect HTTPS_ORIGIN` and `clavigo server machines approve CODE` on the vault host. Direct listeners no longer use manually enrolled certificates, `CLAVIGO_CLIENTS` or `CLAVIGO_CONTEXTS`. API gateways still use separately provisioned credentials.
+- Pairing grants no access. Use `server machines permissions NAME` to set or clear management and audit permissions separately. Direct clients need personal API approval; shared API grants no longer apply to them.
 
 - Generate and rotate [managed Ed25519 keys](VAULT.md#managed-ed25519-keys) on the vault host. Inspect version states, retire or revoke individual versions and export public keys only. No signing operation is enabled.
-- Schema 5 accepts explicit offline upgrades from schemas 3 and 4. Keep the matching original executable and key for recovery.
+- Schema 6 accepts [explicit offline upgrades](RELEASES.md#upgrade-a-vault) from schemas 3–5. Revoke active manual enrollments with the original binary first. Keep the matching original executable and key for recovery.
 
 ## v0.3 — source only, not published
 

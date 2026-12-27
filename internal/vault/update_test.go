@@ -8,6 +8,46 @@ import (
 	"testing"
 )
 
+func TestUpgradeFromFive(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "vault.db")
+	t.Setenv("CLAVIGO_VAULT", path)
+	t.Setenv("CLAVIGO_KEY_FILE", filepath.Join(dir, "vault.key"))
+	if err := initVault(nil); err != nil {
+		t.Fatal(err)
+	}
+	v, err := openVault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.db.Exec(`DROP TABLE pairings; DROP TABLE machine_tokens; PRAGMA user_version=5;
+		INSERT INTO machines(name,certificate,management,auditor) VALUES('shop',X'00','bakery',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openVault(); err == nil {
+		t.Fatal("opened old schema")
+	}
+	if snapshot, err := UpdateSchema(); err == nil || snapshot != "" {
+		t.Fatal("migrated an active manual enrollment")
+	}
+	if err := v.machines("revoke", []string{"shop"}); err != nil {
+		t.Fatal(err)
+	}
+	v.db.Close()
+	if snapshot, err := UpdateSchema(); err != nil || snapshot != path+".schema5.backup" {
+		t.Fatal("schema 5 migration", err)
+	}
+	r, err := OpenService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	var reserved bool
+	if err := r.db.QueryRow(`SELECT revoked=1 AND NOT EXISTS(SELECT 1 FROM machine_tokens) FROM machines WHERE name='shop'`).Scan(&reserved); err != nil || !reserved {
+		t.Fatal("lost retired name or issued credentials", err)
+	}
+}
+
 func TestSchemaUpdate(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "vault.db")
@@ -26,7 +66,7 @@ func TestSchemaUpdate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := v.db.Exec(`DROP TABLE managed_keys; DROP TABLE project_grants; DROP TABLE machines; PRAGMA user_version=3`); err != nil {
+	if _, err := v.db.Exec(`DROP TABLE pairings; DROP TABLE machine_tokens; DROP TABLE managed_keys; DROP TABLE project_grants; DROP TABLE machines; PRAGMA user_version=3`); err != nil {
 		t.Fatal(err)
 	}
 	v.db.Close()
