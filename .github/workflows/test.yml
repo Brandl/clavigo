@@ -22,7 +22,17 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: go mod download && go mod verify
-      - run: go vet ./... && go test -count=1 -timeout 120s ./...
+      - name: Vet and test
+        shell: bash
+        run: |
+          go vet ./...
+          go test -count=1 -timeout 120s ./... | tee "$RUNNER_TEMP/tests.txt" || {
+            # Report test names and source locations without copying captured output.
+            awk '/^--- FAIL: Test/ {print "::error::Failed " $3}
+                 /^[[:space:]]+[[:alnum:]_]+\.go:[0-9]+:/ {print "::notice::Location " $1}
+                 /^FAIL[[:space:]]/ {print "::error::Failed package " $2}' "$RUNNER_TEMP/tests.txt"
+            exit 1
+          }
         env:
           CGO_ENABLED: '0'
           GOPROXY: 'off'
