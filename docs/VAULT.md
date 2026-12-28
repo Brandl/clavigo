@@ -300,7 +300,11 @@ Setting the two explicit recovery paths does not switch the default standalone v
 clavigo audit
 clavigo audit --action deny
 clavigo audit --action use --json
+clavigo audit --secret shared/shipping --since 24h
+clavigo audit --project bakery --action use --json
 ```
+
+Filters combine. `--secret` takes an exact current vault path, not a prefix. It follows the stable ID across moves and versions, including disclosures that shared a launch. `--project` matches a recorded session project name, not a directory or a manifest path. It does not infer a project from a credential name. Neither filter guesses missing associations in older events. If investigating a possible incident, also check the unfiltered time window and correlate launches, request IDs and grants.
 
 Events are ordered by local sequence number, with UTC timestamps. `--json` emits one object per line. `--action` matches one exact event type.
 

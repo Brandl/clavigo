@@ -85,7 +85,7 @@ func (r *Binding) grant(reviewer *Reviewer, id string, c scope.Context, subject,
 		if subject == c.Client {
 			receipt.Subject = "identity:" + c.Client
 		}
-		detail := auditDetail{Mode: "broker", Version: version, Subject: receipt.Subject, Uses: n, Follow: follow}
+		detail := auditDetail{Mode: "broker", SecretID: r.secret, Project: c.Project, Version: version, Subject: receipt.Subject, Uses: n, Follow: follow}
 		if expiry != 0 {
 			detail.Expires = auditExpiry(time.Unix(0, expiry))
 		}
@@ -230,7 +230,7 @@ func Use(candidates []*Binding, c scope.Context, token, method, path string) (*B
 		if _, err = tx.Exec(`UPDATE api_grants SET remaining=remaining-1 WHERE id=? AND remaining>0`, id); err != nil {
 			return err
 		}
-		detail := auditDetail{Mode: "broker", Method: method, Version: version}
+		detail := auditDetail{Mode: "broker", SecretID: r.secret, Project: c.Project, Method: method, Version: version}
 		return detail.record(tx, "use", r.name+"/"+id, c.Recipient())
 	})
 	if err != nil {

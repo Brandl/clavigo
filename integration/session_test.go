@@ -142,6 +142,16 @@ func TestSessionAccess(t *testing.T) {
 		t.Fatal("session approval not usable")
 	}
 	check(command("client-one", "/bin/sh", "-c", get+"get /temporary"), false)
+	admin("", "secrets", "move", "ci", "store/ci")
+	for _, tc := range []struct {
+		name  string
+		count int
+	}{{"bakery", 3}, {"stock", 0}, {"bake", 0}} {
+		out := admin("", "audit", "--action", "use", "--project", tc.name, "--secret", "store/ci", "--json")
+		if strings.Count(out, "\n") != tc.count || strings.Count(out, `"project":"`+tc.name+`"`) != tc.count {
+			t.Fatal("wrong project or lost usage history after move", tc.name)
+		}
+	}
 	if admin("", "sessions", "list") != "" || strings.Contains(admin("", "access", "list", "--all"), "/temporary") || calls.Load() != 5 {
 		t.Fatal("incorrect session cleanup or upstream count")
 	}

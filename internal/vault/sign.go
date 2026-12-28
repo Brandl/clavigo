@@ -158,7 +158,7 @@ func (q *SignatureRequest) current(db reader) (string, error) {
 }
 
 func (q *SignatureRequest) record(tx *sql.Tx, id, action string, until time.Time) error {
-	d := auditDetail{Mode: "detached", SecretID: q.binding.secret, Version: q.binding.signVersion, SHA256: q.digest, Expires: auditExpiry(until)}
+	d := auditDetail{Mode: "detached", Project: q.actor.Project, SecretID: q.binding.secret, Version: q.binding.signVersion, SHA256: q.digest, Expires: auditExpiry(until)}
 	if q.policy.Role != "" {
 		d.Mode = "tuf"
 		d.Subject = fmt.Sprintf("%s/%s@%d", q.policy.Repository, q.policy.Role, q.document.Version)

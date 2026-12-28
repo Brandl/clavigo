@@ -15,6 +15,8 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 **v0.4 packaging rehearsal** (`aec9bfc`, disposable root, Go 1.27.5): one Linux AMD64 run measured 18.13 MiB installed, 7.57 MiB compressed, 7.15 ms startup, 189 ms authenticated list and 147.2 MiB peak CLI memory. Broker RSS was 84.1 → 90.9 MiB, with 290 ms CPU per 1,000 checks. This is not a published release or a same-toolchain comparison.
 
+**v0.4 CLI snapshot** (`f095279`, Go 1.27.5, one run): Linux AMD64 18.16 MiB installed / 7.58 MiB compressed, 5.27 ms startup, 151 ms authenticated list, 147.2 MiB peak CLI, 83.8 → 89.1 MiB broker RSS, 290 ms CPU per 1,000 checks. Linux ARM64 17.00 / 6.92 MiB, macOS Intel 18.32 / 7.60 MiB, Apple silicon 17.24 / 7.09 MiB. Local packaging only.
+
 ## Unreleased
 
 - Building from source now requires Go 1.27.5 or later.
@@ -24,6 +26,7 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 - **Breaking CLI changes.** Use `scan`, `import`, `audit`, `sessions`, `machines`, `resources` and `serve` directly. `secrets set` writes an ordinary version. `keys` manages signing keys and signatures. Resource bindings now name their source and operation. Update scripts and service definitions before restarting. No compatibility aliases.
 - `borrow NAME --env VARIABLE -- COMMAND` and `borrow NAME --file PATH` handle one-secret handoffs. Project launches still use `run`.
+- Filter [audit history](VAULT.md#review-access-history) by exact secret path or named project. Earlier records without a stored association are not inferred from current bindings.
 - `init` always creates a protected vault and operator. [Change the password](VAULT.md#change-the-password) with `passwd`. [Unattended unlocking](VAULT.md#unattended-unlocking) is a separate choice. Existing unwrapped service keys can be [protected in place](RELEASES.md#protect-an-existing-service) without changing the database.
 
 ### Pairing and signing

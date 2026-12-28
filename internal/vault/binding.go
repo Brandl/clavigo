@@ -67,15 +67,16 @@ func (v *vault) bindTx(tx *sql.Tx, name, path, field, target string, api bool) e
 	if err != nil {
 		return err
 	}
-	return event(tx, "bind", name, "operator")
+	return (auditDetail{SecretID: id}).record(tx, "bind", name, "operator")
 }
 
 func (v *vault) unbind(name string) error {
 	return v.write(func(tx *sql.Tx) error {
-		if err := tx.QueryRow(`DELETE FROM resources WHERE name=? RETURNING name`, name).Scan(&name); err != nil {
+		var id string
+		if err := tx.QueryRow(`DELETE FROM resources WHERE name=? RETURNING secret`, name).Scan(&id); err != nil {
 			return err
 		}
-		return event(tx, "unbind", name, "operator")
+		return (auditDetail{SecretID: id}).record(tx, "unbind", name, "operator")
 	})
 }
 
@@ -168,7 +169,7 @@ func (r *Binding) AuthorizeDisclosure(id, client, token string, version int, exp
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
 			return errors.New("credential changed")
 		}
-		detail := auditDetail{Mode: "borrow", Version: version, Uses: 1, Expires: auditExpiry(expires)}
+		detail := auditDetail{Mode: "borrow", SecretID: r.secret, Version: version, Uses: 1, Expires: auditExpiry(expires)}
 		return detail.record(tx, "authorize", r.name+"/"+id, client)
 	})
 }
@@ -195,7 +196,7 @@ func (r *Binding) Spend(id, client, token string, args []string) ([]byte, error)
 			return errors.New("credential unavailable")
 		}
 		command := credential.Command(args, map[string][]byte{"credential": value, "client": []byte(token)})
-		detail := auditDetail{Mode: "borrow", Version: n, Reported: len(args) > 0, Exposure: credential.InCommand(args, value)}
+		detail := auditDetail{Mode: "borrow", SecretID: r.secret, Version: n, Reported: len(args) > 0, Exposure: credential.InCommand(args, value)}
 		return r.recordCommand(tx, detail, "spend", r.name+"/"+id, client, command)
 	})
 	if err != nil {

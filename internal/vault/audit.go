@@ -59,6 +59,7 @@ type auditDetail struct {
 	Version     int    `json:"version,omitempty"`
 	Method      string `json:"method,omitempty"`
 	SecretID    string `json:"secret_id,omitempty"`
+	Project     string `json:"project,omitempty"`
 	SHA256      string `json:"sha256,omitempty"`
 	Launch      string `json:"launch,omitempty"`
 	Subject     string `json:"subject,omitempty"`
@@ -106,7 +107,7 @@ func (r *Binding) Deny(reviewer *Reviewer, id, recipient string, version int) er
 		if err := reviewer.record(tx, r.name+"/"+id); err != nil {
 			return err
 		}
-		return (auditDetail{Mode: mode, Version: version}).record(tx, "deny", r.name+"/"+id, recipient)
+		return (auditDetail{Mode: mode, Version: version, SecretID: r.secret}).record(tx, "deny", r.name+"/"+id, recipient)
 	})
 }
 
@@ -128,7 +129,10 @@ func (d auditDetail) String() string {
 		parts = append(parts, d.Method)
 	}
 	if d.SecretID != "" {
-		parts = append(parts, "key "+d.SecretID)
+		parts = append(parts, "secret "+d.SecretID)
+	}
+	if d.Project != "" {
+		parts = append(parts, "project "+d.Project)
 	}
 	if d.SHA256 != "" {
 		parts = append(parts, "SHA-256 "+d.SHA256)
@@ -158,12 +162,12 @@ func (d auditDetail) String() string {
 	return strings.Join(parts, " · ")
 }
 
-const auditUsage = "clavigo audit [--action ACTION] [--identity NAME] [--since DURATION] [--exposures] [--json]"
+const auditUsage = "clavigo audit [--action ACTION] [--identity NAME] [--secret PATH] [--project NAME] [--since DURATION] [--exposures] [--json]"
 
 type auditFilter struct {
-	action, identity string
-	since            time.Duration
-	exposures, json  bool
+	action, identity, secret, project string
+	since                             time.Duration
+	exposures, json                   bool
 }
 
 func parseAudit(args []string) (auditFilter, error) {
@@ -172,10 +176,24 @@ func parseAudit(args []string) (auditFilter, error) {
 	f.SetOutput(io.Discard)
 	f.StringVar(&q.action, "action", "", "")
 	f.StringVar(&q.identity, "identity", "", "")
+	f.StringVar(&q.secret, "secret", "", "")
+	f.StringVar(&q.project, "project", "", "")
 	f.DurationVar(&q.since, "since", 0, "")
 	f.BoolVar(&q.exposures, "exposures", false, "")
 	f.BoolVar(&q.json, "json", false, "")
 	if f.Parse(args) != nil || f.NArg() != 0 || q.since < 0 || q.action != "" && !credential.ValidName(q.action) || q.identity != "" && !credential.ValidName(q.identity) && !credential.ValidName(strings.TrimPrefix(q.identity, "session:")) {
+		return q, errors.New("usage: " + auditUsage)
+	}
+	invalid := false
+	f.Visit(func(arg *flag.Flag) {
+		switch arg.Name {
+		case "secret":
+			invalid = invalid || !validPath(q.secret)
+		case "project":
+			invalid = invalid || !credential.ValidName(q.project)
+		}
+	})
+	if invalid {
 		return q, errors.New("usage: " + auditUsage)
 	}
 	return q, nil
@@ -194,11 +212,32 @@ func audit(args []string) error {
 	return v.renderAudit(v.db, os.Stdout, q)
 }
 
+// Secret lifecycle events and project disclosures use stable IDs in their
+// object. Never infer historical credentials from a resource's current binding.
+func secretEvent(action, object, id string) bool {
+	switch action {
+	case "version", "generate", "rotate", "retire", "revoke", "disclose":
+		return strings.HasPrefix(object, id+"@")
+	case "move", "delete", "restore":
+		return object == id
+	}
+	return false
+}
+
 func (v *vault) renderAudit(db reader, w io.Writer, q auditFilter) error {
 	asJSON := q.json
 	var since string
 	if q.since > 0 {
 		since = time.Now().Add(-q.since).UTC().Format("2006-01-02T15:04:05.000Z")
+	}
+	var id string
+	if q.secret != "" {
+		if err := db.QueryRow(`SELECT id FROM secrets WHERE path=?`, q.secret).Scan(&id); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return errors.New("unknown secret path; use its current path")
+			}
+			return err
+		}
 	}
 	rows, err := db.Query(`SELECT seq,at,action,actor,object,detail,command FROM events WHERE (?1='' OR action=?1) AND (?2='' OR actor=?2) AND at>=?3 ORDER BY seq`, q.action, q.identity, since)
 	if err != nil {
@@ -238,6 +277,11 @@ func (v *vault) renderAudit(db reader, w io.Writer, q auditFilter) error {
 			d.Command = command
 		}
 		launch, command = d.Launch, d.Command
+		// A multi-secret launch stores one encrypted command on its first
+		// row. Reconstruct the group before filtering individual disclosures.
+		if id != "" && d.SecretID != id && !secretEvent(e.Action, e.Object, id) || q.project != "" && q.project != d.Project {
+			continue
+		}
 		if q.exposures && !d.Exposure {
 			continue
 		}

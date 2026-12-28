@@ -137,6 +137,13 @@ echo delivered`)
 	if strings.Contains(log, "disposable-") || strings.Contains(log, "shipping.sh") || strings.Contains(log, home) {
 		t.Fatal("audit leaked launch input")
 	}
+	selected := admin("", "audit", "--action", "disclose", "--secret", shipping, "--json")
+	if strings.Count(selected, "\n") != 2 || strings.Count(selected, `"command":`) != 2 || strings.Contains(selected, "disposable-") {
+		t.Fatal("wrong per-secret launch history or lost encrypted context")
+	}
+	if admin("", "audit", "--action", "disclose", "--secret", prefix, "--json") != "" {
+		t.Fatal("secret audit treated exact path as prefix")
+	}
 	launches := map[string]int{}
 	var last int
 	for line := range strings.Lines(log) {

@@ -120,6 +120,8 @@ The operator sees the session as the recipient. Approvals requested inside **any
 
 ## End or revoke access
 
+On the vault host, use `clavigo sessions list` to see live sessions. To investigate completed operations after a session ends, use `clavigo audit --project bakery --action use`. The filter matches the recorded session project, not the current directory or the project named in a grant.
+
 - `clavigo sessions list` and `clavigo sessions end ID` inspect and end sessions on the vault host. Ending one removes its own grants without consuming or revoking shared permissions.
 - `clavigo access list --all` and `clavigo access revoke ID` manage grants. The next call rechecks access, including in an already running process. A different matching grant may still authorize it.
 - Sessions default to one hour, with a minimum of one second and a maximum of 24 hours. Normal launcher exit requests cleanup. A crashed launcher can leave a session usable until expiry or administrative termination. A restart preserves sessions subject to the original parent configuration; backup recovery does not. In standalone mode the broker’s 30-minute lifetime is independent of the session. A one-hour session cannot make calls while the broker is locked.

@@ -24,7 +24,7 @@ func (r *Binding) Start(c scope.Context, parent []byte, d time.Duration) (string
 		if err != nil {
 			return err
 		}
-		return event(tx, "start", id, c.Client)
+		return (auditDetail{Project: c.Project}).record(tx, "start", id, c.Client)
 	})
 	if err != nil {
 		return "", err
@@ -57,11 +57,11 @@ func active(tx *sql.Tx, c scope.Context) error {
 
 func (v *vault) End(id string) error {
 	return v.write(func(tx *sql.Tx) error {
-		var client string
-		if err := tx.QueryRow(`DELETE FROM sessions WHERE id=? RETURNING client`, id).Scan(&client); err != nil {
+		var client, project string
+		if err := tx.QueryRow(`DELETE FROM sessions WHERE id=? RETURNING client,project`, id).Scan(&client, &project); err != nil {
 			return err
 		}
-		return event(tx, "end", id, client)
+		return (auditDetail{Project: project}).record(tx, "end", id, client)
 	})
 }
 
