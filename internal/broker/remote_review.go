@@ -2,6 +2,7 @@ package broker
 
 import (
 	"crypto/ed25519"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -16,6 +17,14 @@ func (b *broker) operatorRoutes(mux *http.ServeMux) {
 	for _, pattern := range []string{"GET /operator/salt", "GET /operator/review", "GET /operator/review/{id}", "POST /operator/decide/{id}"} {
 		mux.HandleFunc(pattern, b.authenticated(b.remoteReview))
 	}
+}
+
+func validOperatorProof(r *http.Request, cert *x509.Certificate) bool {
+	pub, ok := cert.PublicKey.(ed25519.PublicKey)
+	now := time.Now()
+	proof, err := hex.DecodeString(r.Header.Get("Clavigo-Operator"))
+	challenge, exportErr := credential.ReviewChallenge(r.TLS)
+	return ok && !now.Before(cert.NotBefore) && now.Before(cert.NotAfter) && err == nil && exportErr == nil && len(r.Header.Values("Clavigo-Operator")) == 1 && ed25519.Verify(pub, challenge, proof)
 }
 
 func (b *broker) remoteReview(w http.ResponseWriter, r *http.Request, c scope.Context) {
@@ -35,11 +44,7 @@ func (b *broker) remoteReview(w http.ResponseWriter, r *http.Request, c scope.Co
 		w.Write(b.operatorSalt)
 		return
 	}
-	pub, ok := b.operator.PublicKey.(ed25519.PublicKey)
-	now := time.Now()
-	proof, err := hex.DecodeString(r.Header.Get("Clavigo-Operator"))
-	challenge, exportErr := credential.ReviewChallenge(r.TLS)
-	if !ok || now.Before(b.operator.NotBefore) || !now.Before(b.operator.NotAfter) || err != nil || exportErr != nil || len(r.Header.Values("Clavigo-Operator")) != 1 || !ed25519.Verify(pub, challenge, proof) {
+	if !validOperatorProof(r, b.operator) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}

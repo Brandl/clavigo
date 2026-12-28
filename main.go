@@ -103,7 +103,7 @@ func commandHelp(command string) error {
 	case "init":
 		fmt.Println("\nCreate a new vault and its operator with one password. Defaults to ~/.clavigo. For custom paths set CLAVIGO_VAULT, CLAVIGO_KEY_FILE and CLAVIGO_OPERATOR_FILE together. Never replaces existing files.")
 	case "passwd":
-		fmt.Println("\nStop the broker. Enter the current password and confirm a new one on the vault host. This rewraps the same vault key and replaces the operator identity. Old key copies and unattended keys are not revoked.")
+		fmt.Println("\nStop the broker. Enter the current password and confirm a new one on the vault host. This rewraps the same vault key and replaces the operator identity. Old key copies and unattended keys are not revoked. On a paired device, this can only propose the first operator during an explicit legacy migration, never reset an existing password.")
 	case "vault unattended":
 		fmt.Println("\nEnable creates an unwrapped vault key in a private directory. Anyone with that file and the database can read the vault. Configure the service to use it explicitly. Disable removes only that matching file. Stop the service first. Both operations require the protected key and master password.")
 	case "access":
@@ -222,6 +222,11 @@ func run(argv []string) error {
 			return errors.New("CLAVIGO_BROKER must be an HTTPS origin without a path, user info, query or fragment")
 		}
 		switch {
+		case direct && cmd == "passwd" && n == 0:
+			if _, ok := os.LookupEnv("CLAVIGO_PASSWORD_FD"); ok {
+				return errors.New("operator enrollment requires a trusted terminal")
+			}
+			return broker.ProposeOwner(client.Endpoint{Broker: remote})
 		case direct && (cmd == "secrets" || cmd == "vault" && first == "audit"):
 			if _, ok := os.LookupEnv("CLAVIGO_PASSWORD_FD"); ok {
 				return errors.New("do not supply CLAVIGO_PASSWORD_FD to a client command")

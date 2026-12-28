@@ -86,7 +86,7 @@ func Serve(parent context.Context, socket string, args []string, ready func() er
 	}
 	var client net.Listener
 	if b.direct {
-		client, err = b.directListener()
+		client, err = b.directListener(true)
 	} else {
 		client, err = net.Listen("unix", socket)
 	}

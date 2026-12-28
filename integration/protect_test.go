@@ -3,6 +3,7 @@ package integration
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,18 +12,37 @@ import (
 	"time"
 )
 
+// Model the prior schema-9 layout before the CLI recorded initialization.
+// This helper is restricted to freshly generated, disposable fixtures.
+func legacyService(t *testing.T, bin, dir string, host []string) {
+	t.Helper()
+	initService(t, bin, host)
+	for _, suffix := range []string{".operator", ".protected"} {
+		if err := os.Remove(serviceKey(t, host) + suffix); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, "vault.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	result, err := db.Exec(`DELETE FROM events WHERE action='owner' AND object='initial'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		t.Fatal("expected exactly one initial owner record")
+	}
+}
+
 func TestProtectExistingService(t *testing.T) {
 	bin, dir := build(t), socketDir(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	key := filepath.Join(dir, "service.key")
 	host := []string{"CLAVIGO_VAULT=" + filepath.Join(dir, "vault.db"), "CLAVIGO_KEY_FILE=" + key}
-	initService(t, bin, host)
-	for _, file := range []string{key + ".operator", key + ".protected"} {
-		if err := os.Remove(file); err != nil {
-			t.Fatal(err)
-		}
-	}
+	legacyService(t, bin, dir, host)
 	run := func(env []string, success bool, pass string, args ...string) []byte {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, bin, args...)

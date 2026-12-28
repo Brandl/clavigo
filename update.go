@@ -16,7 +16,8 @@ import (
 )
 
 const updateUsage = `clavigo update [--channel alpha|stable | --version TAG | --database] [--check [--json] | --yes]
-       clavigo update --database --protect NEW_PROTECTED_KEY_FILE`
+       clavigo update --database --protect NEW_PROTECTED_KEY_FILE
+       clavigo update --database --owner MACHINE   (one-time legacy operator enrollment)`
 
 // A pre-password service retains its original key and enrollments. This is
 // deliberately not part of unattended schema migration or ordinary open.
@@ -54,8 +55,13 @@ func protectLegacyVault(dest string) error {
 	}
 	defer clear(password)
 	if create {
-		if err = broker.WriteOperator(op, password); err != nil {
+		service, err := vault.OpenService()
+		if err != nil {
 			return err
+		}
+		defer service.Close()
+		if err = service.InitialOwner(nil, "", func() error { return broker.WriteOperator(op, password) }); err != nil {
+			return fmt.Errorf("initial owner not installed; verify existing identity before retrying: %w", err)
 		}
 		if err = syncParent(op); err != nil {
 			return err
@@ -76,6 +82,12 @@ func protectLegacyVault(dest string) error {
 // Apply only the migrations embedded in this installed executable. Never
 // dispatch a schema change to the broker referenced by a connected client.
 func updateDatabase(args []string) error {
+	if len(args) == 2 && args[0] == "--owner" {
+		if err := checkOwnerPaths(); err != nil {
+			return err
+		}
+		return broker.MigrateOwner(args[1], os.Getenv("CLAVIGO_OPERATOR_FILE"))
+	}
 	if len(args) == 2 && args[0] == "--protect" {
 		return protectLegacyVault(args[1])
 	}

@@ -80,6 +80,16 @@ func WriteOperator(path string, password []byte) error {
 	rand.Read(user.Salt)
 	client := operatorKey(password, user.Salt)
 	defer clear(client)
+	var err error
+	user.Operator, err = certificate(client, x509.ExtKeyUsageClientAuth)
+	if err != nil {
+		return err
+	}
+	return installOperator(path, user)
+}
+
+// The review listener's private TLS key is generated only on its own host.
+func installOperator(path string, user operatorFile) error {
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return err
@@ -87,10 +97,6 @@ func WriteOperator(path string, password []byte) error {
 	defer clear(key)
 	user.ServerKey = key
 	user.Server, err = certificate(key, x509.ExtKeyUsageServerAuth)
-	if err != nil {
-		return err
-	}
-	user.Operator, err = certificate(client, x509.ExtKeyUsageClientAuth)
 	if err != nil {
 		return err
 	}

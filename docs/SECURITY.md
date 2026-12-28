@@ -37,7 +37,7 @@ An OIDC approval link can appear in history or a notification preview. Opening t
 
 ### Password changes and service access
 
-`passwd` is a host operation, not a way to reset a remote owner. Stop all brokers first. It verifies both the existing wrapper and the operator identity. [Recovery after interruption](VAULT.md#change-the-password) uses the wrapper on disk to decide which operator file belongs to the committed change. Keep one authoritative operator file; disconnected copies or older binaries cannot enforce changes to it.
+A paired `passwd` can only propose a [first operator on a legacy service](RELEASES.md#first-operator-from-a-paired-machine). The client sends a public certificate and proof bound to the TLS connection, not its password or private key. The administrator must confirm the independently obtained fingerprint. The public verifier permits offline password guessing. Changing an existing password is a host operation. Stop all brokers first. It verifies both the existing wrapper and the operator identity. [Recovery after interruption](VAULT.md#change-the-password) uses the wrapper on disk to decide which operator file belongs to the committed change. Keep one authoritative operator file; disconnected copies or older binaries cannot enforce changes to it.
 
 `vault unattended enable` deliberately writes an additional unwrapped key. Protect the file and its directory from clients. Disabling removes one matching copy; it does not erase backups or revoke a stolen copy. A password change alone cannot repair a compromised vault key. Treat credentials in that vault as exposed and rotate them at their providers.
 

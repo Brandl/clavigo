@@ -22,6 +22,14 @@ type ReviewTransport struct {
 }
 
 func (e Endpoint) Operator() (*ReviewTransport, []byte, error) {
+	return e.operatorChallenge("/operator/salt", "operator review unavailable; use a paired parent with --operator and a terminal review broker")
+}
+
+func (e Endpoint) InitialOperator() (*ReviewTransport, []byte, error) {
+	return e.operatorChallenge("/operator/initial", "no initial owner migration offered to this machine; change an existing password on the vault host")
+}
+
+func (e Endpoint) operatorChallenge(route, refusal string) (*ReviewTransport, []byte, error) {
 	machine := os.Getenv("CLAVIGO_MACHINE_FILE")
 	if e.Broker == "" || machine == "" || os.Getenv("CLAVIGO_SERVER_CERT") == "" {
 		return nil, nil, errors.New("operator review requires a pinned direct connection")
@@ -32,14 +40,14 @@ func (e Endpoint) Operator() (*ReviewTransport, []byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	resp, err := e.send(ctx, token, "GET", "/operator/salt", nil)
+	resp, err := e.send(ctx, token, "GET", route, nil)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	salt, err := io.ReadAll(io.LimitReader(resp.Body, 17))
 	if resp.StatusCode != http.StatusOK || err != nil || len(salt) != 16 {
-		return nil, nil, errors.New("operator review unavailable; use a paired parent with --operator and a terminal review broker")
+		return nil, nil, errors.New(refusal)
 	}
 	return &ReviewTransport{origin: e.Broker, token: token, machine: machine}, salt, nil
 }

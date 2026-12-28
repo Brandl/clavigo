@@ -14,7 +14,7 @@ import (
 
 // A native listener replaces the client socket. The proxy cannot terminate
 // this connection, and enrollment is checked again for each HTTP request.
-func (b *broker) directListener() (net.Listener, error) {
+func (b *broker) directListener(allowPairing bool) (net.Listener, error) {
 	addr, err := netip.ParseAddrPort(os.Getenv("CLAVIGO_TLS_LISTEN"))
 	file := os.Getenv("CLAVIGO_TLS_FILE")
 	if err != nil || !filepath.IsAbs(file) || addr.Addr().IsUnspecified() || addr.Addr().IsMulticast() {
@@ -41,7 +41,7 @@ func (b *broker) directListener() (net.Listener, error) {
 	pairing.ClientAuth = tls.RequireAnyClientCert
 	pairing.VerifyConnection = verifyPairingPeer
 	cfg.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
-		if slices.Equal(hello.SupportedProtos, pairing.NextProtos) {
+		if allowPairing && slices.Equal(hello.SupportedProtos, pairing.NextProtos) {
 			return pairing, nil
 		}
 		roots, err := b.binding.MachineRoots()

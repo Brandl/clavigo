@@ -24,6 +24,8 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 ### v0.4 in development — one vault, local or shared
 
+- A legacy direct service without an operator can [register its first reviewer](RELEASES.md#first-operator-from-a-paired-machine) from a paired terminal. The password stays on that machine. The host must independently verify the proposal.
+
 - **Breaking CLI changes.** Use `scan`, `import`, `audit`, `sessions`, `machines`, `resources` and `serve` directly. `secrets set` writes an ordinary version. `keys` manages signing keys and signatures. Resource bindings now name their source and operation. Update scripts and service definitions before restarting. No compatibility aliases.
 - `borrow NAME --env VARIABLE -- COMMAND` and `borrow NAME --file PATH` handle one-secret handoffs. Project launches still use `run`.
 - Filter [audit history](VAULT.md#review-access-history) by exact secret path or named project. Earlier records without a stored association are not inferred from current bindings.

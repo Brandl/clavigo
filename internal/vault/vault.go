@@ -146,7 +146,10 @@ func initVault(password []byte) error {
 			return err
 		}
 		_, err := tx.Exec(`INSERT INTO vault(id,key_check) VALUES(1,?)`, box.Seal(nil, nil, nil, []byte(keyCheck)))
-		return err
+		if err != nil || password == nil {
+			return err
+		}
+		return event(tx, "owner", "initial", "operator")
 	})
 }
 
