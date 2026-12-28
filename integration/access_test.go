@@ -52,7 +52,7 @@ func TestScopedAPI(t *testing.T) {
 		}
 		return string(out)
 	}
-	admin("", "server", "init")
+	initService(t, binary, env)
 	admin(key, "secrets", "set", "builds")
 	admin("", "resources", "add", "ci", "--secret", "builds", "--field", "value", "--https", strings.TrimSuffix(endpoint, "/v1/models"))
 	launch := func() deployment { return startBroker(t, binary, key, []string{"ci"}, append(env, ca)...) }

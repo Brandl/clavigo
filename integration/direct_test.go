@@ -203,8 +203,8 @@ func TestPairedAPI(t *testing.T) {
 	dir := socketDir(t)
 	host := []string{"CLAVIGO_VAULT=" + dir + "/vault.db", "CLAVIGO_KEY_FILE=" + dir + "/key"}
 	admin := func(input string, args ...string) { vaultCommand(t, bin, host, input, args...) }
-	admin("", "server", "init")
-	admin(password, "server", "init", "--operator", dir+"/operator.json")
+	initService(t, bin, host)
+	serviceOperator(t, host, dir)
 	admin(bearer, "secrets", "set", "bakery/builds")
 	admin("", "resources", "add", "builds", "--secret", "bakery/builds", "--field", "value", "--https", strings.TrimSuffix(endpoint, "/v1/models"))
 	for _, subject := range []string{"global", "identity:store", "machine:store"} {
@@ -282,7 +282,7 @@ func TestDirectVault(t *testing.T) {
 		}
 		return string(out)
 	}
-	run(host, true, "", "server", "init")
+	initService(t, bin, host)
 	pair, ca := directTLS(t)
 	url := startDirect(t, ctx, bin, host, pair)
 	clean := []string{"HOME=" + t.TempDir()}

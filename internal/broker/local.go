@@ -1,7 +1,6 @@
 package broker
 
 import (
-	"bufio"
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -10,13 +9,12 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"os"
 	"time"
 
+	"github.com/Brandl/clavigo/internal/credential"
 	"golang.org/x/crypto/argon2"
-	"golang.org/x/term"
 )
 
 // The broker holds its own TLS identity and trusts one operator certificate.
@@ -36,27 +34,32 @@ func operatorKey(password, salt []byte) ed25519.PrivateKey {
 	return ed25519.NewKeyFromSeed(seed)
 }
 
-func InitOperator(path string) error {
-	var password []byte
-	if term.IsTerminal(int(os.Stdin.Fd())) {
-		fmt.Fprint(os.Stderr, "New operator password: ")
-		p, err := term.ReadPassword(int(os.Stdin.Fd()))
-		fmt.Fprintln(os.Stderr)
-		if err != nil {
-			return err
-		}
-		password = p
-	} else {
-		input := bufio.NewScanner(os.Stdin)
-		if input.Scan() {
-			password = input.Bytes()
-		}
-		if err := input.Err(); err != nil {
-			return err
-		}
+// ValidateOperator checks the two certificates and host key before recovering
+// an interrupted password change. It does not authenticate the operator.
+func ValidateOperator(path string) error {
+	user, err := loadOperator(path)
+	if err != nil {
+		return err
 	}
-	defer clear(password)
-	return WriteOperator(path, password)
+	defer clear(user.ServerKey)
+	_, err = reviewTLS(user.Server, user.ServerKey, user.Operator, true)
+	return err
+}
+
+// CheckOperator proves the password controls this identity before replacing it.
+func CheckOperator(path string, password []byte) error {
+	user, err := loadOperator(path)
+	if err != nil {
+		return err
+	}
+	defer clear(user.ServerKey)
+	key := operatorKey(password, user.Salt)
+	defer clear(key)
+	if _, err = reviewTLS(user.Server, user.ServerKey, user.Operator, true); err != nil {
+		return err
+	}
+	_, err = reviewTLS(user.Operator, key, user.Server, false)
+	return err
 }
 
 func certificate(key ed25519.PrivateKey, usage x509.ExtKeyUsage) ([]byte, error) {
@@ -91,23 +94,24 @@ func WriteOperator(path string, password []byte) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	data, err := json.Marshal(user)
 	if err != nil {
 		return err
 	}
-	return errors.Join(json.NewEncoder(f).Encode(user), f.Close())
+	defer clear(data)
+	return credential.WriteNew(path, data)
 }
 
 func readOperator(path string) (operatorFile, error) {
+	if _, err := os.Lstat(path + ".pending"); !os.IsNotExist(err) {
+		return operatorFile{}, errors.New("password change interrupted; run clavigo passwd on the vault host")
+	}
+	return loadOperator(path)
+}
+
+func loadOperator(path string) (operatorFile, error) {
 	var user operatorFile
-	info, err := os.Lstat(path)
-	if err != nil {
-		return user, err
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-		return user, errors.New("operator file must be an owner-only regular file")
-	}
-	data, err := os.ReadFile(path)
+	data, err := credential.ReadPrivate(path)
 	if err != nil {
 		return user, err
 	}

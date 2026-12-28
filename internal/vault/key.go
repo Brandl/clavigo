@@ -57,11 +57,21 @@ func unlockKey(file string, password []byte) (cipher.AEAD, error) {
 	if password == nil && len(data) == keySize && !bytes.HasPrefix(data, []byte(keyFormat)) {
 		return aesBox(data)
 	}
+	key, err := unwrapKey(data, password)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(key)
+	return aesBox(key)
+}
+
+func unwrapKey(data, password []byte) ([]byte, error) {
 	const headerSize = len(keyFormat) + saltSize
 	if len(data) != headerSize+keySize+12+16 || !bytes.HasPrefix(data, []byte(keyFormat)) {
 		return nil, errors.New("invalid vault key file")
 	}
 	if password == nil {
+		var err error
 		password, err = credential.ReadMaster(false)
 		if err != nil {
 			return nil, err
@@ -76,6 +86,5 @@ func unlockKey(file string, password []byte) (cipher.AEAD, error) {
 	if err != nil {
 		return nil, errors.New("cannot unlock vault key: incorrect master password or damaged key file")
 	}
-	defer clear(key)
-	return aesBox(key)
+	return key, nil
 }

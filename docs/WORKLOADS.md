@@ -26,13 +26,16 @@ Build `clavigo` as in the [quickstart](README.md#try-it-locally). In a fresh she
 umask 077
 work=$(mktemp -d /dev/shm/clavigo.XXXXXXXX)
 mkdir -m 700 "$work/client"
+export CLAVIGO_VAULT="$work/vault.db" CLAVIGO_KEY_FILE="$work/vault.key"
+export CLAVIGO_OPERATOR_FILE="$work/operator.json"
+./clavigo init
+./clavigo vault unattended enable "$work/service.key"
+export CLAVIGO_KEY_FILE="$work/service.key"
+unset CLAVIGO_OPERATOR_FILE
 export CLAVIGO_SOCKET="$work/client/broker.sock"
 export CLAVIGO_CLIENT_TOKEN_FILE="$work/client/identity"
 unset CLAVIGO_CLIENT_TOKEN
 openssl rand -hex 32 > "$CLAVIGO_CLIENT_TOKEN_FILE"
-export CLAVIGO_VAULT="$work/vault.db" CLAVIGO_KEY_FILE="$work/vault.key"
-./clavigo server init --operator "$work/operator.json"
-./clavigo server init
 printf %s 'disposable example' | ./clavigo secrets set bakery/demo
 ./clavigo resources add example --secret bakery/demo --field value --borrow
 CLAVIGO_OPERATOR_FILE="$work/operator.json" \

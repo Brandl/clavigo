@@ -28,7 +28,7 @@ func standalone(command string) error {
 	admin := isAdmin(command) || command == "project"
 	if key := explicitSetting(); key != "" {
 		if create {
-			return fmt.Errorf("%s is set; use a clean shell for standalone setup or specify an operator file", key)
+			return initialize("")
 		}
 		if command == "unlock" || command == "lock" || command == "_serve" || command == "project" {
 			return fmt.Errorf("%s is set; %s requires standalone mode", key, command)
@@ -53,8 +53,8 @@ func standalone(command string) error {
 	if command == "review" {
 		return errors.Join(os.Setenv("CLAVIGO_OPERATOR_FILE", operator), os.Setenv("CLAVIGO_SOCKET", path("broker.sock")))
 	}
-	if command == "server" {
-		return errors.New("for standalone use, run clavigo unlock NAME [NAME ...]; server requires explicit configuration")
+	if command == "serve" {
+		return errors.New("for standalone use, run clavigo unlock NAME [NAME ...]; serve requires explicit configuration")
 	}
 	if command == "_serve" || command == "unlock" || create || admin {
 		if err := os.Setenv("CLAVIGO_VAULT", path("vault.db")); err != nil {
@@ -65,15 +65,10 @@ func standalone(command string) error {
 		}
 	}
 	if create {
-		password, err := credential.ReadMaster(true)
-		if err != nil {
+		if err := os.Setenv("CLAVIGO_OPERATOR_FILE", operator); err != nil {
 			return err
 		}
-		defer clear(password)
-		if err := broker.WriteOperator(operator, password); err != nil {
-			return err
-		}
-		if err := vault.InitProtected(password); err != nil {
+		if err := initialize(dir); err != nil {
 			return err
 		}
 		if err := credential.WriteNew(token, []byte(rand.Text())); err != nil {
@@ -117,6 +112,38 @@ func standalone(command string) error {
 		return err
 	}
 	return os.Setenv("CLAVIGO_OPERATOR_FILE", operator)
+}
+
+func initialize(dir string) error {
+	if dir == "" {
+		if err := checkOwnerPaths(); err != nil {
+			return err
+		}
+	}
+	operator := os.Getenv("CLAVIGO_OPERATOR_FILE")
+	for _, p := range []string{operator, operator + ".pending", operator + ".sock", os.Getenv("CLAVIGO_VAULT"), os.Getenv("CLAVIGO_KEY_FILE")} {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			return errors.New("initialization requires new vault, key and operator paths; nothing replaced")
+		}
+	}
+	password, err := credential.ReadMaster(true)
+	if err != nil {
+		return err
+	}
+	defer clear(password)
+	if err = broker.WriteOperator(operator, password); err != nil {
+		return err
+	}
+	if err = vault.InitProtected(password); err != nil {
+		if _, stat := os.Lstat(os.Getenv("CLAVIGO_VAULT")); os.IsNotExist(stat) {
+			os.Remove(operator)
+		}
+		return err
+	}
+	if dir == "" {
+		fmt.Println("Vault and operator initialized. Back up the protected key separately. Unattended unlocking is off.")
+	}
+	return nil
 }
 
 func isAdmin(command string) bool {

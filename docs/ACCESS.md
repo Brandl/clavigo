@@ -14,7 +14,7 @@ Start with [standalone setup](README.md#standalone-setup) or an explicitly confi
 clavigo resources add builds https://ci.example.com --unlock
 ```
 
-Enter a new bearer token at the hidden prompt. This stores it at `builds` and creates the API in the same transaction. An existing resource or secret, including a deleted secret, blocks creation. To reuse an existing credential instead, run `clavigo resources add builds --secret projects/website/ci --https https://ci.example.com` then `clavigo unlock builds`. Add a field name before the URL if the value is not in `value`.
+Enter a new bearer token at the hidden prompt. This stores it at `builds` and creates the API in the same transaction. An existing resource or secret, including a deleted secret, blocks creation. To reuse an existing credential instead, run `clavigo resources add builds --secret projects/website/ci --https https://ci.example.com` then `clavigo unlock builds`. For a named field, insert `--field FIELD` before `--https`. Use `resources inspect builds` to check the binding without revealing its value.
 
 These examples use standalone mode. Run `clavigo lock` before changing the served resource list. For [explicit deployments](README.md#broker-settings) omit `--unlock` when registering. Use `clavigo serve NAME [NAME ...]` instead of `unlock`.
 

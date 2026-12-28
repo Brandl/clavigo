@@ -24,6 +24,7 @@ import (
 	"time"
 )
 
+var candidate = flag.String("candidate", "", "absolute path to a prebuilt Linux binary for the isolated container suite")
 var live = flag.Bool("live-openai", false, "list models using CLAVIGO_TEST_OPENAI_KEY")
 
 const (
@@ -48,6 +49,12 @@ func buildForHTTPSFixture(t *testing.T) string {
 
 func build(t *testing.T, flags ...string) string {
 	t.Helper()
+	if *candidate != "" {
+		if runtime.GOOS != "linux" || !filepath.IsAbs(*candidate) || len(flags) != 0 || *live {
+			t.Fatal("candidate tests require an absolute Linux binary, no overlays or live credentials")
+		}
+		return *candidate
+	}
 	binary := filepath.Join(t.TempDir(), "clavigo")
 	args := append([]string{"build", "-o", binary}, flags...)
 	cmd := exec.Command("go", append(args, "..")...)
@@ -68,10 +75,51 @@ func vaultCommand(t *testing.T, binary string, env []string, input string, args 
 	}
 }
 
+func serviceKey(t *testing.T, env []string) string {
+	t.Helper()
+	for _, s := range env {
+		if path, ok := strings.CutPrefix(s, "CLAVIGO_KEY_FILE="); ok {
+			return path
+		}
+	}
+	t.Fatal("missing fixture key")
+	return ""
+}
+
+// Follow the same password-first setup as an unattended deployment. The
+// running service receives the separate key, never the setup password.
+func initService(t *testing.T, bin string, env []string) {
+	t.Helper()
+	raw := serviceKey(t, env)
+	if err := os.Chmod(filepath.Dir(raw), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init"}, {"vault", "unattended", "enable", raw}} {
+		cmd := exec.CommandContext(t.Context(), bin, args...)
+		cmd.Env = append(append([]string{}, env...), "CLAVIGO_KEY_FILE="+raw+".protected", "CLAVIGO_OPERATOR_FILE="+raw+".operator")
+		if out, err := withPassword(t, cmd, password).CombinedOutput(); err != nil {
+			t.Fatalf("service setup: %s: %v", out, err)
+		}
+	}
+}
+
+func serviceOperator(t *testing.T, env []string, dir string) string {
+	t.Helper()
+	file := filepath.Join(dir, "operator.json")
+	data, err := os.ReadFile(serviceKey(t, env) + ".operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(file, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
 func fixedVault(t *testing.T, binary, name, target, key string) []string {
 	t.Helper()
 	env := []string{"CLAVIGO_VAULT=" + filepath.Join(t.TempDir(), "vault.db"), "CLAVIGO_KEY_FILE=" + filepath.Join(t.TempDir(), "vault.key")}
-	vaultCommand(t, binary, env, "", "server", "init")
+	initService(t, binary, env)
 	vaultCommand(t, binary, env, key, "secrets", "set", name)
 	args := []string{"resources", "add", name, "--secret", name}
 	if target == "--borrow" {
@@ -112,13 +160,7 @@ func startBroker(t *testing.T, binary, key string, args []string, env ...string)
 	cmd.Env = append([]string{"CLAVIGO_SOCKET=" + socket, "CLAVIGO_LISTEN=127.0.0.1:0",
 		`CLAVIGO_CLIENTS={"build-helper":"local-test-client","reviewer":"second-client"}`}, env...)
 	if !strings.Contains(strings.Join(env, "\n"), "CLAVIGO_OIDC_ISSUER=") {
-		file := filepath.Join(filepath.Dir(socket), "operator.json")
-		init := exec.Command(binary, "server", "init", "--operator", file)
-		init.Env = []string{"HOME=" + filepath.Dir(socket)}
-		init.Stdin = strings.NewReader(password + "\n")
-		if out, err := init.CombinedOutput(); err != nil {
-			t.Fatalf("init: %v: %s", err, out)
-		}
+		file := serviceOperator(t, env, filepath.Dir(socket))
 		cmd.Env = append(cmd.Env, "CLAVIGO_OPERATOR_FILE="+file)
 	}
 	logFile, err := os.CreateTemp(t.TempDir(), "broker-log")

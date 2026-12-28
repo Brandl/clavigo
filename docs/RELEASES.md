@@ -4,6 +4,23 @@
 
 **Distribution is on hold.** v0.3 remains source-only. Build from reviewed source and use disposable credentials. Never use official signing keys for a rehearsal. This build uses schema 9.
 
+## Protect an existing service
+
+An existing password-protected vault needs no credential conversion. For a service created with an unwrapped key, stop every broker and [update the schema](#upgrade-a-vault) first. Take and verify an encrypted backup. Keep the existing service key and any operator file. Use the actual paths, not copies from another installation.
+
+On the trusted vault host, with no client settings:
+
+```sh
+export CLAVIGO_VAULT=/private/data/vault.db
+export CLAVIGO_KEY_FILE=/private/service/vault.key
+export CLAVIGO_OPERATOR_FILE=/private/review/operator.json
+clavigo update --database --protect /private/owner/vault.key
+```
+
+Choose a new protected key path in a private directory. If the deployment already has an operator, use its existing file and password. **Only for a service that never had an operator**, choose a new operator file and confirm a password. Do not select an empty path to bypass an existing operator. The host administrator is trusted. This procedure does not enroll an owner from a remote machine.
+
+Use the new protected file as `CLAVIGO_KEY_FILE` for administration and run `clavigo vault check`. The original service key still works. No key, machine, permission or database row is replaced by this conversion. To retire the service key, follow [unattended unlocking](VAULT.md#unattended-unlocking).
+
 ## Update policy
 
 `clavigo update --check [--json]` refreshes signed TUF metadata on demand. It saves verified metadata, not an executable, and does not change the vault. Stable builds select stable releases. Alpha builds also consider newer alphas. Use `--channel stable`, `--channel alpha` or `--version TAG` to select explicitly. Downgrades are refused. Self-update requires a tagged binary. No signed release is available yet.
@@ -46,7 +63,7 @@ Choose a published prerelease from [GitHub Releases](https://github.com/Brandl/c
 | macOS, Intel | `darwin_amd64.tar.gz` |
 | macOS, Apple silicon | `darwin_arm64.tar.gz` |
 
-Windows is not supported. `clavigo borrow --file` requires Linux tmpfs. The macOS builds are not signed with an Apple Developer ID or notarized. If Gatekeeper blocks a build, build from reviewed source rather than disabling platform protections.
+Windows is not supported. `clavigo borrow NAME --file PATH` requires Linux tmpfs. The macOS builds are not signed with an Apple Developer ID or notarized. If Gatekeeper blocks a build, build from reviewed source rather than disabling platform protections.
 
 ## Verify before running
 

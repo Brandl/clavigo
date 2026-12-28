@@ -8,13 +8,34 @@ Run these commands on the machine that holds the vault. You can manage secrets a
 
 Check [vault compatibility](RELEASES.md) before changing binaries. Never overwrite an existing vault.
 
-For a single trusted account, [standalone setup](README.md#standalone-setup) creates `~/.clavigo/vault.db` and `~/.clavigo/vault.key`. The master password protects a randomly generated 256-bit vault key. The same password derives a separate terminal review key. Replacing the operator file cannot unlock the vault. Do not run `server init` again.
+For a single trusted account, [standalone setup](README.md#standalone-setup) creates `~/.clavigo/vault.db` and `~/.clavigo/vault.key`. The master password protects a randomly generated 256-bit vault key. The same password derives a separate terminal review key. Replacing the operator file cannot unlock the vault. If this account already has a vault or a connection, check `clavigo status` instead of initializing again.
 
 Vault administration prompts on the controlling terminal, leaving stdin available for piped secret values. In standalone mode, `clavigo unlock` asks which resources to serve and starts a [time-limited broker](README.md#check-what-is-running). Administration still requires the master password. Client calls use their client or session token, never the master password.
 
 For trusted automation, `CLAVIGO_PASSWORD_FD` can name an inherited descriptor numbered 3 or higher. Standalone initialization, vault administration and broker startup can read one password line from that descriptor instead of prompting. For unattended unlock, supply resource names explicitly; the picker needs a terminal. `access review` always requires a trusted terminal. Pass the descriptor number, never a password, in the environment. Client commands reject this setting. Do not supply the descriptor to applications or requesting agents.
 
-For explicit administration, set `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` to absolute file paths in separate, private directories. Run `clavigo server init`. This unattended mode creates a SQLite database and an **unwrapped** random 32-byte key, both owner-only, without replacing existing files. Back up the key separately. The operator password cannot recover it.
+For a managed installation, use the same `clavigo init` with [explicit paths](README.md#broker-settings). Every new vault starts password-protected. Already have a service with just an unwrapped key? [Upgrade it in place](RELEASES.md#protect-an-existing-service). Do not initialize a replacement vault.
+
+### Change the password
+
+On the vault host, stop all brokers. For standalone use, run `clavigo lock`. For explicit administration, use the original vault, protected key and operator paths in a clean shell without client settings. Run `clavigo passwd` at a trusted terminal. Enter the current password, then enter the new one twice. This is not a remote password reset. The command checks both the database and operator identity before changing either credential.
+
+The vault key is rewrapped, not rotated. Existing values, versions, managed keys, enrollments and grants stay in place. The operator and local review certificates change. Start the broker with the updated files and test a review. Back up the new protected key. Old copies still unlock the vault with their old password. A leaked key requires a separate incident response.
+
+If interrupted, keep the files together, including `operator.json.pending` if present. With the broker stopped, run `clavigo passwd` again using the password that unlocks the protected key. It completes the matching identity change or cancels an uncommitted change. Never delete the pending file to force review.
+
+### Unattended unlocking
+
+Only enable this when a service must restart without you. In the owner’s shell with the broker stopped, choose a **new absolute file path in a private directory** outside your project, database and backup directories:
+
+```sh
+service_keys=$(mktemp -d)
+clavigo vault unattended enable "$service_keys/service.key"
+```
+
+This disposable example creates an **unwrapped copy of the vault key**. Use a persistent private location for a real deployment. Configure only the service’s `CLAVIGO_KEY_FILE` to use the copy. Keep the original protected key for administration. The operator still authenticates independently. No process starts automatically.
+
+To stop unattended access, stop the service, remove the service’s key setting and run `clavigo vault unattended disable "$service_keys/service.key"` from the original owner shell. This checks the key against the vault before removing that file. Other copies, running processes and previous backups are not revoked.
 
 ## Replace a dotenv file
 
@@ -227,9 +248,9 @@ clavigo secrets set openai --description 'Development project'
 clavigo secrets move openai providers/openai/dev
 ```
 
-`put` prompts without echo on a terminal. Piped input is exact, including trailing newlines; a newline makes a bearer token invalid. Input is limited to 64 KiB. For named fields, `put PATH --json` accepts a single object of nonempty strings, such as `{"username":"demo","password":"example"}`. Use letters, digits, `_` and `-` for field and resource names, starting with a letter or digit.
+`secrets set` prompts without echo on a terminal. Piped input is exact, including trailing newlines; a newline makes a bearer token invalid. Input is limited to 64 KiB. For named fields, `put PATH --json` accepts a single object of nonempty strings, such as `{"username":"demo","password":"example"}`. Use letters, digits, `_` and `-` for field and resource names, starting with a letter or digit.
 
-Each `put` replaces **all fields** and appends a version. A write that breaks an existing binding fails. `clavigo secrets rollback providers/openai/dev 1` copies version 1 into a new version. Neither command changes the key at the provider. Rotate there first, update Clavigo, verify a fresh request and revoke the old key.
+Each `secrets set` replaces **all fields** and appends a version. A write that breaks an existing binding fails. `clavigo secrets rollback providers/openai/dev 1` copies version 1 into a new version. Neither command changes the key at the provider. Rotate there first, update Clavigo, verify a fresh request and revoke the old key.
 
 ### What changes when you rotate?
 
@@ -267,7 +288,7 @@ Suppose you backed up on Monday and removed an `sdk` disclosure on Tuesday. Rest
 1. Run `clavigo vault backup /private/backup.clavigo` to create a new authenticated, encrypted snapshot. The broker can stay online. This implementation holds the snapshot in memory and caps it at 128 MiB.
 2. On the recovery host, point `CLAVIGO_KEY_FILE` at the separately recovered key file (the original master password is also required for a wrapped key) and `CLAVIGO_VAULT` at a **new** database path. Run `clavigo vault restore /private/backup.clavigo`.
 3. Run `clavigo resources list`. Check every destination and disclosure against current policy. Remove stale bindings and replace credentials revoked since the snapshot. Review client, context and operator settings separately; the backup excludes them. Neither sessions nor standing grants are restored.
-4. Run `clavigo vault activate --reviewed`. Reconfigure [client and operator identities](README.md#broker-settings) for this recovered database, **skipping `server init`**. Start `clavigo serve NAME [NAME ...]` with the recovered paths. Activation allows serving but supplies no permissions. Issue new grants only after review.
+4. Run `clavigo vault activate --reviewed`. Reconfigure [client and operator identities](README.md#broker-settings) for this recovered database, **without running `init`**. Start `clavigo serve NAME [NAME ...]` with the recovered paths. Activation allows serving but supplies no permissions. Issue new grants only after review.
 
 To rehearse this scenario on Linux, run `GOPROXY=off sh integration/recovery.sh` from the repository root with Go dependencies cached, OpenSSL, rootless Podman and `docker.io/nginxinc/nginx-unprivileged:stable-alpine` already available. The [drill](../integration/recovery.sh) destroys the source container before restoring in a fresh one. It uses an unattended key, a new operator and the same test client. The old session must fail authentication, and the original client must be denied until a fresh grant permits exactly one HTTPS read. Both containers share a host kernel; repeat on a separately provisioned host before relying on recovery.
 

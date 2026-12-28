@@ -14,9 +14,15 @@ import (
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/vault"
 )
 
 func Serve(parent context.Context, socket string, args []string, ready func() error) error {
+	lock, err := vault.ServiceLock(false)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	b, err := newBroker(args)
 	if err != nil {
 		return err

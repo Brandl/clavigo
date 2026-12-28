@@ -17,11 +17,11 @@ func TestCommandTree(t *testing.T) {
 		return cmd.CombinedOutput()
 	}
 	tree := map[string]string{
-		"init": "", "connect": "", "scan": "", "import": "", "status": "", "unlock": "", "lock": "", "serve": "", "update": "", "audit": "", "borrow": "", "run": "", "shell": "", "curl": "",
+		"init": "", "passwd": "", "connect": "", "scan": "", "import": "", "status": "", "unlock": "", "lock": "", "serve": "", "update": "", "audit": "", "borrow": "", "run": "", "shell": "", "curl": "",
 		"secrets":  "list inspect set move history rollback delete restore consolidate",
 		"keys":     "generate public rotate retire revoke sign verify",
 		"access":   "list request review grant revoke",
-		"sessions": "list end", "machines": "approve list permissions revoke", "resources": "add list inspect remove", "vault": "backup restore activate check",
+		"sessions": "list end", "machines": "approve list permissions revoke", "resources": "add list inspect remove", "vault": "backup restore activate check unattended",
 	}
 	overview, err := call("--help")
 	if err != nil {
@@ -39,7 +39,7 @@ func TestCommandTree(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"server start", "server machines", "server resources", "vault audit", "crypto sign", "secrets put", "secrets generate", "secrets import", "secrets check", "secrets scan", "secrets materialize", "access sessions"} {
+	for _, path := range []string{"server init", "server start", "server machines", "server resources", "vault audit", "crypto sign", "secrets put", "secrets generate", "secrets import", "secrets check", "secrets scan", "secrets materialize", "access sessions"} {
 		if _, err := call(append(strings.Fields(path), "--help")...); err == nil {
 			t.Errorf("obsolete command still documented: %s", path)
 		}

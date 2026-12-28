@@ -31,6 +31,12 @@ func ReadMaster(confirm bool) ([]byte, error) {
 		}
 		return validMaster(scanner.Bytes())
 	}
+	return readTerminal("Master password: ", confirm)
+}
+
+func NewPassword() ([]byte, error) { return readTerminal("New master password: ", true) }
+
+func readTerminal(prompt string, confirm bool) ([]byte, error) {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
 		return nil, errors.New("master password requires a terminal or CLAVIGO_PASSWORD_FD")
@@ -42,7 +48,7 @@ func ReadMaster(confirm bool) ([]byte, error) {
 		fmt.Fprintln(tty)
 		return p, err
 	}
-	p, err := read("Master password: ")
+	p, err := read(prompt)
 	if err != nil {
 		return nil, err
 	}

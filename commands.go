@@ -37,7 +37,8 @@ Configure
   serve         Run a broker in the foreground
 
 Maintain
-  vault         Check, back up and recover a vault
+  passwd        Change your vault and operator password
+  vault         Check, back up and recover a vault or manage unattended unlocking
   update        Update Clavigo or migrate a local vault
 
 Examples
@@ -56,10 +57,8 @@ func operation(cmd string, args []string) (string, []string, error) {
 		first = args[0]
 	}
 	switch cmd {
-	case "init", "connect", "status", "unlock", "lock", "shell", "curl", "update", "_serve", "scan", "import", "borrow", "resources", "machines", "sessions":
+	case "init", "passwd", "connect", "status", "unlock", "lock", "shell", "curl", "update", "_serve", "scan", "import", "borrow", "resources", "machines", "sessions", "serve":
 		return cmd, args, nil
-	case "serve":
-		return "server", args, nil
 	case "audit":
 		return "vault", append([]string{"audit"}, args...), nil
 	case "run":
@@ -85,17 +84,8 @@ func operation(cmd string, args []string) (string, []string, error) {
 		}
 	case "vault":
 		switch first {
-		case "backup", "restore", "activate", "check":
+		case "backup", "restore", "activate", "check", "unattended":
 			return cmd, args, nil
-		}
-	case "server":
-		if first == "init" {
-			if len(args) == 1 {
-				return "vault", args, nil
-			}
-			if len(args) == 3 && args[1] == "--operator" {
-				return "operator", args[2:], nil
-			}
 		}
 	case "access":
 		switch first {

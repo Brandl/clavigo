@@ -56,9 +56,6 @@ func Manage(args []string) error {
 		return errors.New(Usage)
 	}
 	group, action, rest := args[0], args[1], args[2:]
-	if group == "vault" && action == "init" && len(rest) == 0 {
-		return initVault(nil)
-	}
 	if group == "vault" && action == "restore" && len(rest) == 1 {
 		return restoreVault(rest[0])
 	}
@@ -272,12 +269,15 @@ func secretArgs(args []string) (Request, error) {
 	if flags.Parse(args) != nil || flags.NArg() != 0 {
 		return q, errors.New(Usage)
 	}
+	// Keep the direct protocol stable across the CLI rename. Only `set` is
+	// accepted on the command line; the authenticated wire action is `put`.
+	q.Action = "put"
 	q.JSON, q.Description = *multi, description
 	return q, nil
 }
 
 func (q *Request) input() error {
-	if q.Action != "set" {
+	if q.Action != "put" {
 		return nil
 	}
 	var err error
@@ -290,7 +290,7 @@ func (v *vault) mutate(tx *sql.Tx, q Request, actor string) error {
 		return errors.New("invalid secret path")
 	}
 	switch q.Action {
-	case "set":
+	case "put":
 		if len(q.Data) == 0 || len(q.Data) > 65536 {
 			return errors.New("expected 1 to 65536 bytes")
 		}

@@ -8,15 +8,15 @@ Now a coding agent needs to investigate. Giving it your shell could also give it
 
 ![A developer, coding agent and build job depend on credentials scattered across files and services. A vault can supply selected values to an application or broker a request for an agent.](docs/figures/overview.svg)
 
-**Clavigo is a local secrets manager.** Store the shipping key once in an encrypted vault. Each application keeps its existing environment variable name. If an agent only needs to check a build, you can grant it [limited API access](#brokering-and-borrowing) without sharing the key.
+**Clavigo is a secrets manager and access broker.** Store the shipping key once in an encrypted vault. Each application keeps its existing environment variable name. If an agent only needs to check a build, you can grant it [limited API access](#brokering-and-borrowing) without sharing the key.
 
-**Alpha software.** Use disposable credentials. Clavigo hasn’t had an independent security review. Commands and vault formats may change without migration.
+**v0.4 development build, source only.** Use disposable credentials. Clavigo hasn’t had an independent security review. [Check compatibility before upgrading](docs/RELEASES.md#upgrade-a-vault).
 
 [Try it locally](#try-it-locally) · [Documentation](docs/README.md) · [Agent guide](docs/AGENT-GUIDE.md) · [Security](docs/SECURITY.md) · [Changelog](docs/CHANGELOG.md) · [Roadmap](docs/PLAN.md)
 
 ## Replace a `.env` file
 
-Run `clavigo init` once per account. In a trusted project with disposable credentials:
+[Build Clavigo](#try-it-locally). Run `clavigo init` once to create a password-protected vault and its operator. Already using a shared vault? [Connect instead](docs/DIRECT.md). In a trusted project with disposable credentials:
 
 ```bash
 clavigo import store .env
@@ -43,7 +43,7 @@ SHIPPING_API_KEY = "store/SHIPPING_API_KEY"
 
 At launch, enter your master password, check the program and mappings, then type `disclose`. The program and its children get the actual values. No broker is required.
 
-Import leaves `.env` untouched and refuses to overwrite a manifest or secret. Move the file out of the checkout and unset exported copies before testing. [Supported syntax, profiles and cleanup](docs/VAULT.md#replace-a-dotenv-file).
+Import leaves `.env` untouched and refuses to overwrite existing mappings or secrets. Move the file out of the checkout and unset exported copies before testing. [Supported syntax, profiles and cleanup](docs/VAULT.md#replace-a-dotenv-file).
 
 ## Share a key between projects
 
@@ -86,13 +86,13 @@ The grant ends after ten calls or fifteen minutes, whichever comes first. The pr
 ## Standalone or server?
 
 - **Standalone** is for your own workstation. Import secrets and run trusted apps without a background process. For brokered calls, `clavigo unlock` starts a local broker for up to 30 minutes. `clavigo lock` stops it sooner.
-- **Server** is for a broker you manage separately. [Connect directly](docs/DIRECT.md) to import, rotate and borrow shared credentials from multiple machines. API clients use their own tokens over a Unix socket or a [private HTTPS gateway](docs/ARCHITECTURE.md#remote-api-clients) (source builds after the first alpha).
+- **Server** runs the same vault with `clavigo serve` under a service manager. [Connect directly](docs/DIRECT.md) to share credentials between enrolled machines. [Unattended unlocking](docs/VAULT.md#unattended-unlocking) is optional. It creates a separate key that can unlock the vault without your password.
 
 [Set up either mode and verify access](docs/ARCHITECTURE.md#standalone-or-server)
 
 ## Try it locally
 
-On a trusted account, [choose and verify a Linux or macOS alpha build](docs/RELEASES.md), or build from the repository root with Go 1.27.5 or later:
+On a trusted Linux or macOS account, build from the repository root with Go 1.27.5 or later:
 
 ```bash
 go mod download

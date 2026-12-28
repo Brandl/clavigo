@@ -28,7 +28,23 @@ func setupBuilds(t *testing.T, origin string) {
 			t.Fatal(err)
 		}
 	}
-	admin("vault", "init")
+	pass := []byte("disposable test password")
+	if err := vault.InitProtected(pass); err != nil {
+		t.Fatal(err)
+	}
+	k, err := vault.AuthenticateOwner(pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Clear()
+	service := filepath.Join(dir, "service.key")
+	if err = os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = k.Unattended(true, service); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAVIGO_KEY_FILE", service)
 	func() {
 		input, writer, err := os.Pipe()
 		if err != nil {

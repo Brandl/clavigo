@@ -25,7 +25,7 @@ func signingVault(t *testing.T, bin string) ([]string, string, ed25519.PublicKey
 	t.Helper()
 	dir := t.TempDir()
 	host := []string{"CLAVIGO_VAULT=" + dir + "/vault.db", "CLAVIGO_KEY_FILE=" + dir + "/key"}
-	vaultCommand(t, bin, host, "", "server", "init")
+	initService(t, bin, host)
 	vaultCommand(t, bin, host, "", "keys", "generate", "bakery/demo", "--type", "ed25519")
 	vaultCommand(t, bin, host, "", "resources", "add", "receipts", "--key", "bakery/demo", "--version", "1", "--sign")
 	cmd := exec.CommandContext(t.Context(), bin, "keys", "public", "bakery/demo", "1")
@@ -52,7 +52,7 @@ func TestPairedSignature(t *testing.T) {
 	bin := build(t)
 	host, public, key := signingVault(t, bin)
 	dir := socketDir(t)
-	vaultCommand(t, bin, host, password, "server", "init", "--operator", dir+"/operator.json")
+	serviceOperator(t, host, dir)
 	pair, ca := directTLS(t)
 	origin := startDirect(t, ctx, bin, append(host, "CLAVIGO_OPERATOR_FILE="+dir+"/operator.json"), pair, "receipts")
 	store := pairClient(t, ctx, bin, host, origin, ca, "store")

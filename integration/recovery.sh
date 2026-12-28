@@ -27,8 +27,8 @@ http {
     }
 }
 EOF
-# The source is destroyed before restore. Only the snapshot and key are recovery
-# inputs. The simulated provider and returning client keep their own credentials.
+# Destroy the source before restore. Preserve the operator file separately
+# from the archive and explicitly reattach it after reviewing the restore.
 for phase in backup restore; do
     mode=rw
     if [ "$phase" = restore ]; then mode=ro; fi
@@ -40,10 +40,18 @@ for phase in backup restore; do
 umask 077
 cd /tmp
 export CLAVIGO_VAULT=/tmp/vault.db CLAVIGO_KEY_FILE=/keys/vault.key
-export CLAVIGO_OPERATOR_FILE=/tmp/operator.json CLAVIGO_SOCKET=/tmp/broker.sock
+export CLAVIGO_OPERATOR_FILE=/tmp/operator.json
+if [ "$1" = backup ]; then
+    chmod 700 /keys
+    head -c 32 /dev/urandom | sha256sum > /tmp/password
+    CLAVIGO_PASSWORD_FD=3 CLAVIGO_KEY_FILE=/tmp/protected clavigo init 3</tmp/password
+    CLAVIGO_PASSWORD_FD=3 CLAVIGO_KEY_FILE=/tmp/protected clavigo vault unattended enable /keys/vault.key 3</tmp/password
+    rm /tmp/password
+    cp /tmp/operator.json /keys/operator.json
+fi
+export CLAVIGO_SOCKET=/tmp/broker.sock
 export CLAVIGO_CLIENT_TOKEN_FILE=/client/identity SSL_CERT_FILE=/fixture/cert
 export CLAVIGO_CLIENTS="{\"bakery\":\"$(cat /client/identity)\"}"
-head -c 32 /dev/urandom | sha256sum | clavigo server init --operator "$CLAVIGO_OPERATOR_FILE"
 nginx -c /fixture/nginx.conf
 start() {
     clavigo serve builds &
@@ -61,7 +69,6 @@ reject() {
     grep -Fq "$expected" result || { cat result >&2; exit 1; }
 }
 if [ "$1" = backup ]; then
-    clavigo server init
     tr -d '\n' </fixture/bearer | clavigo resources add builds https://127.0.0.1:8443
     clavigo resources add sdk --secret builds --field value --borrow
     clavigo access grant builds identity:bakery --duration permanent --uses unlimited --allow 'GET /runs'
@@ -97,6 +104,7 @@ else
     grep -q '"name":"sdk"' bindings
     clavigo resources remove sdk
     clavigo vault activate --reviewed
+    cp /keys/operator.json /tmp/operator.json
     clavigo resources list >bindings
     if grep -q '"name":"sdk"' bindings; then exit 1; fi
     clavigo sessions list >sessions

@@ -35,6 +35,12 @@ For [direct review](DIRECT.md#review-from-a-paired-terminal), the broker returns
 
 An OIDC approval link can appear in history or a notification preview. Opening the link alone neither grants access nor contacts the provider. The operator must sign in and submit an explicit decision. The broker checks the host, origin and review proof. The OIDC callback uses loopback HTTP; never forward this listener to another machine.
 
+### Password changes and service access
+
+`passwd` is a host operation, not a way to reset a remote owner. Stop all brokers first. It verifies both the existing wrapper and the operator identity. [Recovery after interruption](VAULT.md#change-the-password) uses the wrapper on disk to decide which operator file belongs to the committed change. Keep one authoritative operator file; disconnected copies or older binaries cannot enforce changes to it.
+
+`vault unattended enable` deliberately writes an additional unwrapped key. Protect the file and its directory from clients. Disabling removes one matching copy; it does not erase backups or revoke a stolen copy. A password change alone cannot repair a compromised vault key. Treat credentials in that vault as exposed and rotate them at their providers.
+
 ## Pair only known machines
 
 Authenticate the requesting person and compare the code over a channel you trust. A name is a client claim. The code selects a waiting TLS connection, not a login or a transferable credential. `machines approve` requires vault host administration, not just possession of the code. Compare the machine name and certificate fingerprint before typing `pair` on the host terminal. Restrict network reachability: the broker allows 32 simultaneous requests and reserves up to 256 codes per five-minute window per vault. A reachable client can exhaust those limits.

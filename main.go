@@ -23,8 +23,9 @@ var agentGuide string
 const usage = `usage: clavigo --version
        clavigo help agents
        ` + updateUsage + `
-       clavigo init   (create a personal vault)
-       clavigo server init [--operator OPERATOR_FILE]
+       clavigo init   (create a password-protected vault and operator)
+       clavigo passwd
+       clavigo vault unattended (enable | disable) ABSOLUTE_KEY_FILE
        clavigo connect HTTPS_ORIGIN [--name NAME]   (direct pairing)
        clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM]   (API gateway)
        ` + importUsage + `
@@ -82,7 +83,11 @@ func commandHelp(command string) error {
 	case "keys public":
 		fmt.Println("\nPrint a public key in PEM format on the vault host. Check the version state with secrets history.")
 	case "resources add":
-		fmt.Println("\n--sign binds a general-purpose Ed25519 version. --tuf binds only a version generated with a TUF policy. Serving a resource enables requests, not permission to sign.")
+		fmt.Println("\nRegister a new token with an origin, or select an existing --secret or --key. --borrow delivers plaintext. --sign binds a general-purpose Ed25519 version. Direct --tuf requests require --requester and a separate paired operator. Registration grants no access.")
+	case "serve":
+		fmt.Println("\nRun in the foreground with explicit vault and transport settings. Use unlock for a temporary local broker. For persistent setup see docs/README.md#broker-settings.")
+	case "sessions":
+		fmt.Println("\nList or end sessions on the vault host. Start one with shell or run --session.")
 	case "access review":
 		fmt.Println("\nAuthenticate on the host or a paired terminal with --operator permission. For a signature, compare the key and supply the absolute path of an independently reviewed file before typing sign.")
 	case "keys generate", "keys rotate", "keys retire", "keys revoke":
@@ -95,8 +100,12 @@ func commandHelp(command string) error {
 		fmt.Println("\nInvestigate decisions and deliveries. --exposures filters for potential plaintext exposure, not proof of actual use.")
 	case "secrets consolidate":
 		fmt.Println("\nChoose a new shared path, then one prefix, dotenv file and variable per application. Preview only unless --apply is given.\nExample: clavigo secrets consolidate shared/shipping store store/.env SHIPPING_KEY inventory inventory/.env TOKEN")
-	case "server init":
-		fmt.Println("\nInitialize a vault with explicit vault and key paths. With --operator, create only the local review identity.")
+	case "init":
+		fmt.Println("\nCreate a new vault and its operator with one password. Defaults to ~/.clavigo. For custom paths set CLAVIGO_VAULT, CLAVIGO_KEY_FILE and CLAVIGO_OPERATOR_FILE together. Never replaces existing files.")
+	case "passwd":
+		fmt.Println("\nStop the broker. Enter the current password and confirm a new one on the vault host. This rewraps the same vault key and replaces the operator identity. Old key copies and unattended keys are not revoked.")
+	case "vault unattended":
+		fmt.Println("\nEnable creates an unwrapped vault key in a private directory. Anyone with that file and the database can read the vault. Configure the service to use it explicitly. Disable removes only that matching file. Stop the service first. Both operations require the protected key and master password.")
 	case "access":
 		fmt.Println("\nList shows your permissions. List --all, grant, revoke and session administration require local vault administration. Review uses the independent operator identity.")
 	case "run":
@@ -151,7 +160,7 @@ func run(argv []string) error {
 		return err
 	case n == 1 && first == "--help":
 		return commandHelp(cmd)
-	case (cmd == "secrets" || cmd == "server" || cmd == "access" || cmd == "vault" || cmd == "keys" || cmd == "resources" || cmd == "sessions" || cmd == "machines") && n == 2 && args[1] == "--help":
+	case (cmd == "secrets" || cmd == "access" || cmd == "vault" || cmd == "keys" || cmd == "resources" || cmd == "sessions" || cmd == "machines") && n == 2 && args[1] == "--help":
 		return commandHelp(strings.Join(argv[:n], " "))
 	}
 	cmd, args, err := operation(cmd, args)
@@ -237,8 +246,8 @@ func run(argv []string) error {
 	switch {
 	case cmd == "init" && n == 0:
 		return standalone(cmd)
-	case cmd == "operator":
-		return broker.InitOperator(first)
+	case cmd == "passwd" || cmd == "vault" && first == "unattended":
+		return ownerCommand(cmd, args)
 	case cmd == "init" || cmd == "run" && n < 2:
 		return errors.New(usage)
 	case cmd == "run":
@@ -320,12 +329,12 @@ func run(argv []string) error {
 		if n > 0 {
 			invoke = func(e client.Endpoint) error { return e.Curl(args) }
 		}
-	case "server", "_serve", "lock", "unlock", "status":
+	case "serve", "_serve", "lock", "unlock", "status":
 		// Lifecycle commands do not require a live broker.
 	default:
 		return errUnknownCommand
 	}
-	if passwordFD && cmd != "server" && cmd != "unlock" && cmd != "_serve" {
+	if passwordFD && cmd != "serve" && cmd != "unlock" && cmd != "_serve" {
 		return errors.New("do not supply CLAVIGO_PASSWORD_FD to a client command")
 	}
 	local := explicitSetting() == ""
@@ -334,7 +343,7 @@ func run(argv []string) error {
 	}
 	socket := os.Getenv("CLAVIGO_SOCKET")
 	endpoint := client.Endpoint{Socket: socket, Broker: remote}
-	if cmd == "server" && os.Getenv("CLAVIGO_TLS_LISTEN") != "" {
+	if cmd == "serve" && os.Getenv("CLAVIGO_TLS_LISTEN") != "" {
 		return broker.Serve(context.Background(), socket, args, nil)
 	}
 	if socket == "" && !configured && cmd != "review" {
@@ -342,7 +351,7 @@ func run(argv []string) error {
 	}
 	dir := filepath.Dir(socket)
 	switch {
-	case cmd == "server" && n > 0:
+	case cmd == "serve" && n > 0:
 		return broker.Serve(context.Background(), socket, args, nil)
 	case cmd == "_serve" && n > 0:
 		return serveLocal(socket, args)

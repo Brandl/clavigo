@@ -60,8 +60,8 @@ func TestVaultLifecycle(t *testing.T) {
 		}
 		io.WriteString(w, models)
 	})
-	cli("", true, "server", "init")
-	cli("", false, "server", "init")
+	initService(t, binary, env())
+	cli("", false, "init")
 	if !strings.Contains(cli("", true, "secrets", "list"), "No secrets yet") || strings.TrimSpace(cli("", true, "secrets", "list", "--json")) != "[]" {
 		t.Fatal("empty vault output")
 	}

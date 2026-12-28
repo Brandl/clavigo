@@ -42,6 +42,11 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
 
 ## v0.4 — Machine pairing, managed keys and signing
 
+- [x] ~~Flatten the CLI, put managed key operations together and use one explicit borrowing workflow. Test help for every public group.~~ (f26d53a)
+- [x] ~~Pin direct TUF signing requests to one paired certificate. Refuse sessions, local approval and self-approval.~~ (12f8b63)
+- [ ] Establish ownership during initialization and provide explicit password changes, unattended unlocking and an upgrade for existing services.
+  - [ ] Register an owner from a trusted paired terminal on a legacy host without sending the password or silently replacing an identity.
+
 - [x] ~~Pair a direct client with a one-time code and explicit vault-host approval. Keep the private key local and grant no permissions at enrollment.~~ (62e3705)
   - [x] ~~Review the certificate before committing approval and count closed codes separately from active requests.~~ (7f87656)
   - [x] ~~Strip managed seeds from recovery snapshots during migration to the pairing schema.~~ (7922c0b)

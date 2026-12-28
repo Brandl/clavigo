@@ -15,7 +15,7 @@ inventory ── TLS 1.3, inventory certificate + own token ────┘     
 
 Unlike the [API gateway](ARCHITECTURE.md#remote-api-clients), this listener terminates TLS inside Clavigo. Do not give the server key to a reverse proxy. Restrict connectivity to trusted clients on a private network. The server requires both a registered certificate and the corresponding bearer. A certificate proves key possession, not the identity of a process or physical computer.
 
-**Broker terminal.** Configure `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` as distinct absolute paths in private directories. Run `clavigo server init` once on a fresh host. Protect the unattended key separately from snapshots. Provide a trusted server certificate chain and its private key in one owner-only PEM. The non-CA leaf needs `serverAuth` and a DNS SAN matching the broker hostname.
+**Broker terminal.** On a fresh host, set `CLAVIGO_VAULT`, `CLAVIGO_KEY_FILE` and `CLAVIGO_OPERATOR_FILE` to distinct absolute paths in private directories. Run `clavigo init` once. For unattended restart, explicitly [create a service key](VAULT.md#unattended-unlocking) and point only the service at it. For the project-only example below, `unset CLAVIGO_OPERATOR_FILE` in the serving shell. This does not remove the identity. Provide a trusted server certificate chain and its private key in one owner-only PEM. The non-CA leaf needs `serverAuth` and a DNS SAN matching the broker hostname.
 
 ```sh
 export CLAVIGO_TLS_LISTEN=10.10.0.5:8443
@@ -68,7 +68,7 @@ clavigo secrets list
 clavigo secrets inspect shared/shipping/SHIPPING_KEY
 ```
 
-`--manage` permits metadata, import, put, rollback, move, delete and restore at the prefix and its descendants. Both ends of a move must be in scope. A manager can change what applications receive; do not grant this to an ordinary borrower. The remote transaction commits before local manifest publication. After interruption inspect the vault before retrying. Import leaves the original file alone.
+`--manage` permits metadata, import, set, rollback, move, delete and restore at the prefix and its descendants. Both ends of a move must be in scope. A manager can change what applications receive; do not grant this to an ordinary borrower. The remote transaction commits before local manifest publication. After interruption inspect the vault before retrying. Import leaves the original file alone.
 
 On the host, use a trusted terminal to review each exact mapping. Enter `disclose` only after verifying the recipient, variables, versions and limits. The default is **one launch within five minutes**, pinned to the reviewed versions. Here both machines receive ten launches within an hour:
 

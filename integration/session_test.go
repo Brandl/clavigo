@@ -41,7 +41,7 @@ func TestSessionAccess(t *testing.T) {
 		}
 		return string(out)
 	}
-	admin("", "server", "init")
+	initService(t, binary, env)
 	admin(key, "secrets", "set", "ci")
 	admin("", "resources", "add", "builds", "--secret", "ci", "--field", "value", "--https", strings.TrimSuffix(endpoint, "/v1/models"))
 	for subject, path := range map[string]string{"global": "/status", "machine:desk": "/packages", "project:bakery": "/runs", "project:bakery,machine:desk,workload:assistant": "/jobs", "identity:builder": "/private"} {

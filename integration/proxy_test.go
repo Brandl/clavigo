@@ -83,7 +83,7 @@ func TestRemoteBoundary(t *testing.T) {
 	}
 	env := gatewayEnv(t, edge)
 	fail(append(env, "CLAVIGO_SOCKET="), "choose either", "status")
-	for _, args := range [][]string{{"access", "review"}, {"unlock"}, {"server", "init"}, {"borrow", "builds", "--env", "TOKEN", "--", "true"}, {"borrow", "builds", "--file", "/tmp/key"}} {
+	for _, args := range [][]string{{"access", "review"}, {"unlock"}, {"init"}, {"borrow", "builds", "--env", "TOKEN", "--", "true"}, {"borrow", "builds", "--file", "/tmp/key"}} {
 		fail(env, "API clients only", args...)
 	}
 	if runtime.GOOS == "darwin" {
@@ -160,7 +160,7 @@ func TestApplicationProxy(t *testing.T) {
 		}
 		return string(out)
 	}
-	admin("", "server", "init")
+	initService(t, binary, env)
 	admin(first, "secrets", "set", "builds")
 	admin(second, "secrets", "set", "reports")
 	admin("", "resources", "add", "builds", "--secret", "builds", "--field", "value", "--https", buildAPI.URL)

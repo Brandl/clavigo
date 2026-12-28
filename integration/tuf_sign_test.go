@@ -40,8 +40,8 @@ func TestPairedTUF(t *testing.T) {
 	defer cancel()
 	host := []string{"CLAVIGO_VAULT=" + dir + "/vault.db", "CLAVIGO_KEY_FILE=" + dir + "/key"}
 	admin := func(args ...string) { t.Helper(); vaultCommand(t, bin, host, "", args...) }
-	admin("server", "init")
-	vaultCommand(t, bin, host, password, "server", "init", "--operator", dir+"/operator.json")
+	initService(t, bin, host)
+	serviceOperator(t, host, dir)
 	expires := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
 	root := metadata.Root(expires)
 	pub, private, err := ed25519.GenerateKey(rand.Reader)

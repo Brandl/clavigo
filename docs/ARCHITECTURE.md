@@ -71,7 +71,7 @@ The client pins the verified server leaf and checks `/status` on a new connectio
 
 ### Remote API clients
 
-**Requires a build newer than `v0.1.0-alpha.1`.** To keep the provider key on the server, run an API broker there and put a private HTTPS gateway in front of its **client Unix socket**. The CLI authenticates the gateway with the system certificate trust store. The gateway can also [require a machine certificate](#enroll-a-client-at-the-gateway). The broker independently authenticates the client or session bearer. It does not interpret forwarded identity headers.
+To keep the provider key on the server, run an API broker there and put a private HTTPS gateway in front of its **client Unix socket**. The CLI authenticates the gateway with the system certificate trust store. The gateway can also [require a machine certificate](#enroll-a-client-at-the-gateway). The broker independently authenticates the client or session bearer. It does not interpret forwarded identity headers.
 
 **On the broker host:** give the gateway a dedicated socket directory, separate from the vault, client tokens and operator files. Forward to an HTTP-only broker, never a socket serving signing resources. Never mount the review socket or forward a disclosure broker, OIDC listener or loopback application proxy. The gateway can read bearer tokens, API bodies and responses. Treat it as trusted infrastructure and keep request details out of logs.
 
@@ -287,7 +287,7 @@ Revocation has the same boundary. If the use commits first, revocation cannot re
 
 ## What survives a restart or restore
 
-The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM. Authenticated data includes the stable secret ID and version, so moving a path does not require rewriting ciphertext. In standalone mode the [key file](../internal/vault/key.go) holds a random 256-bit vault key encrypted with AES-256-GCM. Argon2id derives the wrapping key from the master password using 64 MiB, three passes, four lanes and a version label plus 16 random salt bytes. The header is authenticated. The operator signing key uses an independent salt and label; only its certificate is stored. Explicit unattended installations can instead provide a raw 32-byte key. Paths, field names, resource bindings, grant rules and audit metadata remain readable in the live database.
+The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM. Authenticated data includes the stable secret ID and version, so moving a path does not require rewriting ciphertext. Every new vault’s [protected key file](../internal/vault/key.go) holds a random 256-bit vault key encrypted with AES-256-GCM. Argon2id derives the wrapping key from the master password using 64 MiB, three passes, four lanes and a version label plus 16 random salt bytes. The header is authenticated. The operator signing key uses an independent salt and label; only its certificate is stored. [Unattended unlocking](VAULT.md#unattended-unlocking) deliberately creates a separate raw 32-byte copy for a service. `passwd` changes the wrapper and operator, not the vault key. Running brokers hold a shared database file lock that blocks owner credential changes. Paths, field names, resource bindings, grant rules and audit metadata remain readable in the live database.
 
 | Change | Effect on authority |
 | --- | --- |

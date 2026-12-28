@@ -20,7 +20,13 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 - Building from source now requires Go 1.27.5 or later.
 - `update` now selects archives from signed TUF targets. Even `--check` saves verified metadata to guard against rollback. The updater embeds [initial trust root v1](RELEASES.md#update-policy). No signed binaries have been published.
 
-### v0.4 in development — machine pairing and managed keys
+### v0.4 in development — one vault, local or shared
+
+- **Breaking CLI changes.** Use `scan`, `import`, `audit`, `sessions`, `machines`, `resources` and `serve` directly. `secrets set` writes an ordinary version. `keys` manages signing keys and signatures. Resource bindings now name their source and operation. Update scripts and service definitions before restarting. No compatibility aliases.
+- `borrow NAME --env VARIABLE -- COMMAND` and `borrow NAME --file PATH` handle one-secret handoffs. Project launches still use `run`.
+- `init` always creates a protected vault and operator. [Change the password](VAULT.md#change-the-password) with `passwd`. [Unattended unlocking](VAULT.md#unattended-unlocking) is a separate choice. Existing unwrapped service keys can be [protected in place](RELEASES.md#protect-an-existing-service) without changing the database.
+
+### Pairing and signing
 
 - [Pair a workstation](DIRECT.md) with `clavigo connect HTTPS_ORIGIN` and `clavigo machines approve CODE` on the vault host. Direct listeners no longer use manually enrolled certificates, `CLAVIGO_CLIENTS` or `CLAVIGO_CONTEXTS`. API gateways still use separately provisioned credentials.
 - Pairing grants no access. Use `machines permissions NAME` to set or clear management and audit permissions separately. Direct clients need personal API approval; shared API grants no longer apply to them.
@@ -39,18 +45,16 @@ Find duplicate credentials across projects, consolidate them without changing ap
 
 **Before upgrading:** Keep the previous binary and key. Stop all vault users, [upgrade the database](RELEASES.md#upgrade-a-vault) on the vault host and update scripts and service definitions for the new commands. Connected workstations do not migrate the server.
 
-### Command changes
+### Access and diagnostics
 
-- `access review`, `access grant`, `access revoke` and `access list --all` replace separate review and grant commands. Use `access grant --borrow` for project launches. API grants and requests now share `--allow`, `--uses` and `--duration`, defaulting to one call in five minutes. Manage sessions with `sessions list` and `sessions end`.
-- Use `run --session -- COMMAND` for a single broker session without loading manifest values. Use `borrow --file` for explicit file delivery.
-- Use `serve` in service definitions. Manage paired clients with `machines` and bind secrets with `resources`. Use `borrow NAME --env VARIABLE -- COMMAND` or `borrow NAME --file PATH` for explicit one-secret delivery. `vault check` verifies local storage and flags expiring machine certificates, global API permissions and permanent unlimited grants.
-- No legacy command aliases. See `clavigo --help` and each group's `--help` before updating scripts.
+- API grants and requests share `--allow`, `--uses` and `--duration`, defaulting to one call in five minutes. `run --session -- COMMAND` starts a broker session without loading manifest values.
+- `vault check` verifies local storage and flags expiring machine certificates, global API permissions and permanent unlimited grants.
 
 ### Find and consolidate credentials
 
 - [Scan selected directories](VAULT.md#consolidate-existing-projects) offline for duplicate values, conflicting names and manifest references. Compare against a standalone vault with `scan DIRECTORY --compare` and identify paths not referenced in the scanned tree. Use `secrets inspect PATH --within DIRECTORY` to find local references, see the last recorded project disclosure and count grants affected by rotation.
 - Preview `secrets consolidate` before sharing a new path across applications. Keep other credentials separate and original files intact.
-- **CLI change:** `import` replaces top-level `import`. Preview mappings with `--preview` or append a new named profile with `--profile NAME`.
+- Preview import mappings with `--preview` or append a new named profile with `--profile NAME`.
 
 ### Use a private API broker from another machine
 

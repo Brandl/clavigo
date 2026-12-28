@@ -1,191 +1,146 @@
-# Clavigo documentation
+# Clavigo v0.4 development guide
 
-[Project overview](../README.md) · [Security boundaries](SECURITY.md) · [Architecture](ARCHITECTURE.md) · [Code map](ARCHITECTURE.md#code-map) · [Roadmap](PLAN.md) · [Contributing](../.github/CONTRIBUTING.md)
+[Project](../README.md) · [Changes](CHANGELOG.md) · [Upgrades](RELEASES.md) · [Security](SECURITY.md) · [Roadmap](PLAN.md)
 
-| I want to… | Start here |
+**Source builds only.** Use disposable credentials. These commands describe this checkout, not the original alpha tag. If you have an existing installation, start with `clavigo status` and [check compatibility](RELEASES.md#upgrade-a-vault). Do not initialize a second vault to fix a connection problem.
+
+## Choose a task
+
+| Goal | Start here |
 | --- | --- |
-| Use one vault from two machines | [Pair a machine, rotate and borrow](DIRECT.md) |
-| See what changed and verify a download | [Changelog](CHANGELOG.md) · [Alpha builds](RELEASES.md) |
-| Trace a disclosure, denial or grant use | [Review access history](VAULT.md#review-access-history) · [Investigate a suspicious launch](VAULT.md#investigate-a-suspicious-launch) |
-| Replace a `.env` file and launch an existing application | [Import, project mappings and profiles](VAULT.md#replace-a-dotenv-file) |
-| Share one credential across existing projects | [Consolidate existing projects](VAULT.md#consolidate-existing-projects) |
-| List secrets or check older versions | [Inspect vault metadata](VAULT.md#check-what-is-in-the-vault) |
-| Manage Ed25519 key versions | [Host-only key management](VAULT.md#managed-ed25519-keys) |
-| Sign a test receipt and verify it offline | [Review one detached signature](VAULT.md#sign-a-test-receipt-without-sharing-the-key) |
-| Verify a public TUF fixture | [Offline interoperability test](RELEASES.md#check-a-public-tuf-fixture) |
-| Rotate an application credential | [Store and rotate](VAULT.md#store-and-rotate) |
-| Back up the vault or recover it on another host | [Backup and recovery](VAULT.md#recover-without-reviving-access) |
-| Choose a standalone or managed broker | [Setup, client access and shutdown](ARCHITECTURE.md#standalone-or-server) |
-| Start, inspect or lock the local broker | [Standalone setup](#standalone-setup) · [Check what is running](#check-what-is-running) |
-| Connect a CLI to a broker on another machine | [Private HTTPS gateway](ARCHITECTURE.md#remote-api-clients) · [Client certificate enrollment](ARCHITECTURE.md#enroll-a-client-at-the-gateway) |
-| Review a pending request | [Terminal and OIDC review](#operator-authentication) |
-| Use Clavigo as an agent or recover from a failed call | [Agent guide](AGENT-GUIDE.md) · `clavigo help agents` |
-| See an approval without a provider account | [Try it locally](#try-it-locally) |
-| Make one fixed request with a disposable key | [Approve a model listing](#approve-a-model-listing) |
-| Call a registered API from the terminal | [clavigo curl](ACCESS.md#call-an-api-from-the-terminal) |
-| Run a report that uses two APIs | [Application proxy](ACCESS.md#connect-an-ordinary-http-client) |
-| Approve operations for a limited time or until revoked | [Scoped API access](ACCESS.md) |
-| Share permissions across machines, projects or sessions | [Sessions and inherited access](SESSIONS.md) |
-| Understand why a request used a particular account | [Follow one API call](ARCHITECTURE.md#follow-one-api-call) |
-| Assess what the vault protects and what it exposes | [Confidentiality and cryptography review](CONFIDENTIALITY.md) |
-| Compare standalone with planned remote and hybrid deployments | [Where the local agent fits](ARCHITECTURE.md#where-the-local-agent-fits) |
-| Supply a credential to a process or container | [Workload delivery](WORKLOADS.md) |
+| Find scattered credentials, duplicates and stale references | [Scan and consolidate](VAULT.md#consolidate-existing-projects) |
+| Replace a `.env` file without changing the app | [Import, profiles and cleanup](VAULT.md#replace-a-dotenv-file) |
+| Update a shared key once or undo a mistake | [Versions](VAULT.md#check-what-is-in-the-vault) · [Rotation](VAULT.md#store-and-rotate) |
+| Connect another computer | [Pair and grant access](DIRECT.md) |
+| Give an agent a result without giving it a key | [Scoped HTTP requests](ACCESS.md) · [Agent guide](AGENT-GUIDE.md) |
+| Run software with narrower permissions | [Sessions](SESSIONS.md) · [HTTP clients](ACCESS.md#connect-an-ordinary-http-client) |
+| Give a process or container the actual value | [Environment and file delivery](WORKLOADS.md) |
+| Sign a file, verify it or manage keys | [Managed keys](VAULT.md#managed-ed25519-keys) · [Restricted signing](VAULT.md#restrict-a-disposable-key-to-one-tuf-role) |
+| Check what an application might have received | [Exposure history](VAULT.md#investigate-a-suspicious-launch) |
+| Change a password or recover after a failure | [Password changes](VAULT.md#change-the-password) · [Restore safely](VAULT.md#recover-without-reviving-access) |
+| Run a permanent broker | [Deployment choices](ARCHITECTURE.md#standalone-or-server) · [Unattended unlocking](VAULT.md#unattended-unlocking) |
+| Evaluate the design | [Architecture](ARCHITECTURE.md) · [Confidentiality](CONFIDENTIALITY.md) · [Tests](#verify-the-build) |
 
 ## Try it locally
 
-Use Linux or macOS with Go 1.27.5 or later and Bash. `clavigo curl` is built in. The full integration suite also uses system curl to test an independent client. Run from the repository root in a fresh shell. These examples use the same OS account for the broker and client. That is convenient for evaluation, **not isolation from an untrusted process**. Use only disposable values.
+From the repository root on Linux or macOS with Go 1.27.5 or later:
 
-```bash
+```sh
 go mod download
 CGO_ENABLED=0 GOPROXY=off go build -o clavigo .
 export PATH="$PWD:$PATH"
+clavigo --version
 ```
+
+You can run `clavigo scan DIRECTORY` before setup. It walks only the chosen tree; it does not open a vault. Pick **one** setup per account:
+
+- Create a vault with `clavigo init` as described below.
+- To use someone else’s vault, [connect to it](DIRECT.md) instead. Pairing grants no access by itself.
 
 ### Standalone setup
 
-```bash
-clavigo init
+Run `clavigo init` in a clean shell. Choose a unique password of 12–1024 bytes. It protects the vault key and derives a separate operator identity. Store the protected `~/.clavigo/vault.key` separately from [encrypted backups](VAULT.md#recover-without-reviving-access). You need both the key file and its password.
+
+Try a trusted application with a disposable value:
+
+```sh
+work=$(mktemp -d)
+cd "$work"
+printf '%s\n' 'SHIPPING_TOKEN=disposable-example' > .env
+clavigo scan .
+clavigo import bakery/store .env --preview
+clavigo import bakery/store .env
+clavigo secrets list bakery
+mv .env .env.saved
+unset SHIPPING_TOKEN
+clavigo run -- sh -c 'test -n "$SHIPPING_TOKEN" && echo received'
 ```
 
-Choose and confirm a strong, unique master passphrase (12–1024 bytes). `clavigo init` creates a private `~/.clavigo` directory with a vault, password-protected key file, local operator and random client token for `local`. It refuses to overwrite an existing setup.
-
-Use the same password for vault administration, broker startup and terminal approval. The running broker does not prompt on each API call. **Recovery requires both the password and `vault.key`.** Store the key separately from [backups](VAULT.md#recover-without-reviving-access).
-
-**For an existing application**, [import its `.env` file](VAULT.md#replace-a-dotenv-file). If multiple projects use the same credential, [share a vault path](VAULT.md#consolidate-existing-projects). Neither workflow requires starting the broker.
-
-**For an agent that only needs an API response**, continue below to try scoped access. To keep the agent away from the vault, use [explicit broker settings](#broker-settings) and separate OS permissions.
+Check the command and mapping before typing `disclose`. Expect `received`. The app **borrows** plaintext. Its children can inherit it. `clavigo.toml` contains references, not permission. Your import prefix can be any valid vault path. No server is needed.
 
 ### Check what is running
 
-`clavigo status` shows the configured vault path and whether the standalone broker is running. A locked broker is normal when you only use `clavigo secrets` or `clavigo run -- COMMAND`. Status does not open the vault or verify the password. While the broker is unlocked, status also shows the served resources and deadline. `clavigo status --json` is for automation. Inside a session, after [`clavigo connect`](ARCHITECTURE.md#remote-api-clients) or with explicit client settings, status contacts that broker and shows the authenticated identity and context instead. A connection failure never switches to local administration.
+`clavigo status` reports the location and broker state without opening your secrets. A locked broker is normal. After `connect`, it checks the saved endpoint and identity instead. A failed connection never selects another vault.
 
-After registration, `clavigo unlock` lists resources. Enter their numbers separated by commas, or press Enter to cancel. To skip the picker, use `clavigo unlock NAME [NAME ...]`. Serve HTTP and signing resources together, or **one disclosure resource alone**.
-
-The background broker runs for up to 30 minutes. Use does not reset the clock. Run `clavigo lock` before leaving or changing the resource list. Closing the terminal is **not** a lock. Locking stops only this broker, not other installations or direct administration. It does not revoke grants, expire sessions or undo dispatches.
+For **brokering**, the application asks Clavigo to perform a permitted operation. The upstream credential stays with the broker. `clavigo unlock` lets you pick resources; `clavigo unlock builds` selects one directly. Serve API and signing resources together, or a single plaintext resource alone. `clavigo lock` stops this local broker. It does not revoke grants or recall plaintext.
 
 ![A ten-minute lock interrupts access, but a grant can still be used after unlock until its original deadline.](figures/standalone-lifetime.svg)
 
 ### Review a scope without calling an upstream
 
-Register a fictional CI service and a dummy key. Neither registration nor review contacts the service.
+Use a new standalone vault and two terminals on the same trusted account. This demonstrates review, **not isolation**. Both terminals need `clavigo` on `PATH`. The following example makes no successful upstream calls.
 
-```bash
+**Requester terminal:**
+
+```sh
 printf %s 'disposable-example' | clavigo resources add builds https://ci.example.com --unlock
 clavigo status
+clavigo curl https://ci.example.com/runs
 ```
 
-This creates the `builds` secret and API and starts the standalone broker. It grants no access. For other ways to register an API, see [origin setup](ACCESS.md#register-the-origin-once).
-
-In the same terminal, try `clavigo curl https://ci.example.com/runs`. In a fresh vault the broker returns `403` and suggests a one-operation request.
+The short registration creates the secret and its HTTPS binding, then serves it for up to 30 minutes. It grants nothing. Expect `403` on the read. Next time, use `clavigo unlock builds` instead of registering again.
 
 ### Request and narrow access
 
-**Requester terminal.** For this investigation, propose a wider scope than the suggested read:
+**Requester terminal:**
 
-```bash
+```sh
 clavigo access request builds --duration 30m --uses 50 \
   --reason 'Investigate the failed website build' \
   --allow 'GET /runs' --allow 'GET /runs/*/jobs' --allow 'POST /runs/*/rerun'
 ```
 
-**Operator terminal.** Leave the request waiting. In a second trusted terminal on the broker host, run `./clavigo access review` from the repository. Enter your master password. If several requests are pending, select the matching one. Check the recipient, destination and credential version.
+**Operator terminal:** run `clavigo access review`. Enter the password, select the request and verify the requester, account and origin. Keep rules `1,2`, enter `15m` and `10`, answer `n` to following future versions and confirm `grant` only after checking the summary.
 
-| Prompt | Answer | Effect |
-| --- | --- | --- |
-| Rule numbers | `1,2` | Keep both reads and omit reruns |
-| Duration | `15m` | Halve the requested lifetime |
-| Total calls | `10` | Share ten calls across both reads |
-| Follow future credentials? | `n` | Pin this version |
-| Decision | `grant` | Issue only the permissions in the summary |
+**Requester terminal:**
 
-**Requester terminal.** Read the receipt, then check current access:
-
-```bash
-clavigo access list
-```
-
-Expect the two read rules, no rerun permission and 10 remaining uses. Try the operation you removed:
-
-```bash
+```sh
 clavigo curl https://ci.example.com/runs/42/rerun --json '{}'
 clavigo access list
+clavigo lock
 ```
 
-Expect `403 Forbidden` and all 10 uses remaining. The broker rejects the operation without contacting the fictional service. Run `clavigo lock` before trying another example.
-
-To make real requests, use the [terminal guide](ACCESS.md#call-an-api-from-the-terminal) with a service you control, or try the optional example below. For an account-free plaintext handoff, see [workload delivery](WORKLOADS.md#try-a-disposable-disclosure).
-
-## Approve a model listing
-
-This optional walkthrough uses the standalone setup above. Enter a disposable OpenAI project key restricted to reading models at the hidden prompt. The only upstream call is `GET /v1/models`.
-
-```bash
-clavigo secrets set providers/openai/dev
-clavigo resources add openai-models --secret providers/openai/dev --field value --get https://api.openai.com/v1/models
-clavigo unlock openai-models
-```
-
-In the same terminal, request one use:
-
-```bash
-clavigo access request openai-models --allow 'GET /v1/models' \
-  --reason 'Check which models the project can use'
-```
-
-Run `./clavigo access review` in your second terminal. Check the authenticated client (`local`), the exact GET destination, the field `value` and the credential version. The reason is unverified. If asked to `disclose`, deny the request: that would hand the client the key itself.
-
-For this fixed GET, type `deny` to stop or `approve` to issue a one-use grant. After approval, make the call in the requester terminal:
-
-```bash
-clavigo curl https://api.openai.com/v1/models
-```
-
-The CLI writes the response to stdout and errors to stderr. An unused grant survives a restart until its deadline. Check `clavigo access list` before trying again. A failed upstream call still [spends the approval](ARCHITECTURE.md#if-the-connection-drops).
-
-Run `clavigo lock`. Revoke the disposable key at the provider. The standalone vault persists after the shell closes.
+Expect another `403` and ten remaining calls: the write was never authorized. Expiration ends permission, not the provider credential. A dispatched request can spend a use even if the response is lost. [Investigate before retrying](ARCHITECTURE.md#if-the-connection-drops).
 
 ## Broker settings
 
-For an explicitly managed installation, use a separate shell and private paths instead of standalone defaults. This example uses disposable directories, OpenSSL and an **unwrapped key** for unattended startup. Protect that key with separate OS permissions. Set up OS access to the socket separately if the client runs under a different account.
+For an explicitly managed **Unix socket** broker, start in a fresh shell. This disposable setup uses Bash and OpenSSL. Run it instead of standalone setup, not as a second step. It deliberately enables unattended startup. Skip the two `service.key` lines for password-protected foreground use.
 
 ```bash
+umask 077
 work=$(mktemp -d)
 keys=$(mktemp -d)
-export CLAVIGO_SOCKET="$work/broker.sock"
 export CLAVIGO_VAULT="$work/vault.db"
 export CLAVIGO_KEY_FILE="$keys/vault.key"
 export CLAVIGO_OPERATOR_FILE="$work/operator.json"
+clavigo init
+clavigo vault unattended enable "$keys/service.key"
+export CLAVIGO_KEY_FILE="$keys/service.key"
+export CLAVIGO_SOCKET="$work/broker.sock"
 export CLAVIGO_CLIENT_TOKEN_FILE="$work/build-helper"
-(umask 077; openssl rand -hex 32 > "$CLAVIGO_CLIENT_TOKEN_FILE")
+openssl rand -hex 32 > "$CLAVIGO_CLIENT_TOKEN_FILE"
 export CLAVIGO_CLIENTS="{\"build-helper\":\"$(cat "$CLAVIGO_CLIENT_TOKEN_FILE")\"}"
-clavigo server init --operator "$CLAVIGO_OPERATOR_FILE"
-clavigo server init
 ```
 
-Keep this shell open. [Start the server and connect a client](ARCHITECTURE.md#server) or continue with the resource in your chosen guide. Never share the entire `$work` directory: it also holds the database and operator identity.
+Keep this terminal open for [starting the broker](ARCHITECTURE.md#server). Only the service needs the raw key. Never share `$keys` or `$work` with an application. In a real deployment, keep protected owner files separate from the service and use persistent paths. For remote machines use [direct TLS](DIRECT.md), not these Unix client settings.
 
 ## Operator authentication
 
-Use standalone defaults or the broker’s `CLAVIGO_OPERATOR_FILE` in a private directory outside workload mounts. On the host, `clavigo access review` authenticates over the adjacent owner-only socket. On a [paired operator terminal](DIRECT.md#review-from-a-paired-terminal), it uses the pinned broker connection. Both ask for the operator password. Never give it to the requester or enter it on a web page.
+`clavigo access review [ID]` checks one request. On the host, use standalone defaults or the broker’s `CLAVIGO_OPERATOR_FILE`. From another machine, use a [paired operator terminal](DIRECT.md#review-from-a-paired-terminal). The password stays on the reviewing machine. Never enter it in an agent’s terminal or a web page.
 
-Select a pending request, or use `clavigo access review ID` directly. Check the client, credential, destination and operation. Nothing is approved by default.
+| Request | What to verify | Confirm |
+| --- | --- | --- |
+| Fixed GET | Account and exact URL | `approve` |
+| Scoped API | Recipient, rules, lifetime and total calls | `grant` |
+| Plaintext | The recipient may keep the value | `disclose` |
+| Signature | Trusted public key and independently reviewed file | `sign` |
 
-| Request | Positive decision in the terminal |
-| --- | --- |
-| Administrator-fixed GET | `approve` for one exact call |
-| Scoped API | `grant` for the displayed rules and limits |
-| Plaintext handoff | `disclose` only if the recipient may keep the value |
+Type `deny` to reject. Closing a review is not a denial. Pending requests normally expire in five minutes; [open reviews expire sooner](SECURITY.md#review-deadlines). Reopening invalidates the previous review. Direct TUF signing requires a different paired operator machine.
 
-Type `deny` to reject. Closing a review without deciding is not a denial.
+For browser review of API operations, explicitly configure OIDC instead of the terminal listener. Unset `CLAVIGO_OPERATOR_FILE` for that service and set `CLAVIGO_OIDC_ISSUER`, `CLAVIGO_OIDC_CLIENT_ID`, `CLAVIGO_OIDC_SUBJECT` and, for confidential clients, `CLAVIGO_OIDC_CLIENT_SECRET`. Register `http://127.0.0.1:8787/callback` for authorization code flow with PKCE. Keep `CLAVIGO_LISTEN` on loopback. Failed discovery never enables another authentication method. Signing requires terminal review.
 
-Pending requests expire after five minutes (`CLAVIGO_APPROVAL_TTL`, maximum `15m`). [Open reviews expire sooner](SECURITY.md#review-deadlines). Reopen the request if it is still pending. Replacing an explicit operator file while the broker is stopped replaces both review identities, not the vault key or password.
-
-Only OpenID Connect enables the browser listener, default `127.0.0.1:8787` (`CLAVIGO_LISTEN`). For this explicit deployment, unset `CLAVIGO_OPERATOR_FILE`. Set `CLAVIGO_OIDC_ISSUER`, `CLAVIGO_OIDC_CLIENT_ID` and `CLAVIGO_OIDC_SUBJECT` to the issuer URL, client ID and operator’s exact `sub` claim. Supply `CLAVIGO_OIDC_CLIENT_SECRET` for a confidential client. Register `http://127.0.0.1:8787/callback` for authorization code flow with PKCE. Failed discovery stops startup; it never enables password login.
-
-![OIDC review for a fixed GET: recipient, credential version, destination and the requester’s unverified reason.](figures/approval.png)
+![A fixed GET in the OIDC reviewer shows the recipient, version, destination and unverified reason.](figures/approval.png)
 
 ## Verify the build
 
-[Run the offline checks](../.github/CONTRIBUTING.md#run-the-checks). The [integration suite](../integration) builds the CLI and runs real local services. [Podman](WORKLOADS.md#start-a-process) and live provider tests are opt-in.
-
-For the live test, set `CLAVIGO_TEST_OPENAI_KEY` securely and run `go test -count=1 -run '^TestOpenAI$' ./integration -live-openai`. The test approves its own model listing. It does not run inference.
+Follow the [contributor checks](../.github/CONTRIBUTING.md#run-the-checks). On Linux with rootless Podman and `docker.io/nginxinc/nginx-unprivileged:stable-alpine` already present, run `sh integration/container.sh` for the network-isolated CLI suite and `sh integration/recovery.sh` for destructive recovery in disposable containers. Neither uses your vault. Automated terminal input is not human usability evidence.
