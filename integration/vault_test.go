@@ -49,7 +49,7 @@ func TestVaultLifecycle(t *testing.T) {
 	}
 	put := func(name, value string) {
 		t.Helper()
-		cli(`{"token":"`+value+`","other":"`+other+`"}`, true, "secrets", "put", name, "--json")
+		cli(`{"token":"`+value+`","other":"`+other+`"}`, true, "secrets", "set", name, "--json")
 	}
 	var calls atomic.Int32
 	endpoint, ca := tlsFixture(t, func(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +67,7 @@ func TestVaultLifecycle(t *testing.T) {
 	}
 	cli("", false, "secrets", "history", "absent")
 	put("openai", first)
-	cli("", true, "server", "resources", "add", "--get", "openai-models", "openai", "token", endpoint)
+	cli("", true, "resources", "add", "openai-models", "--secret", "openai", "--field", "token", "--get", endpoint)
 	const name = "providers/openai/dev"
 	cli("", true, "secrets", "move", "openai", name)
 	var info struct {
@@ -81,7 +81,7 @@ func TestVaultLifecycle(t *testing.T) {
 		t.Fatal("lost binding on move")
 	}
 	cli("", false, "secrets", "delete", name)
-	cli("missing field", false, "secrets", "put", name)
+	cli("missing field", false, "secrets", "set", name)
 
 	launch := func() deployment {
 		t.Helper()
@@ -139,7 +139,7 @@ func TestVaultLifecycle(t *testing.T) {
 	cli("", true, "vault", "backup", backup)
 	call(d, clientToken, true)
 	d.stop()
-	cli("", true, "vault", "audit")
+	cli("", true, "audit")
 	for _, p := range []string{db, backup} {
 		data, err := os.ReadFile(p)
 		if err != nil {
@@ -158,8 +158,8 @@ func TestVaultLifecycle(t *testing.T) {
 	key = recoveryKey
 	cli("", true, "vault", "restore", backup)
 	cli("", false, "vault", "restore", backup)
-	cli("", true, "server", "resources", "list")
-	blocked := exec.CommandContext(t.Context(), binary, "server", "start", "openai-models")
+	cli("", true, "resources", "list")
+	blocked := exec.CommandContext(t.Context(), binary, "serve", "openai-models")
 	blocked.Env = append(env(), "CLAVIGO_SOCKET="+filepath.Join(dir, "blocked.sock"), `CLAVIGO_CLIENTS={"build-helper":"local-test-client"}`)
 	if data, err := blocked.CombinedOutput(); err == nil || !bytes.Contains(data, []byte("restore review")) {
 		t.Fatal("restored broker did not require review")
@@ -173,9 +173,9 @@ func TestVaultLifecycle(t *testing.T) {
 		t.Fatalf("unexpected upstream calls: %d", calls.Load())
 	}
 
-	cli("", true, "server", "resources", "add", "worker", name, "other", "--disclose")
+	cli("", true, "resources", "add", "worker", "--secret", name, "--field", "other", "--borrow")
 	worker := startBroker(t, binary, other, []string{"worker"}, env()...)
-	cmd := exec.CommandContext(t.Context(), binary, "run", "--secret", "worker:APP_KEY", "--", "/bin/sh", "-c", `read -r expected && test "$APP_KEY" = "$expected" && echo matched`)
+	cmd := exec.CommandContext(t.Context(), binary, "borrow", "worker", "--env", "APP_KEY", "--", "/bin/sh", "-c", `read -r expected && test "$APP_KEY" = "$expected" && echo matched`)
 	cmd.Env = []string{"CLAVIGO_SOCKET=" + worker.socket, "CLAVIGO_CLIENT_TOKEN=" + clientToken}
 	cmd.Stdin = strings.NewReader(other + "\n")
 	out, _, err := worker.approvedCommand(t, cmd, func(link string) {
@@ -198,7 +198,7 @@ func TestVaultLifecycle(t *testing.T) {
 				Expires       string
 			}
 		}
-		line := cli("", true, "vault", "audit", "--action", action, "--json")
+		line := cli("", true, "audit", "--action", action, "--json")
 		if json.Unmarshal([]byte(line), &entry) != nil || entry.Action != action || entry.Actor != "build-helper" || !strings.HasPrefix(entry.Object, "worker/") || entry.Detail.Mode != "borrow" || entry.Detail.Version != 3 {
 			t.Fatal("missing or incorrect handoff event")
 		}
@@ -211,8 +211,8 @@ func TestVaultLifecycle(t *testing.T) {
 			t.Fatal("handoff did not match approval")
 		}
 	}
-	cli("", true, "server", "resources", "remove", "worker")
-	cli("", true, "server", "resources", "remove", "openai-models")
+	cli("", true, "resources", "remove", "worker")
+	cli("", true, "resources", "remove", "openai-models")
 	cli("", true, "secrets", "delete", name)
 	if out := cli("", true, "secrets", "list", "providers"); !strings.Contains(out, name) || !strings.Contains(out, "deleted") || !strings.Contains(out, "VERSION") {
 		t.Fatal("deleted secret not visible in list")
@@ -224,9 +224,9 @@ func TestVaultLifecycle(t *testing.T) {
 	if err := json.Unmarshal([]byte(cli("", true, "secrets", "list", "providers", "--json")), &listed); err != nil || len(listed) != 1 || listed[0].Path != name || !listed[0].Deleted {
 		t.Fatal("unexpected JSON list")
 	}
-	cli("", false, "server", "resources", "add", "worker", name, "other", "--disclose")
+	cli("", false, "resources", "add", "worker", "--secret", name, "--field", "other", "--borrow")
 	cli("", true, "secrets", "restore", name)
-	cli("", true, "server", "resources", "add", "worker", name, "other", "--disclose")
+	cli("", true, "resources", "add", "worker", "--secret", name, "--field", "other", "--borrow")
 
 	worker.stop()
 	d.stop()
@@ -260,7 +260,7 @@ func TestVaultLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(cli("", false, "server", "resources", "list"), "unsupported or unreadable vault schema") {
+	if !strings.Contains(cli("", false, "resources", "list"), "unsupported or unreadable vault schema") {
 		t.Fatal("expected schema rejection")
 	}
 	after, err := os.ReadFile(db)

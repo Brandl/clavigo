@@ -70,7 +70,7 @@ The background broker runs for up to 30 minutes. Use does not reset the clock. R
 Register a fictional CI service and a dummy key. Neither registration nor review contacts the service.
 
 ```bash
-printf %s 'disposable-example' | clavigo server resources add builds https://ci.example.com --unlock
+printf %s 'disposable-example' | clavigo resources add builds https://ci.example.com --unlock
 clavigo status
 ```
 
@@ -120,8 +120,8 @@ To make real requests, use the [terminal guide](ACCESS.md#call-an-api-from-the-t
 This optional walkthrough uses the standalone setup above. Enter a disposable OpenAI project key restricted to reading models at the hidden prompt. The only upstream call is `GET /v1/models`.
 
 ```bash
-clavigo secrets put providers/openai/dev
-clavigo server resources add --get openai-models providers/openai/dev value https://api.openai.com/v1/models
+clavigo secrets set providers/openai/dev
+clavigo resources add openai-models --secret providers/openai/dev --field value --get https://api.openai.com/v1/models
 clavigo unlock openai-models
 ```
 

@@ -39,7 +39,7 @@ func TestConsolidation(t *testing.T) {
 	}
 	offline := func(ok bool, args ...string) string {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), bin, append([]string{"secrets"}, args...)...)
+		cmd := exec.CommandContext(t.Context(), bin, args...)
 		cmd.Env = []string{"HOME=" + home, "CLAVIGO_BROKER=invalid"}
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != ok || strings.Contains(string(out), "fixture-") {
@@ -53,7 +53,7 @@ func TestConsolidation(t *testing.T) {
 			t.Fatal("missing finding", word)
 		}
 	}
-	group := []string{"consolidate", "shared/shipping", "store", "store/.env", "SHIPPING_KEY", "inventory", "inventory/.env", "TOKEN"}
+	group := []string{"secrets", "consolidate", "shared/shipping", "store", "store/.env", "SHIPPING_KEY", "inventory", "inventory/.env", "TOKEN"}
 	offline(true, group...)
 	if _, err := os.Stat("store/clavigo.toml"); !os.IsNotExist(err) {
 		t.Fatal("preview wrote a manifest")
@@ -79,8 +79,8 @@ func TestConsolidation(t *testing.T) {
 		return out
 	}
 	admin("", "init")
-	terminal("", append(append([]string{"secrets"}, group...), "--apply")...)
-	if report := terminal("", "secrets", "check", ".", "--json"); strings.Count(report, "vault_matches") != 4 {
+	terminal("", append(group, "--apply")...)
+	if report := terminal("", "scan", ".", "--compare", "--json"); strings.Count(report, "vault_matches") != 4 {
 		t.Fatal("wrong vault matches")
 	}
 	if report := terminal("", "secrets", "inspect", "shared/shipping", "--within", "."); strings.Count(report, "-> \"shared/shipping\"") != 2 {
@@ -93,7 +93,7 @@ func TestConsolidation(t *testing.T) {
 	}
 	for _, version := range []string{"one", "two"} {
 		if version == "two" {
-			admin("fixture-two", "secrets", "put", "shared/shipping")
+			admin("fixture-two", "secrets", "set", "shared/shipping")
 		}
 		for _, app := range []string{"store", "inventory"} {
 			t.Chdir(filepath.Join(root, app))
@@ -113,12 +113,12 @@ func TestConsolidation(t *testing.T) {
 	if read("clavigo.toml") != original {
 		t.Fatal("preview changed manifest")
 	}
-	terminal("", append([]string{"secrets"}, profile...)...)
+	terminal("", profile...)
 	if !strings.HasPrefix(read("clavigo.toml"), original) {
 		t.Fatal("profile replaced content")
 	}
 	offline(false, append(profile, "--preview")...)
-	if !strings.Contains(terminal("", "secrets", "check", "."), "missing or deleted") {
+	if !strings.Contains(terminal("", "scan", ".", "--compare"), "missing or deleted") {
 		t.Fatal("missing stale reference")
 	}
 }

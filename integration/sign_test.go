@@ -26,9 +26,9 @@ func signingVault(t *testing.T, bin string) ([]string, string, ed25519.PublicKey
 	dir := t.TempDir()
 	host := []string{"CLAVIGO_VAULT=" + dir + "/vault.db", "CLAVIGO_KEY_FILE=" + dir + "/key"}
 	vaultCommand(t, bin, host, "", "server", "init")
-	vaultCommand(t, bin, host, "", "secrets", "generate", "bakery/demo", "--type", "ed25519")
-	vaultCommand(t, bin, host, "", "server", "resources", "add", "--sign", "receipts", "bakery/demo", "1")
-	cmd := exec.CommandContext(t.Context(), bin, "crypto", "public-key", "bakery/demo", "1")
+	vaultCommand(t, bin, host, "", "keys", "generate", "bakery/demo", "--type", "ed25519")
+	vaultCommand(t, bin, host, "", "resources", "add", "receipts", "--key", "bakery/demo", "--version", "1", "--sign")
+	cmd := exec.CommandContext(t.Context(), bin, "keys", "public", "bakery/demo", "1")
 	cmd.Env = host
 	data, err := cmd.Output()
 	path := filepath.Join(t.TempDir(), "demo.pem")
@@ -58,7 +58,7 @@ func TestPairedSignature(t *testing.T) {
 	store := pairClient(t, ctx, bin, host, origin, ca, "store")
 	desk := pairClient(t, ctx, bin, host, origin, ca, "desk")
 	permission := func(args ...string) {
-		vaultCommand(t, bin, host, "", append([]string{"server", "machines", "permissions", "desk"}, args...)...)
+		vaultCommand(t, bin, host, "", append([]string{"machines", "permissions", "desk"}, args...)...)
 	}
 	refused := func() {
 		t.Helper()
@@ -86,7 +86,7 @@ func TestPairedSignature(t *testing.T) {
 	if err := os.WriteFile(reviewed, []byte(altered), 0600); err != nil {
 		t.Fatal(err)
 	}
-	sign := func() *exec.Cmd { return cmd(store, message, "crypto", "sign", "receipts", public) }
+	sign := func() *exec.Cmd { return cmd(store, message, "keys", "sign", "receipts", public) }
 	d := deployment{binary: bin, socket: dir + "/broker.sock", key: bearer}
 	out, diagnostic, err := d.approvedCommand(t, sign(), func(link string) {
 		if text, err := d.terminal(t, link, password, reviewed+"\nsign"); err == nil || !strings.Contains(text, "cannot confirm identical bytes") {
@@ -119,7 +119,7 @@ func TestPairedSignature(t *testing.T) {
 	}
 	permission()
 	refused()
-	operatorAudit, err := cmd(host, "", "vault", "audit", "--identity", "owner", "--json").Output()
+	operatorAudit, err := cmd(host, "", "audit", "--identity", "owner", "--json").Output()
 	if err != nil || !bytes.Contains(operatorAudit, []byte(`"subject":"desk"`)) || !bytes.Contains(operatorAudit, []byte(`"action":"review"`)) {
 		t.Fatal("missing operator device attribution")
 	}
@@ -129,12 +129,12 @@ func TestPairedSignature(t *testing.T) {
 	}
 	// Verify must not load a vault or try to contact even a configured broker.
 	verify := func(input string) error {
-		return cmd([]string{"CLAVIGO_BROKER=invalid"}, input, "crypto", "verify", public, file).Run()
+		return cmd([]string{"CLAVIGO_BROKER=invalid"}, input, "keys", "verify", public, file).Run()
 	}
 	if verify(message) != nil || verify(altered) == nil || verify(strings.TrimSuffix(message, "\n")) == nil {
 		t.Fatal("offline verification lost the byte boundary")
 	}
-	audit, err := cmd(host, "", "vault", "audit", "--identity", "store", "--json").Output()
+	audit, err := cmd(host, "", "audit", "--identity", "store", "--json").Output()
 	if err != nil || bytes.Contains(audit, []byte("bakery-test-receipt")) || bytes.Contains(audit, []byte(reviewed)) || bytes.Contains(audit, []byte(sig)) {
 		t.Fatal("unexpected audit data")
 	}
@@ -151,8 +151,8 @@ func TestPairedSignature(t *testing.T) {
 	if err != nil || json.Unmarshal(list, &access) != nil || access.Grants == nil || len(access.Grants) != 0 {
 		t.Fatal("signing created a standing grant")
 	}
-	vaultCommand(t, bin, host, "", "secrets", "rotate", "bakery/demo")
-	binding, err := cmd(host, "", "server", "resources", "inspect", "receipts").Output()
+	vaultCommand(t, bin, host, "", "keys", "rotate", "bakery/demo")
+	binding, err := cmd(host, "", "resources", "inspect", "receipts").Output()
 	if err != nil || !bytes.Contains(binding, []byte(`"version":1`)) {
 		t.Fatal("resource metadata did not preserve the bound version")
 	}
@@ -182,7 +182,7 @@ func TestUncertainSignature(t *testing.T) {
 	server := &http.Server{Handler: mux}
 	go server.Serve(listener)
 	defer server.Close()
-	cmd := exec.CommandContext(t.Context(), bin, "crypto", "sign", "receipts", public)
+	cmd := exec.CommandContext(t.Context(), bin, "keys", "sign", "receipts", public)
 	cmd.Env = []string{"CLAVIGO_SOCKET=" + socket, "CLAVIGO_CLIENT_TOKEN=" + clientToken}
 	cmd.Stdin = strings.NewReader("test order")
 	out, err := cmd.Output()
@@ -262,7 +262,7 @@ func TestSignatureCollection(t *testing.T) {
 		t.Fatal("expected exactly one collection", first, second)
 	}
 	id = approve()
-	vaultCommand(t, bin, host, "", "secrets", "revoke", "bakery/demo", "1")
+	vaultCommand(t, bin, host, "", "keys", "revoke", "bakery/demo", "1")
 	if status, _, data := post(clientToken, "/signature/"+id, ""); status != 410 || len(data) != 0 {
 		t.Fatal("signature returned after revocation")
 	}

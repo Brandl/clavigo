@@ -42,7 +42,7 @@ func requesterField(db reader, name string) (string, error) {
 func (v *vault) bindSigner(name, path, version string, restricted bool, requester string) error {
 	n, err := strconv.Atoi(version)
 	if !credential.ValidName(name) || !validPath(path) || err != nil || n < 1 || strconv.Itoa(n) != version {
-		return errors.New("usage: clavigo server resources add --sign NAME PATH VERSION or --tuf NAME PATH VERSION [--requester MACHINE]")
+		return errors.New("usage: clavigo resources add NAME --key PATH --version VERSION (--sign | --tuf [--requester MACHINE])")
 	}
 	return v.write(func(tx *sql.Tx) error {
 		var secret, field string

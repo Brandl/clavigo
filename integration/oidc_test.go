@@ -97,7 +97,7 @@ func TestOIDC(t *testing.T) {
 	provider.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "server", "start", "openai-models")
+	cmd := exec.CommandContext(ctx, binary, "serve", "openai-models")
 	cmd.Env = append(env, "CLAVIGO_LISTEN=127.0.0.1:0", "CLAVIGO_SOCKET="+d.socket+"2", `CLAVIGO_CLIENTS={"build-helper":"local-test-client"}`)
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "OIDC discovery failed") {
 		t.Fatal("expected failed discovery to stop startup")

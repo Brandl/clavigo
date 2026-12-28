@@ -67,7 +67,7 @@ func TestStandalone(t *testing.T) {
 	if out, err := command("status").Output(); err != nil || !strings.Contains(string(out), "still manage secrets") || strings.Contains(string(out), "clavigo unlock") {
 		t.Fatal("status suggested starting the broker for personal use")
 	}
-	for _, args := range [][]string{{"scan", "."}, {"access", "lost"}, {"session", "bad"}, {"secrets", "inspect"}, {"secrets", "list", "--bad"}} {
+	for _, args := range [][]string{{"secrets", "scan", "."}, {"access", "lost"}, {"session", "bad"}, {"secrets", "inspect"}, {"secrets", "list", "--bad"}} {
 		out, err := command(args...).CombinedOutput()
 		if err == nil || strings.Contains(string(out), "unlock") || strings.Contains(string(out), "password") || !strings.Contains(string(out), "clavigo") {
 			t.Fatalf("wrong recovery guidance: %v: %s", args, out)
@@ -107,8 +107,8 @@ func TestStandalone(t *testing.T) {
 	if err = os.WriteFile(keyFile, wrapped, 0600); err != nil {
 		t.Fatal(err)
 	}
-	run(bearer, "secrets", "put", "bakery/ci")
-	run("", "server", "resources", "add", "builds", "bakery/ci", endpoint)
+	run(bearer, "secrets", "set", "bakery/ci")
+	run("", "resources", "add", "builds", "--secret", "bakery/ci", "--https", endpoint)
 	backup := filepath.Join(home, "snapshot")
 	run("", "vault", "backup", backup)
 	restored := filepath.Join(home, "restored.db")
@@ -212,7 +212,7 @@ func TestStandalone(t *testing.T) {
 	stop()
 	// The short form creates both records, or neither. It never rotates a path.
 	register := func(name, value string, serve bool) (string, error) {
-		args := []string{"server", "resources", "add", name, endpoint}
+		args := []string{"resources", "add", name, endpoint}
 		if serve {
 			args = append(args, "--unlock")
 		}
@@ -252,7 +252,7 @@ func TestStandalone(t *testing.T) {
 	if _, err := register("quick", "new-disposable-bearer", true); err == nil {
 		t.Fatal("overwrote API")
 	}
-	run("", "server", "resources", "remove", "quick")
+	run("", "resources", "remove", "quick")
 	if _, err := register("quick", "new-disposable-bearer", true); err == nil || !strings.Contains(run("", "secrets", "inspect", "quick", "--json"), `"version":1`) {
 		t.Fatal("rotated an existing secret")
 	}

@@ -64,9 +64,9 @@ func TestPairedTUF(t *testing.T) {
 		}
 		policy := fmt.Sprintf(`{"repository":"bakery/store","role":%q,"until":%q%s}`, role, expires.Format(time.RFC3339), prefix)
 		check(os.WriteFile(file, []byte(policy), 0600))
-		admin("secrets", "generate", path, "--type", "ed25519", "--tuf", file)
-		admin("server", "resources", "add", "--tuf", role, path, "1", "--requester", "worker")
-		cmd := exec.CommandContext(ctx, bin, "crypto", "public-key", path, "1")
+		admin("keys", "generate", path, "--type", "ed25519", "--tuf", file)
+		admin("resources", "add", role, "--key", path, "--version", "1", "--tuf", "--requester", "worker")
+		cmd := exec.CommandContext(ctx, bin, "keys", "public", path, "1")
 		cmd.Env = host
 		data, err := cmd.Output()
 		check(err)
@@ -88,7 +88,7 @@ func TestPairedTUF(t *testing.T) {
 	anchor, err := root.ToBytes(false)
 	check(err)
 	startDirectAt(t, ctx, bin, append(host, "CLAVIGO_OPERATOR_FILE="+dir+"/operator.json"), pair, strings.TrimPrefix(origin, "https://"), roles...)
-	admin("server", "machines", "permissions", "desk", "--operator")
+	admin("machines", "permissions", "desk", "--operator")
 	d := deployment{binary: bin, key: bearer}
 	sign := func(role string, doc any) []metadata.Signature {
 		t.Helper()
@@ -96,7 +96,7 @@ func TestPairedTUF(t *testing.T) {
 		check(err)
 		file := filepath.Join(dir, "review-"+role)
 		check(os.WriteFile(file, message, 0600))
-		args := []string{"crypto", "sign", role, filepath.Join(dir, role+".pem")}
+		args := []string{"keys", "sign", role, filepath.Join(dir, role+".pem")}
 		for _, attempt := range []struct{ env, args []string }{{desk, args}, {worker, append([]string{"run", "--session", "--", bin}, args...)}} {
 			denyCtx, stop := context.WithTimeout(ctx, 4*time.Second)
 			other := exec.CommandContext(denyCtx, bin, attempt.args...)

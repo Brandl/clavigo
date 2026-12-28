@@ -23,10 +23,9 @@ func borrow(socket, name, reason string, args []string) ([]byte, error) {
 	return value, err
 }
 
-func Run(socket, spec string, args []string, report bool) error {
-	name, variable, _ := strings.Cut(spec, ":")
+func Run(socket, name, variable string, args []string, report bool) error {
 	if !credential.ValidName(name) || !credential.ValidVariable(variable) {
-		return errors.New("expected NAME:VARIABLE with a non-Clavigo environment variable")
+		return errors.New("expected a resource and a non-Clavigo environment variable")
 	}
 	binary, err := exec.LookPath(args[0])
 	if err != nil {
@@ -60,7 +59,7 @@ func Exec(binary string, args []string, values map[string][]byte, inherit func(s
 			warned = true
 		}
 		if bytes.IndexByte(value, 0) >= 0 {
-			return errors.New("environment variables cannot contain NUL; file delivery requires a local disclosure binding and clavigo secrets materialize")
+			return errors.New("environment variables cannot contain NUL; file delivery requires a local disclosure binding and clavigo borrow NAME --file PATH")
 		}
 		keep = append(keep, key+"="+string(value))
 	}

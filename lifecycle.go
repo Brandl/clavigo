@@ -63,7 +63,7 @@ func selectResources(password []byte) ([]string, error) {
 		return nil, err
 	}
 	if len(choices) == 0 {
-		return nil, errors.New("no resources; register one with clavigo server resources add NAME HTTPS_ORIGIN --unlock")
+		return nil, errors.New("no resources; register one with clavigo resources add NAME HTTPS_ORIGIN --unlock")
 	}
 	for i, c := range choices {
 		fmt.Fprintf(tty, "  %d. %s — %s\n", i+1, c.Name, c.Destination)

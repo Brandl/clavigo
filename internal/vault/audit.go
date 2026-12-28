@@ -158,7 +158,7 @@ func (d auditDetail) String() string {
 	return strings.Join(parts, " · ")
 }
 
-const auditUsage = "clavigo vault audit [--action ACTION] [--identity NAME] [--since DURATION] [--exposures] [--json]"
+const auditUsage = "clavigo audit [--action ACTION] [--identity NAME] [--since DURATION] [--exposures] [--json]"
 
 type auditFilter struct {
 	action, identity string

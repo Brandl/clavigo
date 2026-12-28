@@ -24,35 +24,32 @@ const Usage = `usage: clavigo vault backup FILE
        clavigo secrets list [PREFIX] [--json]
        clavigo secrets inspect PATH [--json | --within DIRECTORY]
        clavigo secrets history PATH [--json]
-       clavigo secrets generate PATH --type ed25519 [--tuf POLICY]
-       clavigo secrets rotate PATH [--tuf POLICY]
-       clavigo secrets retire PATH VERSION
-       clavigo secrets revoke PATH VERSION
-       clavigo crypto public-key PATH [VERSION]
-       clavigo secrets put PATH [--json] [--description TEXT]
+       clavigo keys generate PATH --type ed25519 [--tuf POLICY]
+       clavigo keys rotate PATH [--tuf POLICY]
+       clavigo keys retire PATH VERSION
+       clavigo keys revoke PATH VERSION
+       clavigo keys public PATH [VERSION]
+       clavigo secrets set PATH [--json] [--description TEXT]
        clavigo secrets move PATH NEW_PATH
        clavigo secrets rollback PATH VERSION
        clavigo secrets delete PATH
        clavigo secrets restore PATH
-       clavigo server resources add NAME HTTPS_ORIGIN [--unlock]   (create a new secret named NAME)
-       clavigo server resources add NAME PATH [FIELD] HTTPS_ORIGIN
-       clavigo server resources add --get NAME PATH FIELD HTTPS_URL
-       clavigo server resources add --sign NAME PATH VERSION
-       clavigo server resources add --tuf NAME PATH VERSION [--requester MACHINE]
-       clavigo server resources add NAME PATH FIELD --disclose
-       clavigo server resources list
-       clavigo server resources inspect NAME
-       clavigo server resources remove NAME
-       clavigo server machines approve CODE
-       clavigo server machines permissions NAME [--manage PREFIX] [--audit] [--operator]
-       clavigo server machines list
-       clavigo server machines revoke NAME
+       clavigo resources add NAME HTTPS_ORIGIN [--unlock]   (create a new secret named NAME)
+       clavigo resources add NAME --secret PATH [--field FIELD] (--https ORIGIN | --get URL | --borrow)
+       clavigo resources add NAME --key PATH --version VERSION (--sign | --tuf [--requester MACHINE])
+       clavigo resources list
+       clavigo resources inspect NAME
+       clavigo resources remove NAME
+       clavigo machines approve CODE
+       clavigo machines permissions NAME [--manage PREFIX] [--audit] [--operator]
+       clavigo machines list
+       clavigo machines revoke NAME
        clavigo access grant NAME SUBJECT --allow 'METHOD /path' [--duration TIME] [--uses N] [--follow-rotation]
        clavigo access grant --borrow MACHINE DIRECTORY [--session ID] [--profile NAME] [--duration TIME] [--uses N] [--follow-rotation] VARIABLE=PATH ...
        clavigo access list --all
        clavigo access revoke ID
-       clavigo access sessions list
-       clavigo access sessions end ID`
+       clavigo sessions list
+       clavigo sessions end ID`
 
 func Manage(args []string) error {
 	if len(args) < 2 {
@@ -65,9 +62,8 @@ func Manage(args []string) error {
 	if group == "vault" && action == "restore" && len(rest) == 1 {
 		return restoreVault(rest[0])
 	}
-	managed := group == "secrets" && (action == "generate" || action == "rotate" || action == "retire" || action == "revoke")
 	var q Request
-	if group == "secrets" && !managed {
+	if group == "secrets" {
 		var err error
 		q, err = secretArgs(args[1:])
 		if err != nil {
@@ -82,11 +78,11 @@ func Manage(args []string) error {
 		return err
 	}
 	defer v.db.Close()
-	if managed {
+	if group == "keys" {
+		if action == "public" {
+			return v.publicKey(os.Stdout, rest)
+		}
 		return v.manageKey(action, rest)
-	}
-	if group == "crypto" && action == "public-key" {
-		return v.publicKey(os.Stdout, rest)
 	}
 	if group == "secrets" {
 		if err := q.input(); err != nil {
@@ -162,24 +158,53 @@ func (v *vault) command(group, action string, args []string) error {
 			}
 			_, err := fmt.Println(line)
 			return err
-		case action == "add" && n == 4 && (args[0] == "--sign" || args[0] == "--tuf"):
-			return v.bindSigner(args[1], args[2], args[3], args[0] == "--tuf", "")
-		case action == "add" && n == 6 && args[0] == "--tuf" && args[4] == "--requester" && args[5] != "":
-			return v.bindSigner(args[1], args[2], args[3], true, args[5])
-		case action == "add" && n == 5 && args[0] == "--get" && args[4] != "--disclose":
-			return v.bind(args[1], args[2], args[3], args[4], false)
-		case action == "add" && n == 2:
-			return v.createAPI(args[0], args[1])
-		case action == "add" && n == 3:
-			return v.bind(args[0], args[1], "value", args[2], true)
-		case action == "add" && n == 4:
-			return v.bind(args[0], args[1], args[2], args[3], args[3] != "--disclose")
+		case action == "add":
+			return v.addResource(args)
 		case action == "remove" && n == 1:
 			return v.unbind(args[0])
 		}
 
 	}
 	return errors.New(Usage)
+}
+
+func (v *vault) addResource(args []string) error {
+	invalid := errors.New("choose one resource type; see clavigo resources add --help")
+	if len(args) < 2 || !credential.ValidName(args[0]) {
+		return invalid
+	}
+	name := args[0]
+	if len(args) == 2 && credential.ValidOrigin(args[1]) {
+		return v.createAPI(name, args[1])
+	}
+	if len(args) < 4 {
+		return invalid
+	}
+	path, opts := args[2], args[3:]
+	switch args[1] {
+	case "--key":
+		if len(opts) < 3 || opts[0] != "--version" {
+			return invalid
+		}
+		if len(opts) == 3 && (opts[2] == "--sign" || opts[2] == "--tuf") {
+			return v.bindSigner(name, path, opts[1], opts[2] == "--tuf", "")
+		}
+		if len(opts) == 5 && opts[2] == "--tuf" && opts[3] == "--requester" && opts[4] != "" {
+			return v.bindSigner(name, path, opts[1], true, opts[4])
+		}
+	case "--secret":
+		field := "value"
+		if len(opts) >= 2 && opts[0] == "--field" {
+			field, opts = opts[1], opts[2:]
+		}
+		if len(opts) == 1 && opts[0] == "--borrow" {
+			return v.bind(name, path, field, credential.Disclosure, false)
+		}
+		if len(opts) == 2 && (opts[0] == "--https" || opts[0] == "--get") && opts[1] != credential.Disclosure {
+			return v.bind(name, path, field, opts[1], opts[0] == "--https")
+		}
+	}
+	return invalid
 }
 
 func readValue(label string) ([]byte, error) {
@@ -235,11 +260,11 @@ func secretArgs(args []string) (Request, error) {
 		return q, nil
 	case (q.Action == "delete" || q.Action == "restore") && len(args) == 0:
 		return q, nil
-	case q.Action != "put":
+	case q.Action != "set":
 		return q, errors.New("unknown secrets command or arguments; see clavigo secrets --help")
 	}
 
-	flags := flag.NewFlagSet("put", flag.ContinueOnError)
+	flags := flag.NewFlagSet("set", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	multi := flags.Bool("json", false, "")
 	var description *string
@@ -252,7 +277,7 @@ func secretArgs(args []string) (Request, error) {
 }
 
 func (q *Request) input() error {
-	if q.Action != "put" {
+	if q.Action != "set" {
 		return nil
 	}
 	var err error
@@ -265,7 +290,7 @@ func (v *vault) mutate(tx *sql.Tx, q Request, actor string) error {
 		return errors.New("invalid secret path")
 	}
 	switch q.Action {
-	case "put":
+	case "set":
 		if len(q.Data) == 0 || len(q.Data) > 65536 {
 			return errors.New("expected 1 to 65536 bytes")
 		}

@@ -42,9 +42,9 @@ func setupBuilds(t *testing.T, origin string) {
 		old := os.Stdin
 		os.Stdin = input
 		defer func() { os.Stdin = old }()
-		admin("secrets", "put", "bakery/ci")
+		admin("secrets", "set", "bakery/ci")
 	}()
-	admin("resources", "add", "builds", "bakery/ci", "value", origin)
+	admin("resources", "add", "builds", "--secret", "bakery/ci", "--field", "value", "--https", origin)
 }
 
 // Exercise the operation boundary without constructing an inbound HTTP request.

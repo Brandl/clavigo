@@ -22,7 +22,7 @@ var podmanImage = flag.String("podman-image", "", "local image with /bin/sh and 
 func TestWorkload(t *testing.T) {
 	const secret = "disposable value with spaces\n"
 	binary := build(t)
-	env := fixedVault(t, binary, "example", "--disclose", secret)
+	env := fixedVault(t, binary, "example", "--borrow", secret)
 	db := strings.TrimPrefix(env[0], "CLAVIGO_VAULT=")
 	if err := os.WriteFile(filepath.Join(filepath.Dir(db), "audit.toml"), []byte(`commands = "redacted"`), 0600); err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestWorkload(t *testing.T) {
 	if out, err := client("access", "request", "example", "--allow", "GET /example").CombinedOutput(); err == nil || !strings.Contains(string(out), "404") {
 		t.Fatal("request command accepted disclosure resource")
 	}
-	args := []string{"run", "--secret", "example:APP_KEY", "--", "/bin/sh", "-c", `test -z "${CLAVIGO_CLIENT_TOKEN_FILE+x}${CLAVIGO_SOCKET+x}" || exit 2; printf %s "$APP_KEY" | sha256sum; exit 23`}
+	args := []string{"borrow", "example", "--env", "APP_KEY", "--", "/bin/sh", "-c", `test -z "${CLAVIGO_CLIENT_TOKEN_FILE+x}${CLAVIGO_SOCKET+x}" || exit 2; printf %s "$APP_KEY" | sha256sum; exit 23`}
 	check := func(cmd *exec.Cmd) {
 		t.Helper()
 		out, diagnostic, err := d.approvedCommand(t, cmd, decide("disclose"))
@@ -65,7 +65,7 @@ func TestWorkload(t *testing.T) {
 		t.Fatal("expected denial before launching child")
 	}
 	check(client(args...))
-	reported := append([]string{"run", "--secret", "example:APP_KEY", "--report-command"}, args[3:]...)
+	reported := append([]string{"borrow", "example", "--env", "APP_KEY", "--report-command"}, args[4:]...)
 	check(client(append(reported, "--key="+secret)...))
 
 	t.Run("untrusted command report", func(t *testing.T) {
@@ -89,7 +89,7 @@ func TestWorkload(t *testing.T) {
 		link := post("/disclosures/example", "", http.StatusCreated)
 		d.review(t, link, "disclose")
 		post("/collect/"+strings.TrimPrefix(link, "/approve/"), "tool\x00--token="+clientToken+"\x00"+secret+"\x00forged\nline", http.StatusOK)
-		cmd := exec.CommandContext(t.Context(), binary, "vault", "audit", "--action", "spend", "--json")
+		cmd := exec.CommandContext(t.Context(), binary, "audit", "--action", "spend", "--json")
 		cmd.Env = env
 		data, err := cmd.Output()
 		log := string(data)
@@ -105,7 +105,7 @@ func TestWorkload(t *testing.T) {
 		}
 		defer os.RemoveAll(dir)
 		target := filepath.Join(dir, "credential")
-		cmd := func() *exec.Cmd { return client("secrets", "materialize", "example", target) }
+		cmd := func() *exec.Cmd { return client("borrow", "example", "--file", target) }
 		if _, _, err := d.approvedCommand(t, cmd(), decide("disclose")); err != nil {
 			t.Fatal(err)
 		}
@@ -122,7 +122,7 @@ func TestWorkload(t *testing.T) {
 		}
 		var fs unix.Statfs_t
 		if unix.Statfs("/var/tmp", &fs) == nil && fs.Type != unix.TMPFS_MAGIC {
-			if out, err := client("secrets", "materialize", "example", "/var/tmp/clavigo-test").CombinedOutput(); err == nil || !strings.Contains(string(out), "tmpfs") {
+			if out, err := client("borrow", "example", "--file", "/var/tmp/clavigo-test").CombinedOutput(); err == nil || !strings.Contains(string(out), "tmpfs") {
 				t.Fatal("accepted disk-backed output")
 			}
 		}

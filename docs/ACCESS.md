@@ -11,12 +11,12 @@ An administrator binds a credential to an HTTPS origin. A client proposes the op
 Start with [standalone setup](README.md#standalone-setup) or an explicitly configured [vault](VAULT.md). Substitute a trusted CI service for the example origin. If you finished the account-free walkthrough, run `clavigo lock` and choose a different name for the real service. Unbinding a resource does not remove its secret. Use a distinct random token for each client. To share access across clients or restrict it to a project, configure [sessions and membership](SESSIONS.md).
 
 ```bash
-clavigo server resources add builds https://ci.example.com --unlock
+clavigo resources add builds https://ci.example.com --unlock
 ```
 
-Enter a new bearer token at the hidden prompt. This stores it at `builds` and creates the API in the same transaction. An existing resource or secret, including a deleted secret, blocks creation. To reuse an existing credential instead, run `clavigo server resources add builds projects/website/ci https://ci.example.com` then `clavigo unlock builds`. Add a field name before the URL if the value is not in `value`.
+Enter a new bearer token at the hidden prompt. This stores it at `builds` and creates the API in the same transaction. An existing resource or secret, including a deleted secret, blocks creation. To reuse an existing credential instead, run `clavigo resources add builds --secret projects/website/ci --https https://ci.example.com` then `clavigo unlock builds`. Add a field name before the URL if the value is not in `value`.
 
-These examples use standalone mode. Run `clavigo lock` before changing the served resource list. For [explicit deployments](README.md#broker-settings) omit `--unlock` when registering. Use `clavigo server start NAME [NAME ...]` instead of `unlock`.
+These examples use standalone mode. Run `clavigo lock` before changing the served resource list. For [explicit deployments](README.md#broker-settings) omit `--unlock` when registering. Use `clavigo serve NAME [NAME ...]` instead of `unlock`.
 
 An origin is `https://host[:port]` with **no trailing slash, path, query or fragment**. The field must contain a valid bearer token. Registration grants nothing. A client can now [propose rules](#let-the-agent-propose-a-scope) for that origin.
 
@@ -28,7 +28,7 @@ If the client must **only** be able to request service health, use a fixed bindi
 
 ```bash
 clavigo lock
-clavigo server resources add --get health builds value https://ci.example.com/status
+clavigo resources add health --secret builds --field value --get https://ci.example.com/status
 clavigo unlock health
 ```
 
@@ -74,7 +74,7 @@ Suppose a script needs to read CI runs and publish reports. With `builds` alread
 
 ```bash
 clavigo lock
-clavigo server resources add publishing https://reports.example.com
+clavigo resources add publishing https://reports.example.com
 CLAVIGO_PROXY_LISTEN=127.0.0.1:8788 clavigo unlock builds publishing
 ```
 

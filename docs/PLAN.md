@@ -50,9 +50,9 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
 
 - [x] ~~Generate typed Ed25519 keys inside the vault and migrate schemas 3 and 4 through `clavigo update`.~~ (1a77f4b)
   - [x] ~~Exclude managed keys from ordinary disclosure and mutation, and document software custody limits.~~ (1a77f4b)
-  - [x] ~~Support versioned `crypto public-key` export, rotation, retirement and revocation.~~ (1a77f4b)
+  - [x] ~~Support versioned `keys public` export, rotation, retirement and revocation.~~ (1a77f4b)
   - [ ] Prevent stale recovery snapshots from restoring signing authority. Test reconciliation against independent revocation records.
-- [x] ~~Add `crypto sign` and `crypto verify`. Keep permissions and operator review under `access`.~~ (522faca)
+- [x] ~~Add `keys sign` and `keys verify`. Keep permissions and operator review under `access`.~~ (522faca)
   - [x] ~~Bind each approval to one detached signature, exact payload, key version and recipient. Reject substitutions, expired decisions and replay.~~ (522faca)
   - [x] ~~Compare an independently supplied file during terminal review. Verify offline and record the decision and use without storing the payload in audit metadata.~~ (522faca)
 - [x] ~~Keep restricted keys out of generic detached signing. Check repository, TUF role, increasing version, deadline and allowed target names before signing canonical metadata. Verify all three roles with a stock updater.~~ (aec9bfc)

@@ -12,7 +12,7 @@ This guide follows that request through the working broker. The CLI can use a lo
 
 ## Standalone or server
 
-Choose **standalone** for your own projects. Choose **server** when a service manager should control the broker’s lifetime or clients need separate identities. Both support the same Unix socket protocol and approval rules. `server start` needs explicit TLS settings to listen on the network. A separate process alone does not isolate a client.
+Choose **standalone** for your own projects. Choose **server** when a service manager should control the broker’s lifetime or clients need separate identities. Both support the same Unix socket protocol and approval rules. `serve` needs explicit TLS settings to listen on the network. A separate process alone does not isolate a client.
 
 The examples below are alternatives. Start with `clavigo` on your `PATH` and no `CLAVIGO_*` settings. They use a fictional CI service and stop before sending an upstream request.
 
@@ -21,7 +21,7 @@ The examples below are alternatives. Start with `clavigo` on your `PATH` and no 
 Run `clavigo init` once. It creates a password-protected vault, operator identity and client `local` under `~/.clavigo`. [Importing a `.env` file and launching a trusted app](VAULT.md#replace-a-dotenv-file) require no broker. For API access, register a disposable credential and start the broker:
 
 ```bash
-printf %s 'disposable-example' | clavigo server resources add builds https://ci.example.com --unlock
+printf %s 'disposable-example' | clavigo resources add builds https://ci.example.com --unlock
 clavigo status
 ```
 
@@ -34,9 +34,9 @@ Check that `builds` is listed. The broker runs in the background for at most 30 
 In that same shell, register the resource, print the temporary directory path (not the token) and start the foreground process:
 
 ```bash
-printf %s 'disposable-example' | clavigo server resources add builds https://ci.example.com
+printf %s 'disposable-example' | clavigo resources add builds https://ci.example.com
 printf 'Demo directory: %s\n' "$work"
-clavigo server start builds
+clavigo serve builds
 ```
 
 **Client terminal.** For this exercise, open a clean terminal under the same trusted account. Enter the printed directory path when prompted. The client needs only its own token file and the broker socket:
@@ -59,7 +59,7 @@ read -r work
 export CLAVIGO_OPERATOR_FILE="$work/operator.json"
 ```
 
-After [verifying access](#verify-access), press Ctrl-C in the broker terminal. To restart, rerun `clavigo server start builds` there. For a managed installation, use persistent private paths and have the service manager start and stop that foreground command, not `unlock` or `lock`. Keep the vault, key, client map and operator files outside the client’s reach. [Separate the client’s mounts](WORKLOADS.md#start-a-process) before testing an untrusted workload.
+After [verifying access](#verify-access), press Ctrl-C in the broker terminal. To restart, rerun `clavigo serve builds` there. For a managed installation, use persistent private paths and have the service manager start and stop that foreground command, not `unlock` or `lock`. Keep the vault, key, client map and operator files outside the client’s reach. [Separate the client’s mounts](WORKLOADS.md#start-a-process) before testing an untrusted workload.
 
 ### Direct vault clients
 
@@ -91,7 +91,7 @@ For an explicitly managed process, set `CLAVIGO_BROKER` and `CLAVIGO_CLIENT_TOKE
 
 Check `broker` and `identity` before [requesting access](#verify-access). The operator still reviews on the broker host. `clavigo curl` takes the **provider URL**, not the gateway URL. `run --session` and `shell` pass the selected gateway and a temporary token to the child. No proxy environment variables, redirects or fallback broker are used.
 
-This connection supports API operations only. It cannot import a project, administer the vault, approve requests or deliver plaintext via `run --secret` or `secrets materialize`. Closing a shell does not remove a saved connection. To forget it, remove only `~/.clavigo/connection.toml` and use `rmdir ~/.clavigo` if empty. This neither deletes the token file nor revokes the token or standing grants.
+This connection supports API operations only. It cannot import a project, administer the vault, approve requests or deliver plaintext via `borrow` or `borrow --file`. Closing a shell does not remove a saved connection. To forget it, remove only `~/.clavigo/connection.toml` and use `rmdir ~/.clavigo` if empty. This neither deletes the token file nor revokes the token or standing grants.
 
 ### Enroll a client at the gateway
 

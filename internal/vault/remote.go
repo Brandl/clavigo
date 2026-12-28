@@ -29,7 +29,7 @@ func Management(args []string) (Request, error) {
 		return Request{Action: "audit", Filters: args[2:]}, err
 	}
 	if len(args) < 2 || args[0] != "secrets" {
-		return Request{}, errors.New("only secrets and vault audit are available remotely")
+		return Request{}, errors.New("only secrets and audit are available remotely")
 	}
 	q, err := secretArgs(args[1:])
 	if err != nil {

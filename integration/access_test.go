@@ -53,8 +53,8 @@ func TestScopedAPI(t *testing.T) {
 		return string(out)
 	}
 	admin("", "server", "init")
-	admin(key, "secrets", "put", "builds")
-	admin("", "server", "resources", "add", "ci", "builds", "value", strings.TrimSuffix(endpoint, "/v1/models"))
+	admin(key, "secrets", "set", "builds")
+	admin("", "resources", "add", "ci", "--secret", "builds", "--field", "value", "--https", strings.TrimSuffix(endpoint, "/v1/models"))
 	launch := func() deployment { return startBroker(t, binary, key, []string{"ci"}, append(env, ca)...) }
 	d := launch()
 	command := func(token string, args ...string) *exec.Cmd {
@@ -138,7 +138,7 @@ func TestScopedAPI(t *testing.T) {
 	call("GET", "/build/42/jobs", "", false)
 	grant("30m", "5", false)
 	grant("permanent", "unlimited", true)
-	admin(key+"-new", "secrets", "put", "builds")
+	admin(key+"-new", "secrets", "set", "builds")
 	rotated.Store(true)
 	grants := admin("", "access", "list", "--all")
 	match := regexp.MustCompile(`"id":"([^"]+)"`).FindStringSubmatch(grants)

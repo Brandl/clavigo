@@ -22,7 +22,7 @@ Schema 9 adds [purpose-restricted signing keys](VAULT.md#restrict-a-disposable-k
 
 Schema 7 keeps existing paired machines. When sharing a vault, start all configured gateway and Unix brokers before enabling pairing after upgrade. Their client names are permanently reserved on startup; the vault cannot discover offline configurations.
 
-Schema 6 replaces manual direct enrollment. If `clavigo server machines list` on schema 4 or 5 shows active machines, plan their replacement before upgrading. The update refuses to import them. With the original executable, review existing access and explicitly revoke each with `clavigo server machines revoke NAME`. This removes its sessions and personal grants. Retired names remain reserved. After upgrading, remove `CLAVIGO_CLIENTS` and `CLAVIGO_CONTEXTS` from the direct service, [pair fresh names](DIRECT.md) and review permissions anew. Do not remove these settings from unrelated gateway deployments.
+Schema 6 replaces manual direct enrollment. If `clavigo machines list` on schema 4 or 5 shows active machines, plan their replacement before upgrading. The update refuses to import them. With the original executable, review existing access and explicitly revoke each with `clavigo machines revoke NAME`. This removes its sessions and personal grants. Retired names remain reserved. After upgrading, remove `CLAVIGO_CLIENTS` and `CLAVIGO_CONTEXTS` from the direct service, [pair fresh names](DIRECT.md) and review permissions anew. Do not remove these settings from unrelated gateway deployments.
 
 Use the new binary on the vault host:
 
@@ -46,7 +46,7 @@ Choose a published prerelease from [GitHub Releases](https://github.com/Brandl/c
 | macOS, Intel | `darwin_amd64.tar.gz` |
 | macOS, Apple silicon | `darwin_arm64.tar.gz` |
 
-Windows is not supported. `clavigo secrets materialize` requires Linux tmpfs. The macOS builds are not signed with an Apple Developer ID or notarized. If Gatekeeper blocks a build, build from reviewed source rather than disabling platform protections.
+Windows is not supported. `clavigo borrow --file` requires Linux tmpfs. The macOS builds are not signed with an Apple Developer ID or notarized. If Gatekeeper blocks a build, build from reviewed source rather than disabling platform protections.
 
 ## Verify before running
 

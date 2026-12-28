@@ -63,7 +63,7 @@ func TestDecisionBoundary(t *testing.T) {
 
 func TestReviewFreshness(t *testing.T) {
 	setupBuilds(t, "https://ci.example.com")
-	if err := vault.Manage([]string{"resources", "add", "sdk", "bakery/ci", "value", "--disclose"}); err != nil {
+	if err := vault.Manage([]string{"resources", "add", "sdk", "--secret", "bakery/ci", "--borrow"}); err != nil {
 		t.Fatal(err)
 	}
 	synctest.Test(t, func(t *testing.T) {

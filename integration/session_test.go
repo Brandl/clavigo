@@ -42,8 +42,8 @@ func TestSessionAccess(t *testing.T) {
 		return string(out)
 	}
 	admin("", "server", "init")
-	admin(key, "secrets", "put", "ci")
-	admin("", "server", "resources", "add", "builds", "ci", "value", strings.TrimSuffix(endpoint, "/v1/models"))
+	admin(key, "secrets", "set", "ci")
+	admin("", "resources", "add", "builds", "--secret", "ci", "--field", "value", "--https", strings.TrimSuffix(endpoint, "/v1/models"))
 	for subject, path := range map[string]string{"global": "/status", "machine:desk": "/packages", "project:bakery": "/runs", "project:bakery,machine:desk,workload:assistant": "/jobs", "identity:builder": "/private"} {
 		admin("", "access", "grant", "builds", subject, "--duration", "permanent", "--uses", "unlimited", "--allow", "GET "+path)
 	}
@@ -142,7 +142,7 @@ func TestSessionAccess(t *testing.T) {
 		t.Fatal("session approval not usable")
 	}
 	check(command("client-one", "/bin/sh", "-c", get+"get /temporary"), false)
-	if admin("", "access", "sessions", "list") != "" || strings.Contains(admin("", "access", "list", "--all"), "/temporary") || calls.Load() != 5 {
+	if admin("", "sessions", "list") != "" || strings.Contains(admin("", "access", "list", "--all"), "/temporary") || calls.Load() != 5 {
 		t.Fatal("incorrect session cleanup or upstream count")
 	}
 }

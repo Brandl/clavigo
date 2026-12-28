@@ -15,7 +15,7 @@ These examples apply to **scoped API resources**. Fixed GETs use the same HTTP i
 In a fresh shell, build the binary and follow [Broker settings](README.md#broker-settings) for a disposable explicit configuration instead of standalone setup. Use the fresh vault so earlier approvals don’t affect the comparison. Register a fictional API and assign the `build-helper` client to both projects. Set membership on the broker, never in the checkout.
 
 ```bash
-printf %s 'disposable-example' | clavigo server resources add builds https://ci.example.com
+printf %s 'disposable-example' | clavigo resources add builds https://ci.example.com
 export CLAVIGO_CONTEXTS='{
   "build-helper": {
     "machine": "dev-box",
@@ -34,7 +34,7 @@ These subject grants apply to client socket and gateway identities only. [Paired
 ```bash
 clavigo access grant builds machine:dev-box --duration permanent --uses unlimited --allow 'GET /status'
 clavigo access grant builds project:bakery --duration permanent --uses unlimited --allow 'GET /bakery/runs'
-clavigo server start builds &
+clavigo serve builds &
 broker=$!
 printf 'Operator terminal: CLAVIGO_OPERATOR_FILE=%q ./clavigo access review\n' "$CLAVIGO_OPERATOR_FILE"
 ```
@@ -120,13 +120,13 @@ The operator sees the session as the recipient. Approvals requested inside **any
 
 ## End or revoke access
 
-- `clavigo access sessions list` and `clavigo access sessions end ID` inspect and end sessions on the vault host. Ending one removes its own grants without consuming or revoking shared permissions.
+- `clavigo sessions list` and `clavigo sessions end ID` inspect and end sessions on the vault host. Ending one removes its own grants without consuming or revoking shared permissions.
 - `clavigo access list --all` and `clavigo access revoke ID` manage grants. The next call rechecks access, including in an already running process. A different matching grant may still authorize it.
 - Sessions default to one hour, with a minimum of one second and a maximum of 24 hours. Normal launcher exit requests cleanup. A crashed launcher can leave a session usable until expiry or administrative termination. A restart preserves sessions subject to the original parent configuration; backup recovery does not. In standalone mode the broker’s 30-minute lifetime is independent of the session. A one-hour session cannot make calls while the broker is locked.
 - Expiry and revocation block new calls. They do not kill processes, cancel calls already dispatched or recall data.
 
 **A session is not an OS sandbox.** The launcher replaces `CLAVIGO_*` settings with a socket and a short-lived session token. Other environment variables, files, mounts and same-user process access can still expose credentials. A child token cannot create another session, but a process that obtains the parent token can. Run untrusted agents under separate OS controls.
 
-Stop the example broker from the parent shell with `kill "$broker"; wait "$broker"`. Remove the two disposable directories from Broker settings. For [plaintext delivery](WORKLOADS.md), `clavigo run --secret` is a separate command: it gives the application the upstream credential, not a session token.
+Stop the example broker from the parent shell with `kill "$broker"; wait "$broker"`. Remove the two disposable directories from Broker settings. For [plaintext delivery](WORKLOADS.md), `clavigo borrow` is a separate command: it gives the application the upstream credential, not a session token.
 
 To verify these boundaries locally, run `CGO_ENABLED=0 GOPROXY=off go test -count=1 -run '^TestSessionAccess$' ./integration` after `go mod download`.

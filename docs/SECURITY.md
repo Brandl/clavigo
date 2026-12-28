@@ -37,7 +37,7 @@ An OIDC approval link can appear in history or a notification preview. Opening t
 
 ## Pair only known machines
 
-Authenticate the requesting person and compare the code over a channel you trust. A name is a client claim. The code selects a waiting TLS connection, not a login or a transferable credential. `server machines approve` requires vault host administration, not just possession of the code. Compare the machine name and certificate fingerprint before typing `pair` on the host terminal. Restrict network reachability: the broker allows 32 simultaneous requests and reserves up to 256 codes per five-minute window per vault. A reachable client can exhaust those limits.
+Authenticate the requesting person and compare the code over a channel you trust. A name is a client claim. The code selects a waiting TLS connection, not a login or a transferable credential. `machines approve` requires vault host administration, not just possession of the code. Compare the machine name and certificate fingerprint before typing `pair` on the host terminal. Restrict network reachability: the broker allows 32 simultaneous requests and reserves up to 256 codes per five-minute window per vault. A reachable client can exhaust those limits.
 
 Pairing does not use or enroll a YubiKey, authenticate an operator, confer administrative access or involve an offline signing root. Protect the host administrator account independently. Host administration with the database and unlock key is not a second-person review.
 
@@ -71,12 +71,12 @@ Treat `clavigo.toml` like code. A checkout can request unexpected paths or chang
 
 ## What standalone locking protects
 
-`clavigo server resources add NAME HTTPS_ORIGIN --unlock` uses one password entry for registration and startup in one invocation. It does not cache authentication for later commands or grant access. The same standalone lifecycle applies as for `clavigo unlock`, which starts a detached process with a 30-minute lifetime. The broker holds key material in memory. The [lease file](../lifecycle.go) contains names and a deadline, not credentials. `clavigo lock` waits for that process to relinquish the standalone directory. It does not lock other brokers, revoke grants, end sessions or recall plaintext. It also does not prevent an administrator who knows the password from reopening the vault. Interrupted requests may already have spent a use. A process with control of the same OS account can interfere with the broker. For untrusted workloads, use a separately administered account and expose only the client interface.
+`clavigo resources add NAME HTTPS_ORIGIN --unlock` uses one password entry for registration and startup in one invocation. It does not cache authentication for later commands or grant access. The same standalone lifecycle applies as for `clavigo unlock`, which starts a detached process with a 30-minute lifetime. The broker holds key material in memory. The [lease file](../lifecycle.go) contains names and a deadline, not credentials. `clavigo lock` waits for that process to relinquish the standalone directory. It does not lock other brokers, revoke grants, end sessions or recall plaintext. It also does not prevent an administrator who knows the password from reopening the vault. Interrupted requests may already have spent a use. A process with control of the same OS account can interfere with the broker. For untrusted workloads, use a separately administered account and expose only the client interface.
 
 | If you need to… | Do this |
 | --- | --- |
 | Stop the standalone broker temporarily | `clavigo lock`, then check `clavigo status` |
-| End a child’s context | `clavigo access sessions end ID` on the vault host |
+| End a child’s context | `clavigo sessions end ID` on the vault host |
 | Withdraw one HTTP grant | `clavigo access revoke ID`, then check for other matching grants |
 | Invalidate a copied credential | Revoke or rotate it at the upstream provider |
 

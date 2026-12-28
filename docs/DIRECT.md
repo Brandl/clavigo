@@ -8,7 +8,7 @@ Use disposable credentials. Use a fresh vault with the current schema. It is **n
 
 ```text
 store ─────── TLS 1.3, store certificate + store token ──────┐
-                                                           ├─ clavigo server start ─ vault
+                                                           ├─ clavigo serve ─ vault
 inventory ── TLS 1.3, inventory certificate + own token ────┘                    ↑
                                                                     host operator
 ```
@@ -20,7 +20,7 @@ Unlike the [API gateway](ARCHITECTURE.md#remote-api-clients), this listener term
 ```sh
 export CLAVIGO_TLS_LISTEN=10.10.0.5:8443
 export CLAVIGO_TLS_FILE=/keys/server.pem
-clavigo server start
+clavigo serve
 ```
 
 Leave `CLAVIGO_CLIENTS`, `CLAVIGO_CONTEXTS`, the client socket and application proxy unset. With no resource names this serves projects only. To serve registered APIs or [detached signing resources](VAULT.md#sign-a-test-receipt-without-sharing-the-key) too, supply their names and configure [operator review](ARCHITECTURE.md#server). Signing requires terminal review, either on the host or on a paired operator machine.
@@ -36,10 +36,10 @@ Check the displayed short hostname and leave the command running. If the name is
 **Administrator terminal on the vault host.** Set the same `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` paths here; a new shell does not inherit the broker terminal's exports. Verify who requested pairing. Use the actual code once, not this example:
 
 ```sh
-clavigo server machines approve 482-719
+clavigo machines approve 482-719
 ```
 
-Compare the displayed machine name and full certificate fingerprint with the workstation over a trusted channel **before typing `pair`**. Anything else cancels this review without approving the request. Only the original connection can finish. If interrupted after approval, check `clavigo server machines list` and revoke any unexpected or incomplete enrollment before starting again.
+Compare the displayed machine name and full certificate fingerprint with the workstation over a trusted channel **before typing `pair`**. Anything else cancels this review without approving the request. Only the original connection can finish. If interrupted after approval, check `clavigo machines list` and revoke any unexpected or incomplete enrollment before starting again.
 
 **Workstation terminal.** After `Connected`, verify the identity, `enrolled: true` and an empty grant list. Repeat pairing independently for the second workstation. The examples below use `store` and `inventory`.
 
@@ -57,13 +57,13 @@ Pairing grants no secret, management, audit or signing access. It does not authe
 The store machine needs to import and rotate the shipping credential. In the administrator terminal, grant only that prefix:
 
 ```sh
-clavigo server machines permissions store --manage shared/shipping
+clavigo machines permissions store --manage shared/shipping
 ```
 
 On the store machine, from `/work/store`, import a file containing just `SHIPPING_KEY`. Share only `clavigo.toml` with `/work/inventory`.
 
 ```sh
-clavigo secrets import shared/shipping .env
+clavigo import shared/shipping .env
 clavigo secrets list
 clavigo secrets inspect shared/shipping/SHIPPING_KEY
 ```
@@ -79,7 +79,7 @@ clavigo access grant --borrow inventory /work/inventory --duration 1h --uses 10 
   SHIPPING_KEY=shared/shipping/SHIPPING_KEY
 ```
 
-On each workstation run `clavigo access list` then `clavigo run -- npm start`. Rotate on the store machine with `clavigo secrets put shared/shipping/SHIPPING_KEY`. Check `clavigo secrets history shared/shipping/SHIPPING_KEY`. Restart both applications. Running processes retain previous values.
+On each workstation run `clavigo access list` then `clavigo run -- npm start`. Rotate on the store machine with `clavigo secrets set shared/shipping/SHIPPING_KEY`. Check `clavigo secrets history shared/shipping/SHIPPING_KEY`. Restart both applications. Running processes retain previous values.
 
 - Use `--profile NAME` on the grant and launch for a named profile. Specify every `VARIABLE=PATH` in one grant. Changes require a new approval. Moving or deleting a referenced secret removes the grant. Only the `value` field is delivered, up to 256 variables and 64 KiB of values combined.
 - `--duration permanent --uses unlimited` permits repeated handoffs until revocation. Without `--follow-rotation`, changing any version invalidates the grant. With it, replacements **and rollbacks** are eligible.
@@ -88,16 +88,16 @@ On each workstation run `clavigo access list` then `clavigo run -- npm start`. R
 
 ## Investigate and revoke
 
-Use `clavigo access list --all` and `clavigo access revoke ID` on the host. `clavigo server machines revoke inventory` blocks subsequent authentication and removes its sessions and project grants. A retired name and certificate cannot be enrolled again in that vault. Provision a new identity before certificate expiry. Rotate provider credentials if a recipient may have retained them.
+Use `clavigo access list --all` and `clavigo access revoke ID` on the host. `clavigo machines revoke inventory` blocks subsequent authentication and removes its sessions and project grants. A retired name and certificate cannot be enrolled again in that vault. Provision a new identity before certificate expiry. Rotate provider credentials if a recipient may have retained them.
 
 ```sh
-clavigo vault audit --identity inventory --action disclose --since 24h --json
-clavigo vault audit --exposures
+clavigo audit --identity inventory --action disclose --since 24h --json
+clavigo audit --exposures
 ```
 
-`server machines permissions NAME` replaces the complete set. Include every permission you intend to retain. Omit all flags to clear them.
+`machines permissions NAME` replaces the complete set. Include every permission you intend to retain. Omit all flags to clear them.
 
-On the vault host, `clavigo server machines permissions store --operator` allows operator authentication from that machine. It does not authenticate the operator, grant management, audit or disclosure rights, or authorize a session. `server machines list` shows `operator`. Clearing the flag or revoking the machine removes this permission. Include any `--manage` and `--audit` permissions you want to keep; the command replaces the whole set.
+On the vault host, `clavigo machines permissions store --operator` allows operator authentication from that machine. It does not authenticate the operator, grant management, audit or disclosure rights, or authorize a session. `machines list` shows `operator`. Clearing the flag or revoking the machine removes this permission. Include any `--manage` and `--audit` permissions you want to keep; the command replaces the whole set.
 
 ### Review from a paired terminal
 

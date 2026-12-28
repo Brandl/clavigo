@@ -98,7 +98,7 @@ func Pair(origin, name string) (*MachineFiles, error) {
 	digest := sha256.Sum256(token)
 	if _, err := conn.Write(digest[:]); err != nil || !in.Scan() || in.Text() != "paired" {
 		clear(token)
-		return nil, errors.New("pairing outcome unknown; check clavigo server machines list before retrying")
+		return nil, errors.New("pairing outcome unknown; check clavigo machines list before retrying")
 	}
 	machine := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 	machine = append(machine, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: encoded})...)

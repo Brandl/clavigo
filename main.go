@@ -29,29 +29,28 @@ const usage = `usage: clavigo --version
        clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM]   (API gateway)
        ` + importUsage + `
        ` + consolidateUsage + `
-       clavigo secrets scan DIRECTORY [--json]
-       clavigo secrets check DIRECTORY [--json]
+       clavigo scan DIRECTORY [--compare] [--json]
        clavigo run [--profile NAME] -- COMMAND [ARG...]   (personal plaintext delivery)
        clavigo unlock [NAME ...]       (select resources, 30 minutes)
        clavigo status [--json]
        clavigo lock
        clavigo access review [ID]             (list pending requests or review one)
-       clavigo crypto sign NAME PUBLIC_KEY < MESSAGE > SIGNATURE
-       clavigo crypto verify PUBLIC_KEY SIGNATURE < MESSAGE
-       clavigo server start [NAME ...]   (omit names only for a direct project vault)
+       clavigo keys sign NAME PUBLIC_KEY < MESSAGE > SIGNATURE
+       clavigo keys verify PUBLIC_KEY SIGNATURE < MESSAGE
+       clavigo serve [NAME ...]   (omit names only for a direct project vault)
        clavigo shell [--project NAME | --isolated] [--duration 1h]
        clavigo run --session [--project NAME | --isolated] [--duration 1h] -- COMMAND [ARG...]
        ` + client.CurlUsage + `
        clavigo access list [--json]
        clavigo access request NAME [--json] --allow 'METHOD /path' [--duration 5m] [--uses 1] [--reason TEXT]
-       clavigo run --secret NAME:VARIABLE [--report-command] -- COMMAND [ARG...]
-       clavigo secrets materialize NAME PATH
+       clavigo borrow NAME --env VARIABLE [--report-command] -- COMMAND [ARG...]
+       clavigo borrow NAME --file PATH
 ` + vault.Usage + `
 API clients: set either CLAVIGO_SOCKET or CLAVIGO_BROKER=https://broker.example.com
 and a client token file (CLAVIGO_CLIENT_TOKEN_FILE)`
 
 func commandHelp(command string) error {
-	if command == "secrets import" {
+	if command == "import" {
 		fmt.Println(importHelp)
 		return nil
 	}
@@ -71,27 +70,29 @@ func commandHelp(command string) error {
 	case "update":
 		fmt.Println("\nCheck or install a signed release. --database applies only the installed binary's local vault migrations. Stop the broker first. --check never installs or migrates, but retains verified update metadata.")
 	case "connect":
-		fmt.Println("\nPair with a trusted direct broker. Show the code to a vault administrator for clavigo server machines approve CODE. Defaults to the short hostname. Generates a private machine key and bearer locally; pairing grants no permissions. Never replaces an existing setup.\nFor a separate API gateway, supply absolute paths to existing owner-only credentials instead.")
-	case "server machines", "server machines approve":
+		fmt.Println("\nPair with a trusted direct broker. Show the code to a vault administrator for clavigo machines approve CODE. Defaults to the short hostname. Generates a private machine key and bearer locally; pairing grants no permissions. Never replaces an existing setup.\nFor a separate API gateway, supply absolute paths to existing owner-only credentials instead.")
+	case "machines", "machines approve":
 		fmt.Println("\nOn the vault host, approve only a code verified with the requesting person. It is valid once for five minutes. Approval grants no permissions. Check the machine and certificate fingerprint before granting access.")
-	case "server machines permissions":
+	case "machines permissions":
 		fmt.Println("\nReplace all machine permissions on the vault host. Omit all flags to clear them.\n--operator    Allow operator authentication from this machine. The flag alone grants no administrative access.")
 	case "secrets":
-		fmt.Println("\nScan is offline. Check compares with a personal vault. List, inspect and history show metadata only.")
-	case "crypto", "crypto sign", "crypto verify":
+		fmt.Println("\nList, inspect and history show metadata only. Set creates a secret or writes a new version. Use keys for managed signing keys.")
+	case "keys", "keys sign", "keys verify":
 		fmt.Println("\nUse a trusted Ed25519 PUBLIC KEY PEM and 1 to 65536 exact bytes on stdin. Sign requests one detached signature via access review; stdout is 64 raw bytes. Verify works offline and does not check revocation, release policy or TUF roles.")
-	case "crypto public-key":
+	case "keys public":
 		fmt.Println("\nPrint a public key in PEM format on the vault host. Check the version state with secrets history.")
-	case "server resources add":
+	case "resources add":
 		fmt.Println("\n--sign binds a general-purpose Ed25519 version. --tuf binds only a version generated with a TUF policy. Serving a resource enables requests, not permission to sign.")
 	case "access review":
 		fmt.Println("\nAuthenticate on the host or a paired terminal with --operator permission. For a signature, compare the key and supply the absolute path of an independently reviewed file before typing sign.")
-	case "secrets generate", "secrets rotate", "secrets retire", "secrets revoke":
+	case "keys generate", "keys rotate", "keys retire", "keys revoke":
 		fmt.Println("\nHost administration only. Rotation generates a new key and retires the previous version. Retirement and revocation cannot be undone. Private keys cannot be borrowed. For a restricted TUF role use --tuf POLICY on generation and rotation; see docs/VAULT.md.")
-	case "secrets scan":
-		fmt.Println("\nRead dotenv files and manifest references offline. Report duplicate values, conflicting names and skipped files without showing values.")
-	case "secrets check":
-		fmt.Println("\nCompare a directory with your standalone vault. Requires a master password and reads current secret values locally.")
+	case "scan":
+		fmt.Println("\nReport duplicate values, conflicting names and skipped files offline without showing values. --compare additionally reads your local vault with your master password.")
+	case "borrow":
+		fmt.Println("\nRequest plaintext over a local socket. --file requires Linux tmpfs and a new file. --report-command sends arguments for redacted auditing; unrelated secrets may be visible.")
+	case "audit":
+		fmt.Println("\nInvestigate decisions and deliveries. --exposures filters for potential plaintext exposure, not proof of actual use.")
 	case "secrets consolidate":
 		fmt.Println("\nChoose a new shared path, then one prefix, dotenv file and variable per application. Preview only unless --apply is given.\nExample: clavigo secrets consolidate shared/shipping store store/.env SHIPPING_KEY inventory inventory/.env TOKEN")
 	case "server init":
@@ -99,7 +100,7 @@ func commandHelp(command string) error {
 	case "access":
 		fmt.Println("\nList shows your permissions. List --all, grant, revoke and session administration require local vault administration. Review uses the independent operator identity.")
 	case "run":
-		fmt.Println("\nPersonal runs read clavigo.toml and require your master password and disclosure confirmation. Direct vault runs require an operator-approved mapping.\n--profile selects only that table and a minimal shell environment, not the default mappings.\n--secret requests one credential from a broker instead.\n--report-command permits sending arguments to that broker for redaction and audit. Unrelated secrets may be visible.")
+		fmt.Println("\nPersonal runs read clavigo.toml and require your master password and disclosure confirmation. Direct vault runs require an operator-approved mapping.\n--profile selects only that table and a minimal shell environment, not the default mappings.\nFor one credential from a local broker use clavigo borrow --help.")
 	case "status":
 		fmt.Println("\nShows broker availability, not permission to read a secret or call an API.")
 	}
@@ -150,7 +151,7 @@ func run(argv []string) error {
 		return err
 	case n == 1 && first == "--help":
 		return commandHelp(cmd)
-	case (cmd == "secrets" || cmd == "server" || cmd == "access" || cmd == "vault" || cmd == "crypto") && n >= 2 && n <= 3 && args[n-1] == "--help":
+	case (cmd == "secrets" || cmd == "server" || cmd == "access" || cmd == "vault" || cmd == "keys" || cmd == "resources" || cmd == "sessions" || cmd == "machines") && n == 2 && args[1] == "--help":
 		return commandHelp(strings.Join(argv[:n], " "))
 	}
 	cmd, args, err := operation(cmd, args)
@@ -166,11 +167,15 @@ func run(argv []string) error {
 	if cmd == "verify" {
 		return client.Verify(first, args[1])
 	}
+	if cmd == "scan" {
+		return inventoryCommand(args)
+	}
+	if cmd == "import" {
+		return importProjects(cmd, args)
+	}
 	if cmd == "secrets" {
 		switch first {
-		case "scan", "check":
-			return inventoryCommand(first, args[1:])
-		case "import", "consolidate":
+		case "consolidate":
 			return importProjects(first, args[1:])
 		case "inspect":
 			if n >= 3 && args[2] == "--within" {
@@ -222,7 +227,7 @@ func run(argv []string) error {
 				return errors.New("remote signing requires a paired direct connection, not an API gateway")
 			}
 		case direct && cmd == "review":
-		case direct && cmd == "run" && first != "--secret":
+		case direct && cmd == "run":
 		case cmd == "status" || cmd == "access" || cmd == "curl" || cmd == "session" || cmd == "shell":
 		default:
 			return errors.New("this connection supports API clients only; project access requires direct enrollment and operator review requires a paired machine")
@@ -236,7 +241,7 @@ func run(argv []string) error {
 		return broker.InitOperator(first)
 	case cmd == "init" || cmd == "run" && n < 2:
 		return errors.New(usage)
-	case cmd == "run" && first != "--secret":
+	case cmd == "run":
 		if passwordFD {
 			return errors.New("project commands require a trusted terminal, not CLAVIGO_PASSWORD_FD")
 		}
@@ -290,18 +295,22 @@ func run(argv []string) error {
 		}
 	case "shell":
 		invoke = func(e client.Endpoint) error { return e.Session(args, true) }
-	case "run":
-		sep := 2
-		report := n > 2 && args[2] == "--report-command"
+	case "borrow":
+		if n < 3 || !credential.ValidName(first) {
+			return errors.New("expected a resource and --env or --file; see clavigo borrow --help")
+		}
+		sep := 3
+		report := n > 3 && args[3] == "--report-command"
 		if report {
 			sep++
 		}
-		if n > sep+1 && args[sep] == "--" {
-			invoke = func(e client.Endpoint) error { return client.Run(e.Socket, args[1], args[sep+1:], report) }
-		}
-	case "materialize":
-		if n == 2 && credential.ValidName(first) {
-			invoke = func(e client.Endpoint) error { return client.Materialize(e.Socket, first, args[1]) }
+		switch {
+		case args[1] == "--env" && credential.ValidVariable(args[2]) && n > sep+1 && args[sep] == "--":
+			invoke = func(e client.Endpoint) error { return client.Run(e.Socket, first, args[2], args[sep+1:], report) }
+		case args[1] == "--file" && n == 3 && args[2] != "":
+			invoke = func(e client.Endpoint) error { return client.Materialize(e.Socket, first, args[2]) }
+		default:
+			return errors.New("invalid delivery; see clavigo borrow --help")
 		}
 	case "review":
 		if n == 0 || n == 1 && first != "" {

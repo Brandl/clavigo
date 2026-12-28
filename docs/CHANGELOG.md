@@ -22,14 +22,14 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 ### v0.4 in development — machine pairing and managed keys
 
-- [Pair a workstation](DIRECT.md) with `clavigo connect HTTPS_ORIGIN` and `clavigo server machines approve CODE` on the vault host. Direct listeners no longer use manually enrolled certificates, `CLAVIGO_CLIENTS` or `CLAVIGO_CONTEXTS`. API gateways still use separately provisioned credentials.
-- Pairing grants no access. Use `server machines permissions NAME` to set or clear management and audit permissions separately. Direct clients need personal API approval; shared API grants no longer apply to them.
+- [Pair a workstation](DIRECT.md) with `clavigo connect HTTPS_ORIGIN` and `clavigo machines approve CODE` on the vault host. Direct listeners no longer use manually enrolled certificates, `CLAVIGO_CLIENTS` or `CLAVIGO_CONTEXTS`. API gateways still use separately provisioned credentials.
+- Pairing grants no access. Use `machines permissions NAME` to set or clear management and audit permissions separately. Direct clients need personal API approval; shared API grants no longer apply to them.
 
 - Generate and rotate [managed Ed25519 keys](VAULT.md#managed-ed25519-keys) on the vault host. Inspect version states, retire or revoke individual versions and export public keys only.
-- Register one version for [detached test signatures](VAULT.md#sign-a-test-receipt-without-sharing-the-key) with `server resources add --sign`. Each `crypto sign` request requires terminal review. `crypto verify` works offline. Release signing remains on hold.
+- Register one version for [detached test signatures](VAULT.md#sign-a-test-receipt-without-sharing-the-key) with `resources add NAME --key PATH --version VERSION --sign`. Each `keys sign` request requires terminal review. `keys verify` works offline. Release signing remains on hold.
 - Backups retain public key history but exclude managed private keys. Restore marks all recovered key versions revoked, including versions active when the backup was taken.
 - Pairing requires terminal confirmation of the name and fingerprint. Configured gateway and Unix client names become reserved at startup.
-- `server machines permissions NAME --operator` allows operator authentication from a paired machine. The flag alone grants no administrative access. Run [access review](DIRECT.md#review-from-a-paired-terminal) on the paired terminal to approve or deny API and detached signing requests without a host shell.
+- `machines permissions NAME --operator` allows operator authentication from a paired machine. The flag alone grants no administrative access. Run [access review](DIRECT.md#review-from-a-paired-terminal) on the paired terminal to approve or deny API and detached signing requests without a host shell.
 - Restrict a new signing key to [one TUF role](VAULT.md#restrict-a-disposable-key-to-one-tuf-role), repository and deadline. Generic signing cannot use it. Direct requests now require a binding with `--requester MACHINE` and approval from a different paired operator device. Existing bindings without a requester are local only.
 - Schema 9 accepts [explicit offline upgrades](RELEASES.md#upgrade-a-vault) from schemas 3–8. Revoke active manual enrollments with the original binary first. Keep the matching original executable and key for recovery.
 
@@ -41,16 +41,16 @@ Find duplicate credentials across projects, consolidate them without changing ap
 
 ### Command changes
 
-- `access review`, `access grant`, `access revoke` and `access list --all` replace separate review and grant commands. Use `access grant --borrow` for project launches. API grants and requests now share `--allow`, `--uses` and `--duration`, defaulting to one call in five minutes. Manage sessions with `access sessions list` and `access sessions end`.
-- Use `run --session -- COMMAND` for a single broker session without loading manifest values. Use `secrets materialize` for explicit file delivery.
-- Broker setup, startup, machine enrollment and resource administration now live under `server`. Use `server init --operator FILE` for an operator identity and `server start` in service definitions. `vault check` verifies local storage and flags expiring machine certificates, global API permissions and permanent unlimited grants.
+- `access review`, `access grant`, `access revoke` and `access list --all` replace separate review and grant commands. Use `access grant --borrow` for project launches. API grants and requests now share `--allow`, `--uses` and `--duration`, defaulting to one call in five minutes. Manage sessions with `sessions list` and `sessions end`.
+- Use `run --session -- COMMAND` for a single broker session without loading manifest values. Use `borrow --file` for explicit file delivery.
+- Use `serve` in service definitions. Manage paired clients with `machines` and bind secrets with `resources`. Use `borrow NAME --env VARIABLE -- COMMAND` or `borrow NAME --file PATH` for explicit one-secret delivery. `vault check` verifies local storage and flags expiring machine certificates, global API permissions and permanent unlimited grants.
 - No legacy command aliases. See `clavigo --help` and each group's `--help` before updating scripts.
 
 ### Find and consolidate credentials
 
-- [Scan selected directories](VAULT.md#consolidate-existing-projects) offline for duplicate values, conflicting names and manifest references. Compare against a standalone vault with `secrets check` and identify paths not referenced in the scanned tree. Use `secrets inspect PATH --within DIRECTORY` to find local references, see the last recorded project disclosure and count grants affected by rotation.
+- [Scan selected directories](VAULT.md#consolidate-existing-projects) offline for duplicate values, conflicting names and manifest references. Compare against a standalone vault with `scan DIRECTORY --compare` and identify paths not referenced in the scanned tree. Use `secrets inspect PATH --within DIRECTORY` to find local references, see the last recorded project disclosure and count grants affected by rotation.
 - Preview `secrets consolidate` before sharing a new path across applications. Keep other credentials separate and original files intact.
-- **CLI change:** `secrets import` replaces top-level `import`. Preview mappings with `--preview` or append a new named profile with `--profile NAME`.
+- **CLI change:** `import` replaces top-level `import`. Preview mappings with `--preview` or append a new named profile with `--profile NAME`.
 
 ### Use a private API broker from another machine
 

@@ -11,7 +11,7 @@ import (
 	"golang.org/x/term"
 )
 
-// ReadMaster keeps the password separate from stdin: secrets put may be
+// ReadMaster keeps the password separate from stdin: secrets set may be
 // reading a different, byte-exact value there. Never take passwords in argv.
 func ReadMaster(confirm bool) ([]byte, error) {
 	if raw, ok := os.LookupEnv("CLAVIGO_PASSWORD_FD"); ok {

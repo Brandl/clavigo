@@ -114,7 +114,7 @@ func importProjects(action string, args []string) error {
 			args = args[:2]
 		}
 		if len(args) != 2 || args[0] == "" || args[1] == "" || strings.HasPrefix(args[0], "-") || strings.HasPrefix(args[1], "-") {
-			return errors.New("usage: " + importUsage + "; see clavigo secrets import --help")
+			return errors.New("usage: " + importUsage + "; see clavigo import --help")
 		}
 		args = append(args, "")
 	} else {

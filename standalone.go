@@ -121,7 +121,7 @@ func standalone(command string) error {
 
 func isAdmin(command string) bool {
 	switch command {
-	case "vault", "secrets", "resources", "grants", "sessions", "machines", "crypto":
+	case "vault", "secrets", "resources", "grants", "sessions", "machines", "keys":
 		return true
 	}
 	return false

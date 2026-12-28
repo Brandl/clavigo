@@ -232,17 +232,28 @@ func inspectWithin(args []string) error {
 	return r.show(false)
 }
 
-func inventoryCommand(action string, args []string) error {
-	asJSON := len(args) == 2 && args[1] == "--json"
-	if len(args) != 1 && !asJSON {
-		return errors.New("usage: clavigo secrets " + action + " DIRECTORY [--json]")
+func inventoryCommand(args []string) error {
+	usage := errors.New("usage: clavigo scan DIRECTORY [--compare] [--json]")
+	if len(args) == 0 || strings.HasPrefix(args[0], "--") {
+		return usage
+	}
+	var asJSON, compare bool
+	for _, arg := range args[1:] {
+		switch {
+		case arg == "--json" && !asJSON:
+			asJSON = true
+		case arg == "--compare" && !compare:
+			compare = true
+		default:
+			return usage
+		}
 	}
 	r, err := discover(args[0], "")
 	defer r.clear()
 	if err != nil {
 		return err
 	}
-	if action == "check" {
+	if compare {
 		if explicitSetting() == "" {
 			if err := loadConnection(); err != nil {
 				return err

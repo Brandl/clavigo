@@ -83,7 +83,7 @@ func TestRemoteBoundary(t *testing.T) {
 	}
 	env := gatewayEnv(t, edge)
 	fail(append(env, "CLAVIGO_SOCKET="), "choose either", "status")
-	for _, args := range [][]string{{"access", "review"}, {"unlock"}, {"server", "init"}, {"run", "--secret", "builds:TOKEN", "--", "true"}, {"secrets", "materialize", "builds", "/tmp/key"}} {
+	for _, args := range [][]string{{"access", "review"}, {"unlock"}, {"server", "init"}, {"borrow", "builds", "--env", "TOKEN", "--", "true"}, {"borrow", "builds", "--file", "/tmp/key"}} {
 		fail(env, "API clients only", args...)
 	}
 	if runtime.GOOS == "darwin" {
@@ -161,11 +161,11 @@ func TestApplicationProxy(t *testing.T) {
 		return string(out)
 	}
 	admin("", "server", "init")
-	admin(first, "secrets", "put", "builds")
-	admin(second, "secrets", "put", "reports")
-	admin("", "server", "resources", "add", "builds", "builds", "value", buildAPI.URL)
-	admin("", "server", "resources", "add", "alternate", "reports", "value", buildAPI.URL)
-	admin("", "server", "resources", "add", "reports", "reports", "value", report.URL)
+	admin(first, "secrets", "set", "builds")
+	admin(second, "secrets", "set", "reports")
+	admin("", "resources", "add", "builds", "--secret", "builds", "--field", "value", "--https", buildAPI.URL)
+	admin("", "resources", "add", "alternate", "--secret", "reports", "--field", "value", "--https", buildAPI.URL)
+	admin("", "resources", "add", "reports", "--secret", "reports", "--field", "value", "--https", report.URL)
 	admin("", "access", "grant", "builds", "identity:worker", "--duration", "30m", "--allow", "GET /v1/builds")
 	admin("", "access", "grant", "alternate", "identity:worker", "--duration", "30m", "--allow", "GET /v1/builds")
 	d := startBroker(t, binary, "fixture-", []string{"builds", "reports", "alternate"}, append(env, ca, "CLAVIGO_PROXY_LISTEN=127.0.0.1:0", `CLAVIGO_CLIENTS={"worker":"local-test-client","observer":"second-client"}`, `CLAVIGO_CONTEXTS={"observer":{"projects":["bakery"]}}`)...)
@@ -314,7 +314,7 @@ func TestApplicationProxy(t *testing.T) {
 	send(route, "POST", clientToken, payload, 403, "")
 	var grant string
 	uses := 0
-	for line := range strings.Lines(admin("", "vault", "audit", "--action", "use", "--json")) {
+	for line := range strings.Lines(admin("", "audit", "--action", "use", "--json")) {
 		var event struct {
 			Action, Object, Actor string
 			Detail                struct {
@@ -349,8 +349,8 @@ func TestApplicationProxy(t *testing.T) {
 			t.Fatalf("invalid arguments not rejected locally: %v", args)
 		}
 	}
-	admin("", "server", "resources", "remove", "alternate")
-	admin(first+"-rotated", "secrets", "put", "builds")
+	admin("", "resources", "remove", "alternate")
+	admin(first+"-rotated", "secrets", "set", "builds")
 	rotated.Store(true)
 	admin("", "access", "grant", "builds", "identity:worker", "--duration", "30m", "--uses", "4", "--allow", "GET /v1/builds", "--allow", "GET /redirect", "--allow", "GET /missing")
 	send(host+"/v1/builds", "GET", clientToken, "", 200, "builds")

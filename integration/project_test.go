@@ -24,10 +24,10 @@ func TestPersonalProject(t *testing.T) {
 		return string(out)
 	}
 	for _, args := range [][]string{{"import"}, {"import", ".env"}, {"import", "--prefix", "other", ".env"}, {"import", "--help"}} {
-		cmd := exec.Command(binary, append([]string{"secrets"}, args...)...)
+		cmd := exec.Command(binary, args...)
 		cmd.Env = env
 		out, err := cmd.CombinedOutput()
-		if (err == nil) != (args[len(args)-1] == "--help") || !strings.Contains(string(out), "clavigo secrets import PREFIX FILE") {
+		if (err == nil) != (args[len(args)-1] == "--help") || !strings.Contains(string(out), "clavigo import PREFIX FILE") {
 			t.Fatalf("unexpected import usage: %v: %s", args, out)
 		}
 	}
@@ -67,20 +67,20 @@ func TestPersonalProject(t *testing.T) {
 	}
 	const prefix = "machineA/backup"
 	const shipping = prefix + "/SHIPPING_KEY"
-	terminal("", true, "secrets", "import", prefix, ".env")
+	terminal("", true, "import", prefix, ".env")
 	manifest := read("clavigo.toml")
 	if read(".env") != source || strings.Contains(manifest, "disposable-") || !strings.Contains(manifest, shipping) || !strings.Contains(manifest, "machineA/backup/POSTGRES_Password") {
 		t.Fatal("wrong import output")
 	}
 	// A prefix may hold its own value. Match whole segments, case-sensitively.
 	for _, path := range []string{prefix, "machineA/backup2/other", "machinea/backup/other"} {
-		admin("disposable-sibling", "secrets", "put", path)
+		admin("disposable-sibling", "secrets", "set", path)
 	}
 	list := admin("", "secrets", "list", prefix, "--json")
 	if strings.Count(list, `"path":`) != 3 || strings.Contains(list, "/other") || !strings.Contains(list, "machineA/backup/POSTGRES_Password") {
 		t.Fatal("prefix listing omitted a secret or crossed a case or path boundary")
 	}
-	importAgain := exec.Command(binary, "secrets", "import", "other", ".env")
+	importAgain := exec.Command(binary, "import", "other", ".env")
 	importAgain.Env = env
 	if out, err := importAgain.CombinedOutput(); err == nil || !strings.Contains(string(out), "never replaces") || read("clavigo.toml") != manifest {
 		t.Fatal("existing manifest not protected")
@@ -111,7 +111,7 @@ echo delivered`)
 	if !strings.Contains(out, "One launch. Decide before:") || !strings.Contains(out, "delivered") || !strings.Contains(out, shipping) || !strings.Contains(out, "version 1") {
 		t.Fatal("missing delivery or review")
 	}
-	admin("disposable-two", "secrets", "put", shipping)
+	admin("disposable-two", "secrets", "set", shipping)
 	write("clavigo.toml", "[env]\nPOSTGRES_Password='production/db'\n[profiles.production]\nLANG='production/lang'\n[profiles.test]\nSHIPPING_KEY = 'machineA/backup/SHIPPING_KEY'\n")
 	write("labels.sh", `set -eu
 [ "$SHIPPING_KEY" = disposable-two ]
@@ -126,11 +126,11 @@ echo delivered`)
 	if !strings.Contains(out, "version 2") || !strings.Contains(out, "minimal shell environment") {
 		t.Fatal("shared path did not follow rotation")
 	}
-	text := admin("", "vault", "audit")
+	text := admin("", "audit")
 	if !strings.Contains(text, "TIME (UTC)") || strings.Count(text, "disclose") != 3 || strings.Count(text, "deny") != 1 {
 		t.Fatal("wrong disclosure or denial audit count")
 	}
-	log := admin("", "vault", "audit", "--action", "disclose", "--json")
+	log := admin("", "audit", "--action", "disclose", "--json")
 	if strings.Count(log, `"command":"sh"`) != 2 || strings.Count(log, `"command":"sh labels.sh --token=[redacted] unmanaged-test-input"`) != 1 || strings.Count(log, `"credential_in_argv":true`) != 1 {
 		t.Fatal("wrong command context")
 	}
@@ -162,7 +162,7 @@ echo delivered`)
 	if !strings.Contains(out, "supplied credential may be in command arguments") {
 		t.Fatal("turning logging off also stopped warnings")
 	}
-	log = admin("", "vault", "audit", "--action", "disclose", "--json")
+	log = admin("", "audit", "--action", "disclose", "--json")
 	if strings.Count(log, `"command":`) != 3 || strings.Count(log, `"credential_in_argv"`) != 1 || strings.Count(log, "\n") != 4 {
 		t.Fatal("off should omit command context, not the event")
 	}
@@ -176,11 +176,11 @@ echo delivered`)
 	mkdir("conflict")
 	t.Chdir("conflict")
 	write(".env", "A_NEW=first\nSHIPPING_KEY=last\n")
-	if out := terminal("", false, "secrets", "import", prefix, ".env"); !strings.Contains(out, "already exists") {
+	if out := terminal("", false, "import", prefix, ".env"); !strings.Contains(out, "already exists") {
 		t.Fatal("wrong import failure")
 	}
 	admin("", "secrets", "delete", shipping)
-	terminal("", false, "secrets", "import", prefix, ".env")
+	terminal("", false, "import", prefix, ".env")
 	if _, err := os.Stat("clavigo.toml"); !os.IsNotExist(err) || strings.Contains(admin("", "secrets", "list"), "A_NEW") {
 		t.Fatal("partial import")
 	}

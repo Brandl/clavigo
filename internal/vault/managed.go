@@ -36,11 +36,11 @@ func (v *vault) manageKey(action string, args []string) error {
 	switch action {
 	case "generate":
 		if len(args) != 3 || args[1] != "--type" || args[2] != "ed25519" {
-			return errors.New("usage: clavigo secrets generate PATH --type ed25519 [--tuf POLICY]")
+			return errors.New("usage: clavigo keys generate PATH --type ed25519 [--tuf POLICY]")
 		}
 	case "rotate":
 		if len(args) != 1 {
-			return errors.New("usage: clavigo secrets rotate PATH [--tuf POLICY]")
+			return errors.New("usage: clavigo keys rotate PATH [--tuf POLICY]")
 		}
 	case "retire", "revoke":
 		if len(args) != 2 {
@@ -123,7 +123,7 @@ func (v *vault) manageKey(action string, args []string) error {
 // Export the public half only, including historical versions for investigation.
 func (v *vault) publicKey(out io.Writer, args []string) error {
 	if len(args) < 1 || len(args) > 2 || !validPath(args[0]) {
-		return errors.New("usage: clavigo crypto public-key PATH [VERSION]")
+		return errors.New("usage: clavigo keys public PATH [VERSION]")
 	}
 	n := 0
 	if len(args) == 2 {

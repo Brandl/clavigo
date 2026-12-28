@@ -14,7 +14,7 @@ import (
 // unnecessary secret prompt; the transaction repeats it to close the race.
 func (v *vault) createAPI(name, origin string) error {
 	if !credential.ValidName(name) || !validPath(name) || !credential.ValidOrigin(origin) {
-		return errors.New("use clavigo server resources add NAME https://host[:port] without a path")
+		return errors.New("use clavigo resources add NAME https://host[:port] without a path")
 	}
 	const check = `SELECT EXISTS(SELECT 1 FROM resources WHERE name=?1), EXISTS(SELECT 1 FROM secrets WHERE path=?1)`
 	available := func(row *sql.Row) error {
@@ -23,10 +23,10 @@ func (v *vault) createAPI(name, origin string) error {
 			return err
 		}
 		if bound {
-			return fmt.Errorf("resource %s already exists; check clavigo server resources list", name)
+			return fmt.Errorf("resource %s already exists; check clavigo resources list", name)
 		}
 		if exists {
-			return fmt.Errorf("secret %s already exists; to bind it explicitly use clavigo server resources add NAME PATH HTTPS_ORIGIN", name)
+			return fmt.Errorf("secret %s already exists; to bind it explicitly use clavigo resources add NAME --secret PATH --https HTTPS_ORIGIN", name)
 		}
 		return nil
 	}

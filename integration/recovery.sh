@@ -46,7 +46,7 @@ export CLAVIGO_CLIENTS="{\"bakery\":\"$(cat /client/identity)\"}"
 head -c 32 /dev/urandom | sha256sum | clavigo server init --operator "$CLAVIGO_OPERATOR_FILE"
 nginx -c /fixture/nginx.conf
 start() {
-    clavigo server start builds &
+    clavigo serve builds &
     broker=$!
     for i in $(seq 1 100); do
         if clavigo status >/dev/null 2>&1; then return; fi
@@ -62,8 +62,8 @@ reject() {
 }
 if [ "$1" = backup ]; then
     clavigo server init
-    tr -d '\n' </fixture/bearer | clavigo server resources add builds https://127.0.0.1:8443
-    clavigo server resources add sdk builds value --disclose
+    tr -d '\n' </fixture/bearer | clavigo resources add builds https://127.0.0.1:8443
+    clavigo resources add sdk --secret builds --field value --borrow
     clavigo access grant builds identity:bakery --duration permanent --uses unlimited --allow 'GET /runs'
     start
     # Keep the session live across the snapshot, not merely in the audit history.
@@ -80,26 +80,26 @@ if [ "$1" = backup ]; then
         sleep 0.05
     done
     test -f ready
-    clavigo access sessions list >sessions
+    clavigo sessions list >sessions
     clavigo access list --all >grants
     test -s sessions && test -s grants || exit 1
     clavigo vault backup /archive/monday
     CLAVIGO_CLIENT_TOKEN_FILE=/client/session clavigo status >/dev/null
-    clavigo server resources remove sdk
+    clavigo resources remove sdk
     touch done
     wait "$launcher"
     echo 'Snapshot taken with a live session and standing grant; disclosure removed later.'
 else
     test ! -e "$CLAVIGO_VAULT"
     clavigo vault restore /archive/monday
-    reject 'restore review' clavigo server start builds
-    clavigo server resources list >bindings
+    reject 'restore review' clavigo serve builds
+    clavigo resources list >bindings
     grep -q '"name":"sdk"' bindings
-    clavigo server resources remove sdk
+    clavigo resources remove sdk
     clavigo vault activate --reviewed
-    clavigo server resources list >bindings
+    clavigo resources list >bindings
     if grep -q '"name":"sdk"' bindings; then exit 1; fi
-    clavigo access sessions list >sessions
+    clavigo sessions list >sessions
     clavigo access list --all >grants
     test ! -s sessions
     test ! -s grants

@@ -55,7 +55,7 @@ func pairClient(t *testing.T, ctx context.Context, bin string, host []string, or
 		t.Fatal("installed credentials before approval")
 	}
 	approve := func(env []string, code string) ([]byte, error) {
-		admin := exec.CommandContext(ctx, bin, "server", "machines", "approve", code)
+		admin := exec.CommandContext(ctx, bin, "machines", "approve", code)
 		admin.Env = env
 		return admin.CombinedOutput()
 	}
@@ -69,7 +69,7 @@ func pairClient(t *testing.T, ctx context.Context, bin string, host []string, or
 		t.Fatal("approved without terminal review")
 	}
 	review := func(answer string) (string, error) {
-		return runTerminal(t, bin, host, "", answer, "server", "machines", "approve", code)
+		return runTerminal(t, bin, host, "", answer, "machines", "approve", code)
 	}
 	denied, err := review("deny")
 	if err == nil || !strings.Contains(denied, fingerprint) || !strings.Contains(denied, "Machine: "+name) {
@@ -168,7 +168,7 @@ func startDirect(t *testing.T, ctx context.Context, bin string, host []string, p
 
 func startDirectAt(t *testing.T, ctx context.Context, bin string, host []string, pair, addr string, names ...string) (string, func()) {
 	t.Helper()
-	srv := exec.CommandContext(ctx, bin, append([]string{"server", "start"}, names...)...)
+	srv := exec.CommandContext(ctx, bin, append([]string{"serve"}, names...)...)
 	srv.Env = append(host, "CLAVIGO_TLS_LISTEN="+addr, "CLAVIGO_TLS_FILE="+pair)
 	stderr, _ := srv.StderrPipe()
 	if err := srv.Start(); err != nil {
@@ -205,8 +205,8 @@ func TestPairedAPI(t *testing.T) {
 	admin := func(input string, args ...string) { vaultCommand(t, bin, host, input, args...) }
 	admin("", "server", "init")
 	admin(password, "server", "init", "--operator", dir+"/operator.json")
-	admin(bearer, "secrets", "put", "bakery/builds")
-	admin("", "server", "resources", "add", "builds", "bakery/builds", "value", strings.TrimSuffix(endpoint, "/v1/models"))
+	admin(bearer, "secrets", "set", "bakery/builds")
+	admin("", "resources", "add", "builds", "--secret", "bakery/builds", "--field", "value", "--https", strings.TrimSuffix(endpoint, "/v1/models"))
 	for _, subject := range []string{"global", "identity:store", "machine:store"} {
 		admin("", "access", "grant", "builds", subject, "--allow", "GET /jobs")
 	}
@@ -225,9 +225,9 @@ func TestPairedAPI(t *testing.T) {
 	d := deployment{binary: bin, socket: dir + "/broker.sock", key: bearer}
 	_, msg, err := d.approvedCommand(t, client("access", "request", "builds", "--allow", "GET /jobs"), func(link string) {
 		id := strings.TrimPrefix(link, "clavigo access review ")
-		admin("", "server", "machines", "permissions", "store", "--operator")
+		admin("", "machines", "permissions", "store", "--operator")
 		text, err := answerTerminal(t, bin, store, password, func() string {
-			admin("", "server", "machines", "permissions", "store")
+			admin("", "machines", "permissions", "store")
 			return "grant"
 		}, "access", "review", id)
 		if err == nil || !strings.Contains(text, "self-confirmation") || !strings.Contains(text, "review invalid or expired") {
@@ -236,7 +236,7 @@ func TestPairedAPI(t *testing.T) {
 		if out, err := call().CombinedOutput(); err == nil || !bytes.Contains(out, []byte("403")) || calls.Load() != 0 {
 			t.Fatal("withdrawn review authorized request")
 		}
-		admin("", "server", "machines", "permissions", "store", "--operator")
+		admin("", "machines", "permissions", "store", "--operator")
 		if text, err := runTerminal(t, bin, store, password, "grant", "access", "review", id); err != nil || !strings.Contains(text, "Access granted") {
 			t.Fatal("fresh approval failed", text)
 		}
@@ -250,7 +250,7 @@ func TestPairedAPI(t *testing.T) {
 	if call().Run() == nil || calls.Load() != 1 {
 		t.Fatal("spent an inherited grant")
 	}
-	admin("", "server", "machines", "revoke", "store")
+	admin("", "machines", "revoke", "store")
 	if call().Run() == nil || calls.Load() != 1 {
 		t.Fatal("dispatch after revocation")
 	}
@@ -292,33 +292,33 @@ func TestDirectVault(t *testing.T) {
 	stock := pairClient(t, ctx, bin, host, url, ca, "stock")
 	run(store, false, "", "connect", url, "--name", "other")
 	run(store, false, "", "secrets", "list")
-	run(store, false, "", "vault", "audit")
-	run(store, false, "", "server", "machines", "approve", "482-719")
-	run(store, false, "", "secrets", "generate", "bakery/demo", "--type", "ed25519")
-	run(store, false, "", "crypto", "public-key", "bakery/demo")
+	run(store, false, "", "audit")
+	run(store, false, "", "machines", "approve", "482-719")
+	run(store, false, "", "keys", "generate", "bakery/demo", "--type", "ed25519")
+	run(store, false, "", "keys", "public", "bakery/demo")
 	// A second, valid machine key cannot present the first machine's bearer.
 	files := func(env []string) string { return strings.TrimPrefix(env[0], "HOME=") + "/.clavigo/" }
 	run([]string{"CLAVIGO_BROKER=" + url, "CLAVIGO_CLIENT_TOKEN_FILE=" + files(store) + "client", "CLAVIGO_MACHINE_FILE=" + files(stock) + "machine.pem", "CLAVIGO_SERVER_CERT=" + files(store) + "server.crt"}, false, "", "status")
 	operatorCount := func(want int) {
 		t.Helper()
-		list := run(host, true, "", "server", "machines", "list")
+		list := run(host, true, "", "machines", "list")
 		if strings.Count(list, `"operator":1`) != want {
 			t.Fatal("unexpected operator permission", list)
 		}
 	}
 	operatorCount(0)
-	run(store, false, "", "server", "machines", "permissions", "store", "--operator")
-	run(host, true, "", "server", "machines", "permissions", "store", "--operator")
+	run(store, false, "", "machines", "permissions", "store", "--operator")
+	run(host, true, "", "machines", "permissions", "store", "--operator")
 	operatorCount(1)
-	run(store, false, "", "vault", "audit")
+	run(store, false, "", "audit")
 	run(store, false, "", "secrets", "list")
-	run(store, false, "", "server", "machines", "permissions", "stock", "--operator")
-	run(host, true, "", "server", "machines", "permissions", "store", "--manage", "shared", "--audit")
+	run(store, false, "", "machines", "permissions", "stock", "--operator")
+	run(host, true, "", "machines", "permissions", "store", "--manage", "shared", "--audit")
 	operatorCount(0)
-	run(host, true, "", "server", "machines", "permissions", "stock", "--operator")
+	run(host, true, "", "machines", "permissions", "stock", "--operator")
 	operatorCount(1)
 	write(".env", []byte("KEY=sample-old\n"))
-	run(store, true, "", "secrets", "import", "shared/shipping", ".env")
+	run(store, true, "", "import", "shared/shipping", ".env")
 	if err := os.Remove(".env"); err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +361,7 @@ func TestDirectVault(t *testing.T) {
 	launch(stock, true, "sample-old")
 	launch(stock, false, "sample-old")
 	approve("stock", "disclose")
-	run(store, true, "temporary", "secrets", "put", path)
+	run(store, true, "temporary", "secrets", "set", path)
 	launch(stock, false, "temporary")
 	run(store, true, "", "secrets", "rollback", path, "1")
 	launch(stock, false, "sample-old")
@@ -379,7 +379,7 @@ func TestDirectVault(t *testing.T) {
 	if !strings.Contains(metadata, `"following_grants":2`) || !strings.Contains(metadata, `"pinned_grants":0`) || !strings.Contains(metadata, `"last_project_disclosure"`) {
 		t.Fatal("wrong rotation impact")
 	}
-	run(store, true, "sample-new", "secrets", "put", path)
+	run(store, true, "sample-new", "secrets", "set", path)
 	for _, env := range [][]string{store, stock} {
 		launch(env, true, "sample-new")
 	}
@@ -412,11 +412,11 @@ func TestDirectVault(t *testing.T) {
 	if strings.Contains(run(host, true, "", "access", "list", "--all"), status.Session) {
 		t.Fatal("session grant survived cleanup")
 	}
-	audit := run(store, true, "", "vault", "audit", "--identity", "stock", "--action", "disclose", "--since", "1h", "--json")
+	audit := run(store, true, "", "audit", "--identity", "stock", "--action", "disclose", "--since", "1h", "--json")
 	if strings.Count(audit, `"action":"disclose"`) != 3 || strings.Contains(audit, "sample-") {
 		t.Fatal("unexpected disclosure history")
 	}
-	run(stock, false, "", "vault", "audit")
+	run(stock, false, "", "audit")
 	var access struct {
 		Grants []struct {
 			ID string `json:"id"`
@@ -431,17 +431,17 @@ func TestDirectVault(t *testing.T) {
 	run(host, true, "", "vault", "backup", snapshot)
 	recovery := []string{"CLAVIGO_VAULT=" + dir + "/restored.db", host[1]}
 	run(recovery, true, "", "vault", "restore", snapshot)
-	for _, group := range [][]string{{"server", "machines", "list"}, {"access", "list", "--all"}} {
+	for _, group := range [][]string{{"machines", "list"}, {"access", "list", "--all"}} {
 		if run(recovery, true, "", group...) != "" {
 			t.Fatal("authority survived restore")
 		}
 	}
-	run(host, true, "", "server", "machines", "permissions", "store")
+	run(host, true, "", "machines", "permissions", "store")
 	run(store, false, "", "secrets", "list")
-	run(store, false, "", "vault", "audit")
-	run(host, true, "", "server", "machines", "revoke", "stock")
+	run(store, false, "", "audit")
+	run(host, true, "", "machines", "revoke", "stock")
 	operatorCount(0)
-	run(host, false, "", "server", "machines", "permissions", "stock", "--operator")
+	run(host, false, "", "machines", "permissions", "stock", "--operator")
 	run(append(clean, "SSL_CERT_FILE="+ca), false, "", "connect", url, "--name", "stock")
 	run(stock, false, "", "status")
 	launch(stock, false, "sample-new")

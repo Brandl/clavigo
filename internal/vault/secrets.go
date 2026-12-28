@@ -86,7 +86,7 @@ func (v *vault) putVersion(tx *sql.Tx, path string, values fields, description *
 	var deleted, managed bool
 	err := tx.QueryRow(`SELECT id,version,deleted,EXISTS(SELECT 1 FROM managed_keys WHERE secret=s.id) FROM secrets s WHERE path=?`, path).Scan(&id, &n, &deleted, &managed)
 	if managed {
-		return errors.New("managed keys cannot be replaced or rolled back; use clavigo secrets rotate")
+		return errors.New("managed keys cannot be replaced or rolled back; use clavigo keys rotate")
 	}
 	switch {
 	case err == sql.ErrNoRows && rollback == 0:

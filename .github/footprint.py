@@ -87,7 +87,7 @@ def measure():
         run(home, '--version')  # Warm the executable cache.
         startup = [run(home, '--version') for _ in range(51)]
         run(home, 'init', unlock=True)
-        run(home, 'server', 'resources', 'add', 'builds', 'https://ci.example.invalid',
+        run(home, 'resources', 'add', 'builds', 'https://ci.example.invalid',
             unlock=True, data=secrets.token_hex(32).encode())
         run(home, 'secrets', 'list', '--json', unlock=True)
         before = resource.getrusage(resource.RUSAGE_CHILDREN)

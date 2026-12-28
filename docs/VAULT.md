@@ -21,24 +21,24 @@ For explicit administration, set `CLAVIGO_VAULT` and `CLAVIGO_KEY_FILE` to absol
 For an application you trust with plaintext, run these commands from its directory after [standalone setup](README.md#standalone-setup). Use disposable values for evaluation.
 
 ```bash
-clavigo secrets import store .env
+clavigo import store .env
 clavigo secrets list store
 clavigo run -- npm run dev
 ```
 
-`clavigo secrets import PREFIX FILE` creates one secret per assignment, including nonsecret settings. Each secret has a single field named `value`. Import never sources the file, deletes it or creates broker access.
+`clavigo import PREFIX FILE` creates one secret per assignment, including nonsecret settings. Each secret has a single field named `value`. Import never sources the file, deletes it or creates broker access.
 
-Choose a [vault path](#organize-secrets) for the prefix. For instance, `clavigo secrets import machineA/backup .env` maps `POSTGRES_Password` to `machineA/backup/POSTGRES_Password` in any checkout. `machineA` is just a name: it does not register a machine or restrict access to one.
+Choose a [vault path](#organize-secrets) for the prefix. For instance, `clavigo import machineA/backup .env` maps `POSTGRES_Password` to `machineA/backup/POSTGRES_Password` in any checkout. `machineA` is just a name: it does not register a machine or restrict access to one.
 
 `clavigo secrets list machineA/backup` includes the exact path if it holds a secret, plus all descendants. It excludes `machineA/backup2` and `machinea/backup`. Different imports can share a prefix if their full paths are distinct and each directory has its own new manifest.
 
-The new `clavigo.toml` contains paths, not values. Review its metadata before committing it. An existing default manifest or secret path (even a deleted one) stops import. To append a new profile, preview `clavigo secrets import store/test .env.test --profile test --preview`, then omit `--preview`. Existing comments and mappings stay intact. An existing profile is never replaced. All secret writes commit together. The manifest and database are separate files: if interrupted after publication, check `clavigo secrets list` before using the manifest.
+The new `clavigo.toml` contains paths, not values. Review its metadata before committing it. An existing default manifest or secret path (even a deleted one) stops import. To append a new profile, preview `clavigo import store/test .env.test --profile test --preview`, then omit `--preview`. Existing comments and mappings stay intact. An existing profile is never replaced. All secret writes commit together. The manifest and database are separate files: if interrupted after publication, check `clavigo secrets list` before using the manifest.
 
 ### What can I import?
 
 Use a regular file up to 64 KiB with one `NAME=value` per line. Blank lines and full-line `#` comments are ignored. Separate inline comments from values with a space or tab (`REGION=west # local`). Quote a literal `#`. Names use ASCII letters, digits and underscores, cannot start with a digit and cannot start with `CLAVIGO_`. Surrounding whitespace is trimmed. Quote spaces you want to keep. Single quotes preserve literal `$`, `#` and backslashes. Double quotes allow `#` but no expansion or escapes.
 
-Duplicate names, empty values, `export`, multiline strings, substitutions and escape syntax are rejected. An error identifies the line without printing the value. For unsupported files, use `clavigo secrets put PATH` for each required value and write the mappings yourself.
+Duplicate names, empty values, `export`, multiline strings, substitutions and escape syntax are rejected. An error identifies the line without printing the value. For unsupported files, use `clavigo secrets set PATH` for each required value and write the mappings yourself.
 
 ### Choose which values to deliver
 
@@ -69,11 +69,11 @@ Move the original outside the checkout temporarily, unset any exported copies, t
 
 ## Consolidate existing projects
 
-`clavigo secrets scan ~/projects` reads `.env`, `.env.*` and `clavigo.toml` files offline. It groups identical literal values and flags names with conflicting values. These are candidates, not proof of shared ownership. Group numbers apply only to this scan. `--json` includes filenames, variable names and mappings but no values or hashes. Treat the report as private.
+`clavigo scan ~/projects` reads `.env`, `.env.*` and `clavigo.toml` files offline. It groups identical literal values and flags names with conflicting values. These are candidates, not proof of shared ownership. Group numbers apply only to this scan. `--json` includes filenames, variable names and mappings but no values or hashes. Treat the report as private.
 
 The scan skips symlinks, example files, `.git`, `.clavigo`, `.venv`, `node_modules` and `vendor` subdirectories. It reports skipped and malformed files. Select a smaller directory if the inventory limit is reached. Use trusted trees and avoid concurrent edits.
 
-`clavigo secrets check ~/projects` adds a password-authenticated comparison against the current `value` fields of your standalone vault. It reports matches and missing or deleted manifest paths. This comparison is not exposed to remote clients. To see references to one path alongside its metadata, use `clavigo secrets inspect shared/shipping --within ~/projects`. These are current local file references, not proof of execution or a complete inventory of other machines.
+`clavigo scan ~/projects --compare` adds a password-authenticated comparison against the current `value` fields of your standalone vault. It reports matches and missing or deleted manifest paths. This comparison is not exposed to remote clients. To see references to one path alongside its metadata, use `clavigo secrets inspect shared/shipping --within ~/projects`. These are current local file references, not proof of execution or a complete inventory of other machines.
 
 For two applications without manifests, choose a new shared path, then give one **prefix, source file and variable** per application:
 
@@ -89,7 +89,7 @@ This previews mappings only. Repeat with `--apply` to read the files again and i
 
 After importing the store’s file, [check the paths](#check-what-is-in-the-vault) before setting up inventory. Matching variable names don’t establish that the applications should use the same account. Even identical values may need separate rotation schedules or permissions.
 
-If both projects should use the same shipping account but different databases, store only the new database URL with `clavigo secrets put inventory/database`. Create `inventory/clavigo.toml` with these references:
+If both projects should use the same shipping account but different databases, store only the new database URL with `clavigo secrets set inventory/database`. Create `inventory/clavigo.toml` with these references:
 
 ```toml
 [env]
@@ -101,7 +101,7 @@ The applications can use different variable names for the same key. If inventory
 
 Check every profile before moving a shared secret. A move leaves the old path in each manifest. Update those mappings before the next launch. Rotation at the same path needs no edit.
 
-`secrets check` also reports paths with a `value` field that have no manifest reference in the selected tree. They may still have consumers elsewhere. Do not delete them based on a scan alone.
+`scan DIRECTORY --compare` also reports paths with a `value` field that have no manifest reference in the selected tree. They may still have consumers elsewhere. Do not delete them based on a scan alone.
 
 Run `clavigo vault check` on the host to verify the database layout, key, SQLite integrity and foreign keys. It flags machine certificates within seven days of expiry, global API grants and permanent unlimited grants for review. It does not authenticate every encrypted version or change permissions.
 
@@ -119,7 +119,7 @@ providers/openai/dev
 
 Paths are case-sensitive. Use `/` between segments. Leading or trailing slashes, empty segments, `.` and `..` are invalid. Folders are implied: `bakery/shipping` can hold its own secret and have descendants. No project or workspace is required. A move changes the path while preserving the stable ID, version history and bindings.
 
-The [short API setup](ACCESS.md#register-the-origin-once) creates a secret and a binding with the same name. They remain distinct: `clavigo secrets put builds` rotates the value, while `clavigo server resources remove builds` removes the route without deleting the value. Do not repeat registration to rotate a key.
+The [short API setup](ACCESS.md#register-the-origin-once) creates a secret and a binding with the same name. They remain distinct: `clavigo secrets set builds` rotates the value, while `clavigo resources remove builds` removes the route without deleting the value. Do not repeat registration to rotate a key.
 
 ## Check what is in the vault
 
@@ -143,18 +143,18 @@ For automation, append `--json`. `list` and `history` return one JSON array each
 To replace a test key without losing the public key for older signatures, use a disposable vault on the host. Do not provision release credentials.
 
 ```sh
-clavigo secrets generate bakery/demo --type ed25519
+clavigo keys generate bakery/demo --type ed25519
 clavigo secrets inspect bakery/demo
-clavigo crypto public-key bakery/demo 1
-clavigo secrets rotate bakery/demo
+clavigo keys public bakery/demo 1
+clavigo keys rotate bakery/demo
 clavigo secrets history bakery/demo
-clavigo secrets revoke bakery/demo 1
-clavigo secrets retire bakery/demo 2
+clavigo keys revoke bakery/demo 1
+clavigo keys retire bakery/demo 2
 ```
 
-Rotation creates fresh key material and retires the previous active version. A retired version can be revoked. Neither state can return to active through the CLI. `crypto public-key` prints PEM for the specified version or the latest version, even if revoked. Check its state separately. Local revocation cannot notify external verifiers.
+Rotation creates fresh key material and retires the previous active version. A retired version can be revoked. Neither state can return to active through the CLI. `keys public` prints PEM for the specified version or the latest version, even if revoked. Check its state separately. Local revocation cannot notify external verifiers.
 
-Managed keys cannot be borrowed, bound to HTTP or disclosure resources, moved, deleted, overwritten or rolled back through ordinary secret commands. The vault encrypts the seed separately from ordinary fields. This is a software restriction: the host administrator, unlocked process and holder of the database and unlock key remain trusted. `vault backup` removes encrypted signing seeds from the snapshot. Restoring a current-schema snapshot revokes all managed versions locally, even after activation. Public keys remain available. Generate replacement versions with `secrets rotate` and authorize their public keys independently. A raw database copy bypasses these recovery safeguards.
+Managed keys cannot be borrowed, bound to HTTP or disclosure resources, moved, deleted, overwritten or rolled back through ordinary secret commands. The vault encrypts the seed separately from ordinary fields. This is a software restriction: the host administrator, unlocked process and holder of the database and unlock key remain trusted. `vault backup` removes encrypted signing seeds from the snapshot. Restoring a current-schema snapshot revokes all managed versions locally, even after activation. Public keys remain available. Generate replacement versions with `keys rotate` and authorize their public keys independently. A raw database copy bypasses these recovery safeguards.
 
 ### Sign a test receipt without sharing the key
 
@@ -164,12 +164,12 @@ A bakery wants to verify the exact bytes of a receipt later, even without a vaul
 
 ```sh
 work=$(mktemp -d) && cd "$work"
-clavigo secrets generate bakery/receipts --type ed25519
-clavigo crypto public-key bakery/receipts 1 > receipts.pem
-clavigo server resources add --sign receipts bakery/receipts 1
+clavigo keys generate bakery/receipts --type ed25519
+clavigo keys public bakery/receipts 1 > receipts.pem
+clavigo resources add receipts --key bakery/receipts --version 1 --sign
 clavigo unlock receipts
 printf 'Order 42: two loaves\n' > receipt.txt
-clavigo crypto sign receipts receipts.pem < receipt.txt > receipt.sig
+clavigo keys sign receipts receipts.pem < receipt.txt > receipt.sig
 ```
 
 Leave the request running. The broker receives the exact 1–65,536 bytes, including any final newline. Its audit records the SHA-256 digest. Do not submit confidential material. The CLI checks the result against the selected public key before writing the 64-byte binary signature to stdout.
@@ -180,7 +180,7 @@ Leave the request running. The broker receives the exact 1–65,536 bytes, inclu
 review=$(mktemp -d)
 printf 'Order 42: two loaves\n' > "$review/expected.txt"
 printf '%s\n' "$review/expected.txt"
-clavigo crypto public-key bakery/receipts 1
+clavigo keys public bakery/receipts 1
 clavigo access review
 ```
 
@@ -190,12 +190,12 @@ Check the request ID, recipient `local`, resource, key path, version and public 
 
 ```sh
 clavigo lock
-clavigo crypto verify receipts.pem receipt.sig < receipt.txt
+clavigo keys verify receipts.pem receipt.sig < receipt.txt
 ```
 
 A different receipt must fail. Trust the public key independently: a valid signature does not establish who owns the key, whether it has since been revoked or whether a software release is authorized. A detached signature is reusable. Never register a TUF role or other policy-restricted key for arbitrary detached signing.
 
-On an explicit broker, register the binding on the vault host and serve it with `clavigo server start receipts` and [terminal review](README.md#operator-authentication). Use a private socket or [direct connection](DIRECT.md), not an API gateway. Deliver only the authenticated public key to the requester. To switch versions, remove the old resource, explicitly bind the new version and restart the broker. Rotation, retirement or revocation blocks outstanding signatures, not verification of old ones.
+On an explicit broker, register the binding on the vault host and serve it with `clavigo serve receipts` and [terminal review](README.md#operator-authentication). Use a private socket or [direct connection](DIRECT.md), not an API gateway. Deliver only the authenticated public key to the requester. To switch versions, remove the old resource, explicitly bind the new version and restart the broker. Rotation, retirement or revocation blocks outstanding signatures, not verification of old ones.
 
 ### Restrict a disposable key to one TUF role
 
@@ -206,24 +206,24 @@ Suppose a bakery publishes a small inventory tool. A key that signs its update m
 ```
 
 ```sh
-clavigo secrets generate bakery/targets --type ed25519 --tuf targets.json
+clavigo keys generate bakery/targets --type ed25519 --tuf targets.json
 clavigo secrets inspect bakery/targets
-clavigo server resources add --tuf packages bakery/targets 1
-clavigo crypto public-key bakery/targets 1 > targets.pem
+clavigo resources add packages --key bakery/targets --version 1 --tuf
+clavigo keys public bakery/targets 1 > targets.pem
 ```
 
-The example above is local only. For a direct broker, pair the build machine first and use `clavigo server resources add --tuf packages bakery/targets 1 --requester builds` **instead**. This pins the enrolled name and certificate. Only that machine’s parent connection can request review. Sessions, other machines and local clients cannot use the binding. Approval requires an operator on a different paired machine, not a local confirmation. Revocation blocks pending requests. Replacing the certificate requires a fresh binding. Existing TUF bindings without a requester no longer accept direct requests.
+The example above is local only. For a direct broker, pair the build machine first and use `clavigo resources add packages --key bakery/targets --version 1 --tuf --requester builds` **instead**. This pins the enrolled name and certificate. Only that machine’s parent connection can request review. Sessions, other machines and local clients cannot use the binding. Approval requires an operator on a different paired machine, not a local confirmation. Revocation blocks pending requests. Replacing the certificate requires a fresh binding. Existing TUF bindings without a requester no longer accept direct requests.
 
-`--sign` cannot bind this key. Use separate policy files and keys for `snapshot` and `timestamp`, omitting `prefix`. There is no online `root` role. Rotation requires `secrets rotate PATH --tuf POLICY` with the same repository, role and prefix, plus a new binding and independent authorization of the new public key. The deadline stops new signatures; it does not invalidate existing metadata or remove a key from the trusted root.
+`--sign` cannot bind this key. Use separate policy files and keys for `snapshot` and `timestamp`, omitting `prefix`. There is no online `root` role. Rotation requires `keys rotate PATH --tuf POLICY` with the same repository, role and prefix, plus a new binding and independent authorization of the new public key. The deadline stops new signatures; it does not invalidate existing metadata or remove a key from the trusted root.
 
-Use the same `crypto sign` and `access review` workflow as for receipts, with the canonical TUF `signed` object as input. For remote approval, use a different paired machine. The broker checks the signed `repository` extension, role, spec version used by the bundled go-tuf, increasing metadata version, UTC expiration and SHA-256 file records. Targets must use flat names with the approved prefix and no delegations. Snapshot and timestamp each reference one child with a version, length and digest. Maximum lifetimes are 90 days for targets, 14 days for snapshot and 48 hours for timestamp.
+Use the same `keys sign` and `access review` workflow as for receipts, with the canonical TUF `signed` object as input. For remote approval, use a different paired machine. The broker checks the signed `repository` extension, role, spec version used by the bundled go-tuf, increasing metadata version, UTC expiration and SHA-256 file records. Targets must use flat names with the approved prefix and no delegations. Snapshot and timestamp each reference one child with a version, length and digest. Maximum lifetimes are 90 days for targets, 14 days for snapshot and 48 hours for timestamp.
 
 Check the build, repository, commit and exact content independently. The signed repository field is not proof of who built an artifact. Signing consumes the version even if collection fails. Inspect the audit before proceeding. After recovery, reconcile versions with independent published records before authorizing replacement keys. See the [disposable three-role test](../integration/tuf_sign_test.go).
 
 ## Store and rotate
 
 ```sh
-clavigo secrets put openai --description 'Development project'
+clavigo secrets set openai --description 'Development project'
 clavigo secrets move openai providers/openai/dev
 ```
 
@@ -248,15 +248,15 @@ A rollback cannot reactivate a provider key that has been revoked. Check the ups
 ## Bind one field
 
 ```sh
-clavigo server resources add --get models providers/openai/dev value https://api.openai.com/v1/models
-clavigo server resources list
+clavigo resources add models --secret providers/openai/dev --field value --get https://api.openai.com/v1/models
+clavigo resources list
 ```
 
-This creates a fixed GET, not a grant. Only if an application must receive the key itself, create a **separate** binding with `clavigo server resources add sdk providers/openai/dev value --disclose`. Serve it alone, never alongside `models`. The endpoint must be HTTPS without user info, query or fragment. Keep secrets out of paths, descriptions, field names and URLs: this metadata is readable in SQLite.
+This creates a fixed GET, not a grant. Only if an application must receive the key itself, create a **separate** binding with `clavigo resources add sdk --secret providers/openai/dev --field value --borrow`. Serve it alone, never alongside `models`. The endpoint must be HTTPS without user info, query or fragment. Keep secrets out of paths, descriptions, field names and URLs: this metadata is readable in SQLite.
 
-Use `clavigo unlock models` in standalone mode or `clavigo server start models` with [explicit settings](README.md#broker-settings). The server reads the current version for each new request. Rotation invalidates version-pinned grants and prevents approval of stale requests. For [scoped API resources](ACCESS.md), use `clavigo server resources add NAME HTTPS_ORIGIN` to create a new same-named secret or `clavigo server resources add NAME PATH [FIELD] HTTPS_ORIGIN` to bind an existing one. The field defaults to `value`. A scoped binding serves both [`clavigo curl`](ACCESS.md#call-an-api-from-the-terminal) and ordinary HTTP clients. Scoped API and direct project grants can explicitly follow rotation. Fixed GET and one-shot workload disclosures cannot. Moving a path preserves bindings. To change a destination, unbind and recreate the resource, then restart its broker.
+Use `clavigo unlock models` in standalone mode or `clavigo serve models` with [explicit settings](README.md#broker-settings). The server reads the current version for each new request. Rotation invalidates version-pinned grants and prevents approval of stale requests. For [scoped API resources](ACCESS.md), use `clavigo resources add NAME HTTPS_ORIGIN` to create a new same-named secret or `clavigo resources add NAME --secret PATH [--field FIELD] --https HTTPS_ORIGIN` to bind an existing one. The field defaults to `value`. A scoped binding serves both [`clavigo curl`](ACCESS.md#call-an-api-from-the-terminal) and ordinary HTTP clients. Scoped API and direct project grants can explicitly follow rotation. Fixed GET and one-shot workload disclosures cannot. Moving a path preserves bindings. To change a destination, unbind and recreate the resource, then restart its broker.
 
-`clavigo server resources remove sdk` removes that binding and its outstanding grants. Unbind all dependents before `clavigo secrets delete PATH`. Deletion is reversible with `clavigo secrets restore PATH`; it does not erase historical ciphertext or recreate bindings.
+`clavigo resources remove sdk` removes that binding and its outstanding grants. Unbind all dependents before `clavigo secrets delete PATH`. Deletion is reversible with `clavigo secrets restore PATH`; it does not erase historical ciphertext or recreate bindings.
 
 ## Recover without reviving access
 
@@ -266,8 +266,8 @@ Suppose you backed up on Monday and removed an `sdk` disclosure on Tuesday. Rest
 
 1. Run `clavigo vault backup /private/backup.clavigo` to create a new authenticated, encrypted snapshot. The broker can stay online. This implementation holds the snapshot in memory and caps it at 128 MiB.
 2. On the recovery host, point `CLAVIGO_KEY_FILE` at the separately recovered key file (the original master password is also required for a wrapped key) and `CLAVIGO_VAULT` at a **new** database path. Run `clavigo vault restore /private/backup.clavigo`.
-3. Run `clavigo server resources list`. Check every destination and disclosure against current policy. Remove stale bindings and replace credentials revoked since the snapshot. Review client, context and operator settings separately; the backup excludes them. Neither sessions nor standing grants are restored.
-4. Run `clavigo vault activate --reviewed`. Reconfigure [client and operator identities](README.md#broker-settings) for this recovered database, **skipping `server init`**. Start `clavigo server start NAME [NAME ...]` with the recovered paths. Activation allows serving but supplies no permissions. Issue new grants only after review.
+3. Run `clavigo resources list`. Check every destination and disclosure against current policy. Remove stale bindings and replace credentials revoked since the snapshot. Review client, context and operator settings separately; the backup excludes them. Neither sessions nor standing grants are restored.
+4. Run `clavigo vault activate --reviewed`. Reconfigure [client and operator identities](README.md#broker-settings) for this recovered database, **skipping `server init`**. Start `clavigo serve NAME [NAME ...]` with the recovered paths. Activation allows serving but supplies no permissions. Issue new grants only after review.
 
 To rehearse this scenario on Linux, run `GOPROXY=off sh integration/recovery.sh` from the repository root with Go dependencies cached, OpenSSL, rootless Podman and `docker.io/nginxinc/nginx-unprivileged:stable-alpine` already available. The [drill](../integration/recovery.sh) destroys the source container before restoring in a fresh one. It uses an unattended key, a new operator and the same test client. The old session must fail authentication, and the original client must be denied until a fresh grant permits exactly one HTTPS read. Both containers share a host kernel; repeat on a separately provisioned host before relying on recovery.
 
@@ -276,9 +276,9 @@ Setting the two explicit recovery paths does not switch the default standalone v
 ## Review access history
 
 ```bash
-clavigo vault audit
-clavigo vault audit --action deny
-clavigo vault audit --action use --json
+clavigo audit
+clavigo audit --action deny
+clavigo audit --action use --json
 ```
 
 Events are ordered by local sequence number, with UTC timestamps. `--json` emits one object per line. `--action` matches one exact event type.
@@ -293,11 +293,11 @@ Events are ordered by local sequence number, with UTC timestamps. `--json` emits
 
 For remote decisions, match the `review` event (`actor` is `owner`, `subject` is the reviewing machine) to the decision by its resource and request ID. The decision’s `actor` is the recipient, not the approver. A different machine does not prove a different human. `review_until` bounds a decision; `expires` bounds permission. Neither expires a copied credential. A committed event precedes dispatch or release: it does not prove a program started or a provider completed an operation.
 
-Audit metadata is readable and mutable. Commands are encrypted separately and decrypted by `vault audit`. Treat terminal output and JSON exports as sensitive. Sequence numbers are local to one database history; restoring a backup also restores its history.
+Audit metadata is readable and mutable. Commands are encrypted separately and decrypted by `audit`. Treat terminal output and JSON exports as sensitive. Sequence numbers are local to one database history; restoring a backup also restores its history.
 
 ### Investigate a suspicious launch
 
-Look at `clavigo vault audit --action disclose --json` for personal launches or `clavigo vault audit --action spend --json` for broker handoffs. Check the actor, time, `object`, `detail.version` and `detail.command`. For a personal launch, check **all** entries with the same `detail.launch`. These credentials were authorized together.
+Look at `clavigo audit --action disclose --json` for personal launches or `clavigo audit --action spend --json` for broker handoffs. Check the actor, time, `object`, `detail.version` and `detail.command`. For a personal launch, check **all** entries with the same `detail.launch`. These credentials were authorized together.
 
 By default, `run` records the executable basename, including custom tools. To include arguments, put this in the operator’s private `audit.toml` beside the vault database (`~/.clavigo/audit.toml` for standalone use), with permissions `0600`:
 
@@ -317,4 +317,4 @@ Personal launches read the policy each time. Restart a disclosure broker after c
 
 Both `run` paths warn locally on stderr about matching arguments, even with logging off. With logging enabled, `detail.credential_in_argv` flags the affected version. The broker can only check the command information it receives. Short values can match by coincidence.
 
-For `run --secret`, the client reports at most the executable basename unless you explicitly [allow reporting arguments](WORKLOADS.md#report-a-command). Reports are marked `detail.client_reported`. A requester can omit or misrepresent them. **Neither a report nor a handoff proves execution or theft.** Compare provider activity with the timeline. If exposure is plausible, revoke or rotate the affected credentials at the provider; locking Clavigo cannot recall a copy.
+For `borrow`, the client reports at most the executable basename unless you explicitly [allow reporting arguments](WORKLOADS.md#report-a-command). Reports are marked `detail.client_reported`. A requester can omit or misrepresent them. **Neither a report nor a handoff proves execution or theft.** Compare provider activity with the timeline. If exposure is plausible, revoke or rotate the affected credentials at the provider; locking Clavigo cannot recall a copy.

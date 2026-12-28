@@ -35,11 +35,11 @@ func readProjectFile(f *os.File, err error) ([]byte, error) {
 	return credential.Read(f)
 }
 
-const importUsage = "clavigo secrets import PREFIX FILE [--profile NAME] [--preview]"
+const importUsage = "clavigo import PREFIX FILE [--profile NAME] [--preview]"
 const importHelp = `usage: ` + importUsage + `
 
 PREFIX is a vault path. Each assignment becomes PREFIX/VARIABLE_NAME.
-Example: clavigo secrets import machineA/backup .env
+Example: clavigo import machineA/backup .env
          POSTGRES_Password becomes machineA/backup/POSTGRES_Password.
 
 Creates clavigo.toml in the current directory. Leaves the source file unchanged.
@@ -148,7 +148,7 @@ func projectRefs(profile string) (*project, error) {
 		if os.IsNotExist(err) {
 			parent := filepath.Dir(dir)
 			if parent == dir {
-				return nil, errors.New("no clavigo.toml found; run clavigo secrets import PREFIX .env in the project directory")
+				return nil, errors.New("no clavigo.toml found; run clavigo import PREFIX .env in the project directory")
 			}
 			dir = parent
 			continue
