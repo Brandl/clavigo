@@ -29,7 +29,7 @@ var root []byte
 
 const initialRootSHA256 = "2be703b73b7d03760b37ed642de0675d8b17684dcc543bfb116aa5850eb421df"
 
-const metadataURL = "https://raw.githubusercontent.com/Brandl/clavigo-updates/main/metadata/"
+const metadataURL = "https://raw.githubusercontent.com/Brandl/clavigo/updates/metadata/"
 
 var roleFile = regexp.MustCompile(`^(timestamp|([1-9][0-9]*\.)?(snapshot|targets)|[1-9][0-9]*\.root)\.json$`)
 

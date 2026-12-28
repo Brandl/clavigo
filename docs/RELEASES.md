@@ -123,7 +123,7 @@ The local-only fetcher tests target integrity, each online role’s signature an
 
 ## Cut an alpha (maintainers)
 
-The [release workflow](../.github/workflows/release.yml) has draft creation disabled. Packaging requires a nonexpired, self-signed root in `internal/release/root.json`. Verify its provenance independently before committing it; a self-signature alone does not establish trust. The proposed `Brandl/clavigo-updates` metadata repository has not been commissioned. Do not tag, sign or distribute a build until the [v0.4 release gates](PLAN.md#v04--machine-pairing-managed-keys-and-signing) are met.
+The [release workflow](../.github/workflows/release.yml) has draft creation disabled. Packaging requires a nonexpired, self-signed root in `internal/release/root.json`. Verify its provenance independently before committing it; a self-signature alone does not establish trust. The separate [`updates` branch](https://github.com/Brandl/clavigo/tree/updates/metadata) hosts TUF metadata, starting with `metadata/1.root.json`. Keep its history separate from `main`. Preserve numbered roots, targets and snapshots; publish `timestamp.json` last, after verifying the referenced files and release assets are available. The branch is a distribution channel, not a trust anchor. Root metadata alone does not make an update available. Do not tag, sign or distribute a build until the [v0.4 release gates](PLAN.md#v04--machine-pairing-managed-keys-and-signing) are met.
 
 This repository builds packages and verifies updates. The publisher’s signing tools and approval procedures live outside the checkout. They must use the same key operations and authorization checks available to other projects, with no privileged path for Clavigo itself.
 
