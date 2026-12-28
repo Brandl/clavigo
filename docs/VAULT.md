@@ -16,7 +16,9 @@ For trusted automation, `CLAVIGO_PASSWORD_FD` can name an inherited descriptor n
 
 For a managed installation, use the same `clavigo init` with [explicit paths](README.md#broker-settings). Every new vault starts password-protected. Already have a service with just an unwrapped key? [Upgrade it in place](RELEASES.md#protect-an-existing-service). Do not initialize a replacement vault.
 
-### Change the password
+#Serving and credential changes coordinate through an empty, private `.service.lock` file beside the database. Keep it in place, even when idle. Do not hard-link the database. Stop all older brokers before upgrading; they do not use this lock file.
+
+## Change the password
 
 On the vault host, stop all brokers. For standalone use, run `clavigo lock`. For explicit administration, use the original vault, protected key and operator paths in a clean shell without client settings. Run `clavigo passwd` at a trusted terminal. Enter the current password, then enter the new one twice. This is not a remote password reset. The command checks both the database and operator identity before changing either credential.
 

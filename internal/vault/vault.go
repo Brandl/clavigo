@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 
 	"github.com/Brandl/clavigo/internal/credential"
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 //go:embed vault.sql
@@ -175,6 +175,10 @@ func openDB(path string, box cipher.AEAD) (*vault, error) {
 	var version int
 	if err := v.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != currentSchema {
 		v.db.Close()
+		var dbErr *sqlite.Error
+		if errors.As(err, &dbErr) && (dbErr.Code()&255 == 5 || dbErr.Code()&255 == 6) {
+			return nil, errors.New("vault database busy; check for another process holding a lock")
+		}
 		return nil, errors.New("unsupported or unreadable vault schema")
 	}
 	if err := v.verifyKey(); err != nil {
