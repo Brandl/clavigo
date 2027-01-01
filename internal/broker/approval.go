@@ -60,6 +60,13 @@ type approval struct {
 	decision     string
 }
 
+func directSettings() error {
+	if _, ok := os.LookupEnv("CLAVIGO_CLIENTS"); ok || os.Getenv("CLAVIGO_CONTEXTS") != "" {
+		return errors.New("direct TLS uses paired machines, not CLAVIGO_CLIENTS or CLAVIGO_CONTEXTS")
+	}
+	return nil
+}
+
 func newBroker(names []string) (*broker, error) {
 	_, direct := os.LookupEnv("CLAVIGO_TLS_LISTEN")
 	if len(names) == 0 && !direct {
@@ -73,8 +80,8 @@ func newBroker(names []string) (*broker, error) {
 	b := &broker{direct: direct, clients: make(map[string]string), pending: make(map[string]*approval), ttl: 5 * time.Minute}
 	var clients map[string]string
 	if direct {
-		if _, ok := os.LookupEnv("CLAVIGO_CLIENTS"); ok || os.Getenv("CLAVIGO_CONTEXTS") != "" {
-			return nil, errors.New("direct TLS uses paired machines, not CLAVIGO_CLIENTS or CLAVIGO_CONTEXTS")
+		if err := directSettings(); err != nil {
+			return nil, err
 		}
 	} else if json.Unmarshal([]byte(os.Getenv("CLAVIGO_CLIENTS")), &clients) != nil || len(clients) == 0 {
 		return nil, errors.New("set CLAVIGO_CLIENTS to a JSON object mapping client names to tokens")

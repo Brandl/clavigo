@@ -73,24 +73,6 @@ func AuthenticateOwner(password []byte) (OwnerKey, error) {
 	return verifiedKey(path, raw)
 }
 
-// LegacyOwnerKey is confined to the explicit, offline update command. It
-// never replaces the service key or mutates database contents.
-func LegacyOwnerKey() (OwnerKey, error) {
-	path, key, err := vaultPaths()
-	if err != nil {
-		return OwnerKey{}, err
-	}
-	raw, err := credential.ReadPrivate(key)
-	if err != nil {
-		return OwnerKey{}, err
-	}
-	if len(raw) != keySize {
-		clear(raw)
-		return OwnerKey{}, errors.New("expected an existing unwrapped service key")
-	}
-	return verifiedKey(path, raw)
-}
-
 func verifiedKey(path string, raw []byte) (OwnerKey, error) {
 	box, err := credential.AES256(raw)
 	if err == nil {

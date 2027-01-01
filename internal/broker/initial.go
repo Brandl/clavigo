@@ -189,16 +189,15 @@ func MigrateOwner(name, path string) error {
 		return err
 	}
 	defer lock.Close()
-	k, err := vault.LegacyOwnerKey()
+	if err := directSettings(); err != nil {
+		return err
+	}
+	binding, err := vault.OwnerRegistration()
 	if err != nil {
 		return err
 	}
-	k.Clear()
-	b, err := newBroker(nil)
-	if err != nil {
-		return err
-	}
-	defer b.binding.Close()
+	defer binding.Close()
+	b := &broker{direct: true, binding: binding, routes: &apiRoutes{}}
 	if !b.binding.CanMigrateOwner(name, old.digest()) {
 		return errors.New("expected a legacy vault without an owner and an eligible paired --operator machine")
 	}

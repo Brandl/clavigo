@@ -33,6 +33,8 @@ The following first-registration procedure is only for a legacy direct service w
 
 ### Stage grant identities for an existing paired operator
 
+The updater verifies the schema 9 layout, database integrity, activation and service key before accepting connections. The temporary registration listener keeps the verified database connection but not its vault cipher. This does not erase the old service key from disk or change what the normal broker can decrypt.
+
 For an isolated upgrade rehearsal, keep `CLAVIGO_OPERATOR_FILE` pointed at the **original** four-field operator file. Stop the service and use `clavigo update --database --owner desk` with the original enrolled operator machine name. Both the temporary listener and the paired client must use the new build. The host checks the original registration digest and device against the vault. On that machine `clavigo passwd` must request the **existing** password once. If asked to create a password, stop. Compare the migration fingerprint independently as above.
 
 The host creates `CLAVIGO_OPERATOR_FILE`’s sibling with suffix `.scoped` exclusively, preserving the original operator and review TLS identities. The one-time audit marker prevents reissuing authority by renaming the file. On interruption preserve both files and inspect the audit before proceeding. This step does not migrate secrets, replace signing keys, enable scoped execution or remove the old service key. Never delete or overwrite the original installation to retry.
