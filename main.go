@@ -14,6 +14,7 @@ import (
 	"github.com/Brandl/clavigo/internal/broker"
 	"github.com/Brandl/clavigo/internal/client"
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/scope"
 	"github.com/Brandl/clavigo/internal/vault"
 )
 
@@ -43,6 +44,7 @@ const usage = `usage: clavigo --version
        clavigo run --session [--project NAME | --isolated] [--duration 1h] -- COMMAND [ARG...]
        ` + client.CurlUsage + `
        clavigo access list [--json]
+       clavigo access check NAME METHOD /path [--json]
        clavigo access request NAME [--json] --allow 'METHOD /path' [--duration 5m] [--uses 1] [--reason TEXT]
        clavigo borrow NAME --env VARIABLE [--report-command] -- COMMAND [ARG...]
        clavigo borrow NAME --file PATH
@@ -88,6 +90,8 @@ func commandHelp(command string) error {
 		fmt.Println("\nRun in the foreground with explicit vault and transport settings. Use unlock for a temporary local broker. For persistent setup see docs/README.md#broker-settings.")
 	case "sessions":
 		fmt.Println("\nList or end sessions on the vault host. Start one with shell or run --session.")
+	case "access check":
+		fmt.Println("\nCheck the current identity’s grants for one named HTTP resource. No request is sent upstream and no use is consumed. Denial returns a nonzero exit status.")
 	case "access review":
 		fmt.Println("\nAuthenticate on the host or a paired terminal with --operator permission. For a signature, compare the key and supply the absolute path of an independently reviewed file before typing sign.")
 	case "keys generate", "keys rotate", "keys retire", "keys revoke":
@@ -295,6 +299,11 @@ func run(argv []string) error {
 		invoke = func(e client.Endpoint) error { return e.Sign(first, args[1]) }
 	case "access":
 		switch {
+		case first == "check" && (n == 4 || n == 5 && args[4] == "--json"):
+			if !credential.ValidName(args[1]) || !scope.ValidCall(args[2], args[3]) {
+				return errors.New("expected a resource name, HTTP method and concrete path; see clavigo access check --help")
+			}
+			invoke = func(e client.Endpoint) error { return e.Check(args[1], args[2], args[3], n == 5) }
 		case first == "request" && n >= 2:
 			if !credential.ValidName(args[1]) {
 				return errors.New("expected a registered resource name, not a URL; clavigo curl reports the name on an eligible denied call")

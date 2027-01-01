@@ -72,6 +72,22 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
   - [ ] Bootstrap the signer independently from reviewed source. Support one vault for application secrets and managed keys with distinct permissions. Do not update the signer through the channel it signs.
   - [ ] Rehearse a signed draft with a separate operator before granting production signing authority.
 
+## v0.5 — Scoped delegation and credential exposure
+
+- [ ] Replace unrestricted unattended decryption with operator-authorized grants.
+  - [ ] Authenticate the inventory, enrolled keys and issuing operator independently of mutable server records.
+  - [ ] Bind each grant to exact versions, a machine and workload, operation, limits and execution endpoint. Keep subtree selection separate from key custody.
+  - [ ] Support unattended restart, revocation and expiry without operator participation on each use. Never persist both contributions at the broker.
+  - [ ] Rehearse explicit migration, interrupted conversion, rotation and recovery without restoring authority. Review the protocol before deploying.
+- [ ] Simplify migration across five existing applications without source changes.
+  - [ ] Discover structured configuration, preview duplicate consolidation and support reversible edits.
+  - [ ] Report plaintext remnants, broken references and replacement impact.
+- [ ] Explain effective permissions and changed project mappings.
+  - [ ] Check a named HTTP operation without spending access or dispatching a request.
+  - [ ] Preview scope changes and flag broad or unused permissions.
+- [ ] Summarize credential disclosures separately from brokered operations and provide an incident rotation checklist.
+- [ ] Complete paired operator administration and certificate renewal. Verify release delegation and metadata renewal without authorizing changed binaries.
+
 ## 0. Define what the operator approves
 
 - [x] ~~Distinguish permission to perform an operation from the session in which it runs.~~ (b92678f)

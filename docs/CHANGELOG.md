@@ -19,6 +19,10 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 ## Unreleased
 
+### v0.5 in development
+
+- `access check NAME METHOD /path` previews current HTTP permission without making the upstream request or spending a use.
+
 - Building from source now requires Go 1.27.5 or later.
 - `update` now selects archives from signed TUF targets. Even `--check` saves verified metadata to guard against rollback. The updater embeds [initial trust root v1](RELEASES.md#update-policy). No signed binaries have been published.
 

@@ -89,7 +89,7 @@ func operation(cmd string, args []string) (string, []string, error) {
 		}
 	case "access":
 		switch first {
-		case "request":
+		case "request", "check":
 			return cmd, args, nil
 		case "list":
 			if len(args) == 2 && args[1] == "--all" {

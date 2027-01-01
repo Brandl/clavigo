@@ -77,12 +77,16 @@ func (e Endpoint) Status(asJSON bool) error {
 	return nil
 }
 
-func (e Endpoint) List(asJSON bool) error {
+func (e Endpoint) permissions() ([]byte, error) {
 	token, err := clientToken()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	data, err := e.control(token, "GET", "/access", nil)
+	return e.control(token, "GET", "/access", nil)
+}
+
+func (e Endpoint) List(asJSON bool) error {
+	data, err := e.permissions()
 	if err != nil {
 		return err
 	}

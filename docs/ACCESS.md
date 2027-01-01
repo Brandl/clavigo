@@ -176,6 +176,15 @@ The scoped grant clock starts at approval, separately from the pending request a
 - `GET` and `DELETE` take no body. `POST`, `PUT` and `PATCH` require one JSON value, up to 1 MiB. With `clavigo curl`, supply it inline or use `--json @-` for stdin. **A write rule allows any valid JSON body** at the matching path. Even a single use does not bind a particular body. Do not approve it if the payload needs separate review.
 - The broker sets the bearer header and sends JSON as `application/json`. It does not follow redirects, forward upstream cookies or return upstream error bodies. Calls have a 30-second upstream timeout.
 
+## Check a permission without making a request
+
+```sh
+clavigo access check builds GET /runs/42/jobs
+clavigo access check builds POST /reports --json
+```
+
+Use a resource name and a concrete path. The client checks the current broker session’s active grants in spend order. It shows the first matching grant, remaining uses and expiry. A denial exits nonzero; JSON includes `allowed` and, on denial, `reason`. A connection error is not a permission decision. The check never contacts the upstream, reserves access, consumes a use or asks for approval. The broker rechecks on dispatch. This tests permission, not request-body validity or whether the provider accepts the credential.
+
 ## Inspect and revoke
 
 On the broker host, `clavigo access list --all` shows current API grants, including IDs, recipients, rules, remaining uses and expiry (UTC). `clavigo access revoke ID` stops new calls under that grant. Unbinding the resource revokes all its grants. Neither cancels calls already dispatched.

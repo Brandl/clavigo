@@ -47,6 +47,8 @@ clavigo access request builds --json --allow 'GET /runs/42/jobs' --uses 1 --dura
 
 Keep the command running. Review instructions and the request ID or OIDC link appear on stderr. Pass them privately to the operator. Never run `clavigo access review` yourself or handle an operator password. Stop on denial.
 
+To preview a named HTTP operation, use `clavigo access check builds GET /runs/42/jobs --json`. A denied check exits nonzero with `allowed: false`. A check neither spends nor reserves a use. Never substitute a live call for a failed check.
+
 Read the receipt on stdout only on success. Use the actual rules and limits in `grants`; `removed` lists omitted rules. Approval does not make the API call. If the receipt is lost, check `clavigo access list --json` before requesting again. The grant may already exist.
 
 ## Verify or request a detached signature

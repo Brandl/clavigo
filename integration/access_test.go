@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"os/exec"
@@ -109,6 +110,26 @@ func TestScopedAPI(t *testing.T) {
 		}
 	}
 	grant("30m", "2", false)
+	preview := func(token, method, path string, want bool, left int) {
+		t.Helper()
+		before := calls.Load()
+		out, err := command(token, "access", "check", "ci", method, path, "--json").Output()
+		var result struct {
+			Allowed bool
+			Grant   *struct{ Remaining int }
+			Reason  string
+		}
+		if (err == nil) != want || json.Unmarshal(out, &result) != nil || result.Allowed != want || strings.Contains(string(out), key) || calls.Load() != before {
+			t.Fatal("incorrect preview", err)
+		}
+		if want && (result.Grant == nil || result.Grant.Remaining != left) || !want && (result.Grant != nil || result.Reason == "") {
+			t.Fatal("incorrect grant or refusal")
+		}
+	}
+	preview(clientToken, "GET", "/build/42/jobs", true, 2)
+	preview(clientToken, "POST", "/reports/42", true, 2)
+	preview(clientToken, "DELETE", "/build/42", false, 0)
+	preview("second-client", "GET", "/build/42/jobs", false, 0)
 	for _, path := range []string{"/build//jobs", "/build/../jobs", "/build/%34%32/jobs", "/build/42/jobs?admin=true", "/build/a/b/jobs"} {
 		if status := request(d.socket, clientToken, "GET", path, ""); status != 400 && status != 403 {
 			t.Fatalf("accepted %s", path)
@@ -135,6 +156,7 @@ func TestScopedAPI(t *testing.T) {
 		t.Fatalf("last use: got %d and %d, want one 201 and one 403", a, b)
 	}
 	peer.stop()
+	preview(clientToken, "GET", "/build/42/jobs", false, 0)
 	call("GET", "/build/42/jobs", "", false)
 	grant("30m", "5", false)
 	grant("permanent", "unlimited", true)

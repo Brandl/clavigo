@@ -20,7 +20,7 @@ func TestCommandTree(t *testing.T) {
 		"init": "", "passwd": "", "connect": "", "scan": "", "import": "", "status": "", "unlock": "", "lock": "", "serve": "", "update": "", "audit": "", "borrow": "", "run": "", "shell": "", "curl": "",
 		"secrets":  "list inspect set move history rollback delete restore consolidate",
 		"keys":     "generate public rotate retire revoke sign verify",
-		"access":   "list request review grant revoke",
+		"access":   "list check request review grant revoke",
 		"sessions": "list end", "machines": "approve list permissions revoke", "resources": "add list inspect remove", "vault": "backup restore activate check unattended",
 	}
 	overview, err := call("--help")
