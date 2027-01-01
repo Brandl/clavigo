@@ -80,6 +80,9 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
   - [x] ~~Require issuer signatures over paired terminal decisions and selected limits.~~ (7ecefd5)
   - [x] ~~Remove raw key creation and normal raw-key opens, old operator registration and old machine certificate support.~~ (8a4bffb)
   - [x] ~~Retire legacy enrollments and grants transactionally without changing signing identities or history.~~ (e385c05)
+  - [x] ~~Keep historical upgrades out of vault initialization, recovery and serving.~~ (7a04ae6)
+  - [x] ~~Generate new joint signers directly without converting an existing key during registration.~~ (04e1cd6)
+  - [x] ~~Borrow a pinned field and broker an exact HTTPS operation after restart without the vault key.~~ (19599ac)
   - [ ] Provision and update trusted catalog pins, enrolled keys and issuing operator independently of mutable server records.
   - [ ] Bind each grant to exact versions, a machine and workload, operation, limits and execution endpoint. Keep subtree selection separate from key custody.
   - [ ] Support unattended restart, revocation and expiry without operator participation on each use. Never persist both contributions at the broker.

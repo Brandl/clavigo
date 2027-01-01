@@ -3,14 +3,16 @@ package integration
 import (
 	"bytes"
 	"crypto/ed25519"
-	"crypto/hpke"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,35 +25,58 @@ import (
 	"github.com/Brandl/clavigo/internal/storage"
 )
 
-// Disposable participant only. This pipe is not a production approval channel.
+// The child receives only a loopback address, not the plan or the server credentials.
 func TestConversionParticipant(t *testing.T) {
 	if os.Getenv("CLAVIGO_TEST_CONTRIBUTE") != "yes" {
 		t.Skip("child only")
 	}
-	var packet struct {
-		K     grant.SigningKey
-		Outer []byte
-	}
-	if json.NewDecoder(os.Stdin).Decode(&packet) != nil {
+	conn, err := net.DialTimeout("tcp", os.Getenv("CLAVIGO_TEST_ADDRESS"), 3*time.Second)
+	if err != nil {
 		os.Exit(2)
 	}
+	defer conn.Close()
 	raw, err := os.ReadFile("recipient.key")
 	if err != nil {
 		os.Exit(3)
 	}
-	worker, err := grant.Private(raw, packet.K.Client)
+	machine, err := os.ReadFile("machine.pem")
+	if err != nil {
+		os.Exit(3)
+	}
+	pair, err := tls.X509KeyPair(machine, machine)
+	clear(machine)
+	if err != nil {
+		os.Exit(3)
+	}
+	server, err := os.ReadFile("server.crt")
+	if err != nil {
+		os.Exit(3)
+	}
+	block, _ := pem.Decode(server)
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		os.Exit(3)
+	}
+	client, err := grant.VerifyCertificate(pair.Leaf)
+	if err != nil {
+		os.Exit(3)
+	}
+	worker, err := grant.Private(raw, client)
 	clear(raw)
 	if err != nil {
 		os.Exit(4)
 	}
-	inner, err := hpke.Open(worker, hpke.HKDFSHA256(), hpke.AES256GCM(), packet.K.RequesterContext(), packet.Outer)
+	pin, err := os.ReadFile("authority.pin")
+	if err != nil || len(pin) != 32 {
+		os.Exit(3)
+	}
+	anchor, err := os.ReadFile("fixture.root")
 	if err != nil {
+		os.Exit(3)
+	}
+	if migration.Participate(conn, "127.0.0.1", cert, pair, worker, grant.Digest(pin), anchor) != nil {
 		os.Exit(5)
 	}
-	if _, err = os.Stdout.Write(inner); err != nil {
-		os.Exit(6)
-	}
-	clear(inner)
 	os.Exit(0)
 }
 
@@ -69,6 +94,17 @@ func TestConversionProcess(t *testing.T) {
 	if json.NewDecoder(os.Stdin).Decode(&run) != nil {
 		t.Fatal("missing disposable plan")
 	}
+	op, err := grant.ReadOperator("operator.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(op.ServerKey)
+	clear(op.Executor)
+	server, err := tls.LoadX509KeyPair("fixture.pem", "fixture.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var exchange func(migration.StagedOffer) ([]byte, error)
 	count := 0
 	contribute := func(k grant.SigningKey, outer []byte) ([]byte, error) {
 		count++
@@ -78,18 +114,42 @@ func TestConversionProcess(t *testing.T) {
 		if run.Stop == "refuse" && count == 3 {
 			return nil, errors.New("last requester refused")
 		}
-		packet, err := json.Marshal(struct {
-			K     grant.SigningKey
-			Outer []byte
-		}{k, outer})
-		if err != nil {
-			return nil, err
+		offer := migration.StagedOffer{Plan: run.Plan, Signature: run.Signature, Identity: op.Authority.Identity, Resource: k.Resource, Outer: outer}
+		if count == 3 {
+			switch run.Stop {
+			case "wrong-binding":
+				offer.Resource = run.Plan.Roles[0].Resource
+			case "unsigned":
+				offer.Signature = nil
+			case "different-plan":
+				offer.Plan.Reviewer = "other"
+			}
 		}
-		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestConversionParticipant$")
-		cmd.Dir = run.WorkerDir
-		cmd.Env = []string{"CLAVIGO_TEST_CONTRIBUTE=yes"}
-		cmd.Stdin = bytes.NewReader(packet)
-		inner, err := cmd.Output()
+		if exchange == nil {
+			listener, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			if err != nil {
+				return nil, err
+			}
+			defer listener.Close()
+			listener.SetDeadline(time.Now().Add(5 * time.Second))
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestConversionParticipant$")
+			cmd.Dir = run.WorkerDir
+			cmd.Env = []string{"CLAVIGO_TEST_CONTRIBUTE=yes", "CLAVIGO_TEST_ADDRESS=" + listener.Addr().String()}
+			if err = cmd.Start(); err != nil {
+				return nil, err
+			}
+			t.Cleanup(func() { _ = cmd.Wait() })
+			conn, err := listener.Accept()
+			if err != nil {
+				return nil, err
+			}
+			t.Cleanup(func() { conn.Close() })
+			exchange, err = run.Plan.Coordinator(conn, server)
+			if err != nil {
+				return nil, err
+			}
+		}
+		inner, err := exchange(offer)
 		if run.Stop == "corrupt" && count == 3 && len(inner) > 0 {
 			inner[0] ^= 1
 		}
@@ -101,7 +161,7 @@ func TestConversionProcess(t *testing.T) {
 	}
 	err = run.Plan.ConvertSigning(dir+"/old.db", dir+"/source.raw", run.Anchor, run.Signature, contribute)
 	switch run.Stop {
-	case "refuse", "corrupt":
+	case "refuse", "corrupt", "wrong-binding", "unsigned", "different-plan":
 		if count != 3 || err == nil {
 			t.Fatal("expected final staged refusal", count, err)
 		}
@@ -119,7 +179,7 @@ func TestConversionProcess(t *testing.T) {
 	}
 }
 
-func convertSigningFixture(t *testing.T, dir string, worker []string, roles []string, anchor []byte) {
+func convertSigningFixture(t *testing.T, dir, pair string, worker []string, roles []string, anchor []byte) {
 	t.Helper()
 	check := func(err error) {
 		t.Helper()
@@ -133,6 +193,10 @@ func convertSigningFixture(t *testing.T, dir string, worker []string, roles []st
 		check(err)
 		return b
 	}
+	server, err := os.ReadFile(pair)
+	check(err)
+	check(os.WriteFile(dir+"/fixture.pem", server, 0600))
+	clear(server)
 	src, err := sql.Open("sqlite", dir+"/old.db")
 	check(err)
 	defer src.Close()
@@ -145,13 +209,23 @@ func convertSigningFixture(t *testing.T, dir string, worker []string, roles []st
 	check(src.QueryRow(`SELECT certificate FROM machines WHERE name='previous'`).Scan(&der))
 	oldField := fmt.Sprintf("tuf:previous:%x", sha256.Sum256(der))
 	plan := migration.SigningPlan{Worker: "worker", Reviewer: "desk", Repository: "bakery/store", Expires: time.Now().Add(time.Minute).Unix()}
+	dest, err := sql.Open("sqlite", dir+"/vault.db")
+	check(err)
+	for name, pin := range map[string]*grant.Digest{plan.Worker: &plan.WorkerCertificate, plan.Reviewer: &plan.ReviewerCertificate} {
+		check(dest.QueryRow(`SELECT certificate FROM machines WHERE name=?`, name).Scan(&der))
+		*pin = sha256.Sum256(der)
+	}
+	check(dest.Close())
+	check(os.WriteFile(filepath.Join(strings.TrimPrefix(worker[0], "HOME="), ".clavigo", "fixture.root"), anchor, 0600))
 	for _, role := range roles {
+		var id string
+		check(src.QueryRow(`SELECT id FROM secrets WHERE path=?`, "bakery/"+role).Scan(&id))
 		_, err = src.Exec(`INSERT INTO resources SELECT ?,?,id,?,'ed25519:1' FROM secrets WHERE path=?`, "old-"+role, "revision-"+role, oldField, "bakery/"+role)
 		check(err)
 		block, _ := pem.Decode(read(role + ".pem"))
 		pub, err := x509.ParsePKIXPublicKey(block.Bytes)
 		check(err)
-		plan.Roles = append(plan.Roles, migration.Role{Name: role, Resource: role, Public: pub.(ed25519.PublicKey), Policy: string(read(role + ".json"))})
+		plan.Roles = append(plan.Roles, migration.Role{Secret: id, Version: 1, Revision: "r" + rand.Text(), Name: role, Resource: role, Public: pub.(ed25519.PublicKey), Policy: string(read(role + ".json"))})
 	}
 	check(src.Close())
 	raw, err := storage.UnwrapKey(read("old.key"), []byte(password))
@@ -202,6 +276,9 @@ func convertSigningFixture(t *testing.T, dir string, worker []string, roles []st
 	}
 	run(plan, "refuse", false)
 	run(plan, "corrupt", false)
+	for _, stop := range []string{"wrong-binding", "unsigned", "different-plan"} {
+		run(plan, stop, false)
+	}
 	if sha256.Sum256(read("vault.db")) != plan.Destination {
 		t.Fatal("destination changed after rollback")
 	}

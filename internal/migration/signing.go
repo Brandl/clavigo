@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/cipher"
 	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"database/sql"
@@ -25,17 +24,20 @@ import (
 // installation. Destination is a fresh, separately paired vault. Neither
 // database is an authority for these pins: the owner signs the entire plan.
 type SigningPlan struct {
-	Source, Destination, Authority, Root grant.Digest
-	Worker, Reviewer                     string
-	Repository                           string
-	Roles                                []Role
-	Expires                              int64
+	WorkerCertificate, ReviewerCertificate grant.Digest
+	Source, Destination, Authority, Root   grant.Digest
+	Worker, Reviewer                       string
+	Repository                             string
+	Roles                                  []Role
+	Expires                                int64
 }
 
 type Role struct {
-	Name, Resource string
-	Public         ed25519.PublicKey
-	Policy         string
+	Secret, Revision string
+	Version          int
+	Name, Resource   string
+	Public           ed25519.PublicKey
+	Policy           string
 }
 
 func (p SigningPlan) Digest() grant.Digest {
@@ -89,7 +91,7 @@ func (p SigningPlan) ConvertSigning(source, keyFile string, anchor, signature []
 	defer clear(op.Executor)
 	defer clear(op.ServerKey)
 	identity := op.Authority.Identity
-	if contribute == nil || p.Expires > time.Now().Add(10*time.Minute).Unix() || p.Authority != identity.Pin() || !identity.VerifyReview(p.Digest(), signature) || time.Now().Unix() >= p.Expires || p.Worker == p.Reviewer || !p.matchesRoot(anchor) {
+	if contribute == nil || !p.approved(identity, anchor, signature) {
 		return errCustody
 	}
 	executor, err := grant.Private(op.Executor, identity.Executor)
@@ -162,7 +164,7 @@ func (p SigningPlan) ConvertSigning(source, keyFile string, anchor, signature []
 			if err = storage.VerifyLayout(tx, storage.Version, storage.Schema); err != nil {
 				return err
 			}
-			if time.Now().Unix() >= p.Expires || !identity.VerifyReview(p.Digest(), signature) || !p.matchesRoot(anchor) {
+			if !p.approved(identity, anchor, signature) {
 				return errCustody
 			}
 			return tx.Commit()
@@ -177,7 +179,11 @@ func (p SigningPlan) participants(tx *sql.Tx) (grant.Key, string, error) {
 		var der []byte
 		var reviewer bool
 		err := tx.QueryRow(`SELECT certificate,EXISTS(SELECT 1 FROM operator_devices WHERE operator='owner' AND machine=m.name) FROM machines m JOIN machine_authorities USING(name) JOIN machine_tokens USING(name) WHERE m.name=? AND pin=? AND revoked=0 AND management='' AND auditor=0`, name, p.Authority[:]).Scan(&der, &reviewer)
-		if err != nil || reviewer != (name == p.Reviewer) {
+		expected := p.WorkerCertificate
+		if name == p.Reviewer {
+			expected = p.ReviewerCertificate
+		}
+		if err != nil || reviewer != (name == p.Reviewer) || sha256.Sum256(der) != expected {
 			return grant.Key{}, "", errCustody
 		}
 		cert, err := x509.ParseCertificate(der)
@@ -209,7 +215,7 @@ func (p SigningPlan) stage(src *sql.DB, tx *sql.Tx, box cipher.AEAD, client, ser
  WHERE s.deleted=0 AND m.state='active' AND m.public=? AND t.policy=?
  AND json_extract(t.policy,'$.repository')=? AND json_extract(t.policy,'$.role')=?
  AND v.fields='[]'`, []byte(r.Public), r.Policy, p.Repository, r.Name).Scan(&id, &n, &created, &sealed, &oldField)
-	if err != nil || n < 1 || !credential.ValidName(r.Resource) || len(r.Public) != ed25519.PublicKeySize {
+	if err != nil || id != r.Secret || n != r.Version {
 		return k, nil, errCustody
 	}
 	// Never turn a local-only or damaged requester restriction into a remote grant.
@@ -219,7 +225,7 @@ func (p SigningPlan) stage(src *sql.DB, tx *sql.Tx, box cipher.AEAD, client, ser
 		return k, nil, errCustody
 	}
 	label := storage.SigningLabel(id, n, r.Public, r.Policy)
-	k = grant.SigningKey{Authority: p.Authority, Label: sha256.Sum256(label), Resource: r.Resource, Revision: rand.Text(), Machine: p.Worker, Client: client, Server: server, Public: bytes.Clone(r.Public)}
+	k = p.binding(r, client, server)
 	seed, err := box.Open(nil, nil, sealed, label)
 	if err != nil {
 		return k, nil, errCustody

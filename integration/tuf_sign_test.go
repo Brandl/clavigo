@@ -118,7 +118,7 @@ func pairedTUF(t *testing.T, convert bool) {
 	check(err)
 	admin("machines", "permissions", "desk", "--operator")
 	if convert {
-		convertSigningFixture(t, dir, worker, roles, anchor)
+		convertSigningFixture(t, dir, pair, worker, roles, anchor)
 	}
 	if err := os.Remove(filepath.Join(dir, "key")); err != nil {
 		t.Fatal(err)
