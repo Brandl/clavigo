@@ -1,6 +1,8 @@
 package grant
 
 import (
+	"bytes"
+	"crypto/ed25519"
 	"crypto/hpke"
 	"crypto/rand"
 	"crypto/subtle"
@@ -10,6 +12,7 @@ import (
 	"io"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
 )
@@ -36,6 +39,28 @@ func MachineKey(cert *x509.Certificate) (Key, error) {
 		return Key{}, errDenied
 	}
 	return k, nil
+}
+
+// VerifyCertificate checks the current machine profile. Enrollment and
+// proof of private key possession are separate requirements.
+func VerifyCertificate(peer *x509.Certificate) (Key, error) {
+	key, err := MachineKey(peer)
+	if err != nil {
+		return Key{}, errDenied
+	}
+	if _, ok := peer.PublicKey.(ed25519.PublicKey); !ok || len(peer.Raw) > 2048 || peer.IsCA ||
+		!bytes.Equal(peer.RawIssuer, peer.RawSubject) || !credential.ValidMachineName(peer.Subject.CommonName) ||
+		peer.NotAfter.Sub(peer.NotBefore) > 367*24*time.Hour || peer.KeyUsage != x509.KeyUsageDigitalSignature ||
+		len(peer.ExtKeyUsage) != 1 || peer.ExtKeyUsage[0] != x509.ExtKeyUsageClientAuth ||
+		peer.CheckSignature(peer.SignatureAlgorithm, peer.RawTBSCertificate, peer.Signature) != nil {
+		return Key{}, errDenied
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(peer)
+	if _, err = peer.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+		return Key{}, err
+	}
+	return key, nil
 }
 
 // Pairing uses a fixed-size HPKE challenge on the original authenticated TLS

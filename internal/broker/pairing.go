@@ -1,11 +1,8 @@
 package broker
 
 import (
-	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -23,21 +20,10 @@ func verifyMachinePeer(state tls.ConnectionState) error {
 	if len(state.PeerCertificates) != 1 {
 		return invalid
 	}
-	peer := state.PeerCertificates[0]
-	if _, err := grant.MachineKey(peer); err != nil {
+	if _, err := grant.VerifyCertificate(state.PeerCertificates[0]); err != nil {
 		return invalid
 	}
-	if _, ok := peer.PublicKey.(ed25519.PublicKey); !ok || len(peer.Raw) > 2048 || peer.IsCA ||
-		!bytes.Equal(peer.RawIssuer, peer.RawSubject) || !credential.ValidMachineName(peer.Subject.CommonName) ||
-		peer.NotAfter.Sub(peer.NotBefore) > 367*24*time.Hour || peer.KeyUsage != x509.KeyUsageDigitalSignature ||
-		len(peer.ExtKeyUsage) != 1 || peer.ExtKeyUsage[0] != x509.ExtKeyUsageClientAuth ||
-		peer.CheckSignature(peer.SignatureAlgorithm, peer.RawTBSCertificate, peer.Signature) != nil {
-		return invalid
-	}
-	roots := x509.NewCertPool()
-	roots.AddCert(peer)
-	_, err := peer.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
-	return err
+	return nil
 }
 
 func (b *broker) pair(_ *http.Server, conn *tls.Conn, _ http.Handler) {

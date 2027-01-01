@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/storage"
 	"github.com/secure-systems-lab/go-securesystemslib/cjson"
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 )
@@ -93,11 +94,7 @@ func policyFor(db reader, id string, n int) (tufPolicy, error) {
 }
 
 func (p tufPolicy) label(id string, n int, pub []byte) []byte {
-	label := managedLabel(id, n, pub)
-	if p.Role != "" {
-		label = append(label, "/tuf/"+p.encoded()...)
-	}
-	return label
+	return storage.SigningLabel(id, n, pub, p.encoded())
 }
 
 type tufFile struct {

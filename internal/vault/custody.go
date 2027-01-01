@@ -51,7 +51,7 @@ func (r *Binding) custody(db reader, identity grant.Identity, worker string, pol
 	if err != nil {
 		return grant.SigningKey{}, ErrPermission
 	}
-	client, err := grant.MachineKey(peer)
+	client, err := grant.VerifyCertificate(peer)
 	if err != nil {
 		return grant.SigningKey{}, ErrPermission
 	}

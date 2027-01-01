@@ -29,7 +29,10 @@ import (
 
 // A fresh stock updater must accept the three signatures collected by the
 // requesting machine. Only the disposable offline root lives outside the vault.
-func TestPairedTUF(t *testing.T) {
+func TestPairedTUF(t *testing.T)    { pairedTUF(t, false) }
+func TestConvertedTUF(t *testing.T) { pairedTUF(t, true) }
+
+func pairedTUF(t *testing.T, convert bool) {
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -38,7 +41,7 @@ func TestPairedTUF(t *testing.T) {
 	}
 	bin := build(t)
 	dir := socketDir(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	host := []string{"CLAVIGO_VAULT=" + dir + "/vault.db", "CLAVIGO_KEY_FILE=" + dir + "/key"}
 	admin := func(args ...string) { t.Helper(); vaultCommand(t, bin, host, "", args...) }
@@ -68,6 +71,11 @@ func TestPairedTUF(t *testing.T) {
  CREATE TRIGGER joint_update BEFORE UPDATE OF ciphertext ON versions
  BEGIN SELECT RAISE(ABORT,'unexpected custody conversion'); END;`, grant.SigningEnvelopeSize))
 	check(err)
+	keys := host
+	if convert {
+		keys = []string{"CLAVIGO_VAULT=" + dir + "/old.db", "CLAVIGO_KEY_FILE=" + dir + "/old.key"}
+		initService(t, bin, keys)
+	}
 	roles := []string{"targets", "snapshot", "timestamp"}
 	for _, role := range roles {
 		path := "bakery/" + role
@@ -76,11 +84,15 @@ func TestPairedTUF(t *testing.T) {
 		if role == "targets" {
 			prefix = `,"prefix":"store_"`
 		}
-		policy := fmt.Sprintf(`{"repository":"bakery/store","role":%q,"until":%q%s}`, role, expires.Format(time.RFC3339), prefix)
+		policy := fmt.Sprintf(`{"repository":"bakery/store","role":%q%s,"until":%q}`, role, prefix, expires.Format(time.RFC3339))
 		check(os.WriteFile(file, []byte(policy), 0600))
-		admin("keys", "generate", path, "--type", "ed25519", "--tuf", file, "--resource", role, "--requester", "worker")
+		if convert {
+			vaultCommand(t, bin, keys, "", "keys", "generate", path, "--type", "ed25519", "--tuf", file)
+		} else {
+			admin("keys", "generate", path, "--type", "ed25519", "--tuf", file, "--resource", role, "--requester", "worker")
+		}
 		cmd := exec.CommandContext(ctx, bin, "keys", "public", path, "1")
-		cmd.Env = host
+		cmd.Env = keys
 		withPassword(t, cmd, password)
 		data, err := cmd.Output()
 		check(err)
@@ -101,9 +113,13 @@ func TestPairedTUF(t *testing.T) {
 	check(err)
 	_, err = db.Exec(`DROP TRIGGER joint_insert; DROP TRIGGER joint_update`)
 	check(err)
+	check(db.Close())
 	anchor, err := root.ToBytes(false)
 	check(err)
 	admin("machines", "permissions", "desk", "--operator")
+	if convert {
+		convertSigningFixture(t, dir, worker, roles, anchor)
+	}
 	if err := os.Remove(filepath.Join(dir, "key")); err != nil {
 		t.Fatal(err)
 	}

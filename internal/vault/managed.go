@@ -12,12 +12,6 @@ import (
 	"strconv"
 )
 
-// A managed key is never a fields map. Even a copied ciphertext cannot be
-// opened as a credential: the type, identity, version and public key are bound.
-func managedLabel(id string, version int, public []byte) []byte {
-	return fmt.Appendf(nil, "clavigo/v1/ed25519/%s/%d/%x", id, version, public)
-}
-
 func (v *vault) manageKey(action string, args []string) error {
 	return v.writeKey(action, args, nil)
 }

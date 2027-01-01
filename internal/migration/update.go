@@ -141,6 +141,17 @@ func recovery(db *sql.DB, box cipher.AEAD, path string, version int) (string, er
 	return dest, nil
 }
 
+func exclusive(db *sql.DB) error {
+	var journal string
+	if db.QueryRow(`PRAGMA journal_mode`).Scan(&journal) != nil || !strings.EqualFold(journal, "delete") {
+		return errors.New("upgrade requires the standard SQLite rollback journal")
+	}
+	if _, err := db.Exec(`PRAGMA busy_timeout=0; PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT`); err != nil {
+		return errors.New("cannot lock vault; stop all users and the broker before updating")
+	}
+	return nil
+}
+
 // UpdateSchema is called only on an explicit update. The single SQLite
 // connection retains the exclusive lock across backup and transactional DDL.
 func UpdateSchema(backupVault bool) (string, error) {
@@ -162,12 +173,8 @@ func UpdateSchema(backupVault bool) (string, error) {
 		return "", err
 	}
 	defer db.Close()
-	var journal string
-	if db.QueryRow(`PRAGMA journal_mode`).Scan(&journal) != nil || !strings.EqualFold(journal, "delete") {
-		return "", errors.New("upgrade requires the standard SQLite rollback journal")
-	}
-	if _, err := db.Exec(`PRAGMA busy_timeout=0; PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT`); err != nil {
-		return "", errors.New("cannot lock vault; stop all users and the broker before updating")
+	if err := exclusive(db); err != nil {
+		return "", err
 	}
 	if err := storage.VerifyKey(db, box); err != nil {
 		return "", err

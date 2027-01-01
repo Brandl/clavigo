@@ -16,6 +16,15 @@ import (
 
 const KeyCheck = "clavigo/v1/key-check"
 
+// SigningLabel commits to the exact stored policy, including its deadline.
+func SigningLabel(id string, version int, public []byte, policy string) []byte {
+	label := fmt.Appendf(nil, "clavigo/v1/ed25519/%s/%d/%x", id, version, public)
+	if policy != "" {
+		label = append(label, "/tuf/"+policy...)
+	}
+	return label
+}
+
 func Paths() (string, string, error) {
 	db, key := os.Getenv("CLAVIGO_VAULT"), os.Getenv("CLAVIGO_KEY_FILE")
 	if !filepath.IsAbs(db) || !filepath.IsAbs(key) || filepath.Clean(db) == filepath.Clean(key) {

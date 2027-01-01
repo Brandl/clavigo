@@ -10,8 +10,11 @@ import (
 	"testing"
 
 	"github.com/Brandl/clavigo/internal/migration"
+	"github.com/Brandl/clavigo/internal/storage"
 	"github.com/Brandl/clavigo/internal/testutil"
 )
+
+func managedLabel(id string, n int, pub []byte) []byte { return storage.SigningLabel(id, n, pub, "") }
 
 func TestManagedKeys(t *testing.T) {
 	dir := t.TempDir()

@@ -12,7 +12,10 @@ import (
 // Keep an administrative credential change exclusive with serving, even if the
 // service uses a different key file for the same database.
 func ServiceLock(exclusive bool) (*os.File, error) {
-	path := os.Getenv("CLAVIGO_VAULT")
+	return LockDatabase(os.Getenv("CLAVIGO_VAULT"), exclusive)
+}
+
+func LockDatabase(path string, exclusive bool) (*os.File, error) {
 	if !filepath.IsAbs(path) {
 		return nil, errors.New("set CLAVIGO_VAULT to an absolute database path")
 	}
