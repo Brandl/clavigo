@@ -120,6 +120,12 @@ The operator sees the session as the recipient. Approvals requested inside **any
 
 ## End or revoke access
 
+To triage a suspected incident, run `clavigo audit --summary --since 1h` and narrow it with `--identity`, `--project` or `--secret`. The summary groups recorded deliveries by actor, recorded project, operation type, resource and stable credential version. `--json` returns one array. No command text is decrypted. Use the ordinary timeline to investigate individual events.
+
+- **Borrow:** review the provider credential for rotation. Committed delivery does not prove the program ran or copied the value. Review all affected consumers before revoking a shared credential.
+- **Broker or sign:** review the operations and their consequences. These events alone do not indicate that a credential was disclosed.
+- **Unknown identity of a credential:** older records can lack a stable secret ID. Do not assume today's binding identifies a past version. An empty report is not evidence that no other exposure occurred.
+
 On the vault host, use `clavigo sessions list` to see live sessions. To investigate completed operations after a session ends, use `clavigo audit --project bakery --action use`. The filter matches the recorded session project, not the current directory or the project named in a grant.
 
 - `clavigo sessions list` and `clavigo sessions end ID` inspect and end sessions on the vault host. Ending one removes its own grants without consuming or revoking shared permissions.

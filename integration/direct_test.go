@@ -417,6 +417,11 @@ func TestDirectVault(t *testing.T) {
 		t.Fatal("unexpected disclosure history")
 	}
 	run(stock, false, "", "audit")
+	run(stock, false, "", "audit", "--summary", "--json")
+	summary := run(store, true, "", "audit", "--identity", "stock", "--summary", "--json")
+	if !strings.Contains(summary, `"kind":"borrow"`) || !strings.Contains(summary, `"secret_id":`) || strings.Contains(summary, "sample-") || strings.Contains(summary, `"command":`) {
+		t.Fatal("wrong remote incident summary")
+	}
 	var access struct {
 		Grants []struct {
 			ID string `json:"id"`

@@ -157,6 +157,10 @@ func TestScopedAPI(t *testing.T) {
 	}
 	peer.stop()
 	preview(clientToken, "GET", "/build/42/jobs", false, 0)
+	summary := admin("", "audit", "--summary", "--json")
+	if !strings.Contains(summary, `"kind":"broker"`) || !strings.Contains(summary, `"count":2`) || strings.Contains(summary, "rotation") || strings.Contains(summary, key) {
+		t.Fatal("wrong broker incident summary")
+	}
 	call("GET", "/build/42/jobs", "", false)
 	grant("30m", "5", false)
 	grant("permanent", "unlimited", true)

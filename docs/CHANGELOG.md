@@ -21,6 +21,8 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 ### v0.5 in development
 
+- `audit --summary` distinguishes plaintext handoffs from brokered operations and signatures, without decrypting recorded commands.
+
 - `access check NAME METHOD /path` previews current HTTP permission without making the upstream request or spending a use.
 
 - Building from source now requires Go 1.27.5 or later.

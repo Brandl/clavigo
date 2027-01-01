@@ -162,12 +162,12 @@ func (d auditDetail) String() string {
 	return strings.Join(parts, " · ")
 }
 
-const auditUsage = "clavigo audit [--action ACTION] [--identity NAME] [--secret PATH] [--project NAME] [--since DURATION] [--exposures] [--json]"
+const auditUsage = "clavigo audit [--action ACTION] [--identity NAME] [--secret PATH] [--project NAME] [--since DURATION] [--exposures] [--summary] [--json]"
 
 type auditFilter struct {
 	action, identity, secret, project string
 	since                             time.Duration
-	exposures, json                   bool
+	exposures, summary, json          bool
 }
 
 func parseAudit(args []string) (auditFilter, error) {
@@ -180,6 +180,7 @@ func parseAudit(args []string) (auditFilter, error) {
 	f.StringVar(&q.project, "project", "", "")
 	f.DurationVar(&q.since, "since", 0, "")
 	f.BoolVar(&q.exposures, "exposures", false, "")
+	f.BoolVar(&q.summary, "summary", false, "")
 	f.BoolVar(&q.json, "json", false, "")
 	if f.Parse(args) != nil || f.NArg() != 0 || q.since < 0 || q.action != "" && !credential.ValidName(q.action) || q.identity != "" && !credential.ValidName(q.identity) && !credential.ValidName(strings.TrimPrefix(q.identity, "session:")) {
 		return q, errors.New("usage: " + auditUsage)
@@ -244,7 +245,8 @@ func (v *vault) renderAudit(db reader, w io.Writer, q auditFilter) error {
 		return err
 	}
 	defer rows.Close()
-	if !asJSON {
+	var report incident
+	if !asJSON && !q.summary {
 		fmt.Fprintln(w, "SEQ  TIME (UTC)                ACTION      ACTOR  OBJECT  DETAILS")
 	}
 	enc := json.NewEncoder(w)
@@ -266,7 +268,7 @@ func (v *vault) renderAudit(db reader, w io.Writer, q auditFilter) error {
 		if json.Unmarshal(detail, d) != nil || d.Command != "" {
 			return errors.New("invalid audit metadata")
 		}
-		if len(sealed) > 0 {
+		if !q.summary && len(sealed) > 0 {
 			plain, err := v.box.Open(nil, nil, sealed, d.commandLabel(e.Action, e.Object, e.Actor))
 			if err != nil {
 				return fmt.Errorf("cannot authenticate command at audit event %d", e.Seq)
@@ -285,6 +287,10 @@ func (v *vault) renderAudit(db reader, w io.Writer, q auditFilter) error {
 		if q.exposures && !d.Exposure {
 			continue
 		}
+		if q.summary {
+			report.add(e.At, e.Actor, e.Action, e.Object, *d)
+			continue
+		}
 		if asJSON {
 			if err := enc.Encode(e); err != nil {
 				return err
@@ -295,5 +301,11 @@ func (v *vault) renderAudit(db reader, w io.Writer, q auditFilter) error {
 			return err
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if q.summary {
+		return report.render(w, asJSON)
+	}
+	return nil
 }

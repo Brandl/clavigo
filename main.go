@@ -101,7 +101,7 @@ func commandHelp(command string) error {
 	case "borrow":
 		fmt.Println("\nRequest plaintext over a local socket. --file requires Linux tmpfs and a new file. --report-command sends arguments for redacted auditing; unrelated secrets may be visible.")
 	case "audit":
-		fmt.Println("\nCombine filters to investigate decisions and deliveries. --secret follows a current path across versions and moves. --project matches a recorded session project, not a directory. --exposures shows possible credential exposure in arguments.")
+		fmt.Println("\nCombine filters to investigate decisions and deliveries. --secret follows a current path across versions and moves. --project matches a recorded session project, not a directory. --exposures shows possible credential exposure in arguments. --summary groups deliveries and operations by identity and credential version without revealing commands.")
 	case "secrets consolidate":
 		fmt.Println("\nChoose a new shared path, then one prefix, dotenv file and variable per application. Preview only unless --apply is given.\nExample: clavigo secrets consolidate shared/shipping store store/.env SHIPPING_KEY inventory inventory/.env TOKEN")
 	case "init":

@@ -83,7 +83,7 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
   - [ ] Discover structured configuration, preview duplicate consolidation and support reversible edits.
   - [ ] Report plaintext remnants, broken references and replacement impact.
 - [ ] Explain effective permissions and changed project mappings.
-  - [ ] Check a named HTTP operation without spending access or dispatching a request.
+  - [x] ~~Check a named HTTP operation without spending access or dispatching a request.~~ (7038d72)
   - [ ] Preview scope changes and flag broad or unused permissions.
 - [ ] Summarize credential disclosures separately from brokered operations and provide an incident rotation checklist.
 - [ ] Complete paired operator administration and certificate renewal. Verify release delegation and metadata renewal without authorizing changed binaries.
