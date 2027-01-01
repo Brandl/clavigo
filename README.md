@@ -38,27 +38,32 @@ The first scan groups identical dotenv values even when their names differ. The 
 
 ### Run an unchanged application
 
-Start in a clean shell without `CLAVIGO_*` settings. This example uses a temporary home and a disposable key instead of your usual vault. Choose a test password, review the mapping and type `disclose` to let the program receive the value.
+Suppose you normally start your store with `npm run dev`. It reads `SHIPPING_API_KEY` from `.env`. Here’s how to supply that same variable from Clavigo without changing the app.
+
+**Once on your machine**, run `clavigo init` and choose a master password. Skip this if you already have a vault.
+
+**In the store’s directory**, use a test `.env` containing only disposable values:
 
 ```bash
-(
-  set -e
-  demo=$(mktemp -d)
-  export HOME="$demo"
-  cd "$demo"
-  clavigo init
-  printf '%s\n' 'SHIPPING_API_KEY=disposable-example' > .env
-  clavigo import store .env
-  mv .env .env.saved
-  unset SHIPPING_API_KEY
-  clavigo run -- sh -c 'test -n "$SHIPPING_API_KEY" && echo "Shipping key received"'
-  printf 'Disposable vault and saved dotenv file: %s\n' "$demo"
-)
+clavigo import store .env
 ```
 
-Expect `Shipping key received`, not the key itself. The subshell restores your original home when it exits. The temporary directory still contains the test vault and plaintext `.env.saved`.
+Clavigo saves each value in the vault and creates `clavigo.toml`. For the shipping key, the mapping looks like this:
 
-For your own standalone vault, run `clavigo init` once in a clean shell. One master password protects the vault key and establishes a separate operator identity. If you already have a shared vault, [connect instead](docs/DIRECT.md).
+```toml
+[env]
+SHIPPING_API_KEY = "store/SHIPPING_API_KEY"
+```
+
+Import leaves `.env` untouched. Move it somewhere safe outside the project and open a fresh terminal so the app can’t pick up an old copy.
+
+**Start the store** with `clavigo run --` in front of your usual command:
+
+```bash
+clavigo run -- npm run dev
+```
+
+Review the program and variables, then type `disclose`. The store receives `SHIPPING_API_KEY` in its environment. Place a test order to verify it works.
 
 ## One key, two applications
 
@@ -70,7 +75,9 @@ For your own standalone vault, run `clavigo init` once in a clean shell. One mas
 | `clavigo import machineA/backup .env` | `machineA/backup/POSTGRES_Password` |
 | `clavigo import bakery/ci/nightly .env` | `bakery/ci/nightly/POSTGRES_Password` |
 
-If both applications still have dotenv files and neither has a manifest, preview a shared shipping key from their parent directory:
+Already imported the store? [Point inventory at the store’s existing key](docs/VAULT.md#share-a-credential-already-in-the-vault).
+
+If you’re starting with two dotenv files instead, preview a shared shipping key from their parent directory **before importing either project**:
 
 ```bash
 clavigo secrets consolidate shared/shipping --within .
@@ -92,7 +99,7 @@ SHIPPING_TOKEN = "shared/shipping"
 DATABASE_URL = "inventory/DATABASE_URL"
 ```
 
-Run the existing start command in each project, for example `clavigo run -- npm run dev`. Keep the originals somewhere safe outside the checkout and unset exported copies so you know what the app actually used. [Already imported one project? Reuse its path.](docs/VAULT.md#share-a-credential-already-in-the-vault)
+Move the original files outside the checkouts, unset any exported copies and test each application with `clavigo run --`.
 
 ### Rotate without missing the label printer
 
