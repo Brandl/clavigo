@@ -21,6 +21,8 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 ### v0.5 in development
 
+- `update` backs up local vaults by default, even when the schema stays the same. `--backup-vault=false` explicitly skips the snapshot for installation or database migration.
+
 - Experimental: one owner-issued grant now supports two-party borrowing or HTTPS execution with a shared usage budget across selected fields. [Protocol and limitations](ARCHITECTURE.md#one-grant-two-participants). Not enabled in the CLI or serving vault.
 
 - `secrets consolidate PATH --within DIRECTORY` lets you pick duplicate assignments and preview mappings before applying them. Clavigo rechecks all destinations before writing the first manifest.

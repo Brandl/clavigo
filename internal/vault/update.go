@@ -144,7 +144,7 @@ func (v *vault) recovery(path string, version int) (string, error) {
 
 // UpdateSchema is called only on an explicit update. The single SQLite
 // connection retains the exclusive lock across backup and transactional DDL.
-func UpdateSchema() (string, error) {
+func UpdateSchema(backupVault bool) (string, error) {
 	path, key, err := vaultPaths()
 	if err != nil {
 		return "", err
@@ -186,9 +186,12 @@ func UpdateSchema() (string, error) {
 			return "", errors.New("revoke enrolled machines with the original binary before updating; pair fresh names and review permissions afterward")
 		}
 	}
-	backup, err := v.recovery(path, from)
-	if err != nil {
-		return "", err
+	var backup string
+	if backupVault {
+		backup, err = v.recovery(path, from)
+		if err != nil {
+			return "", err
+		}
 	}
 	err = v.write(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(schemaSteps(from, currentSchema)); err != nil {

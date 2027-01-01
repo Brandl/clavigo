@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/Brandl/clavigo/internal/broker"
 	"github.com/Brandl/clavigo/internal/credential"
@@ -15,7 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const updateUsage = `clavigo update [--channel alpha|stable | --version TAG | --database] [--check [--json] | --yes]
+const updateUsage = `clavigo update [--channel alpha|stable | --version TAG | --database] [--backup-vault=true|false] [--check [--json] | --yes]
        clavigo update --database --protect NEW_PROTECTED_KEY_FILE
        clavigo update --database --owner MACHINE   (one-time legacy operator enrollment)`
 
@@ -79,24 +78,26 @@ func protectLegacyVault(dest string) error {
 	return nil
 }
 
-// Apply only the migrations embedded in this installed executable. Never
-// dispatch a schema change to the broker referenced by a connected client.
-func updateDatabase(args []string) error {
-	if len(args) == 2 && args[0] == "--owner" {
+func updateLegacy(action, value string) error {
+	if action == "--owner" {
 		if err := checkOwnerPaths(); err != nil {
 			return err
 		}
-		return broker.MigrateOwner(args[1], os.Getenv("CLAVIGO_OPERATOR_FILE"))
+		return broker.MigrateOwner(value, os.Getenv("CLAVIGO_OPERATOR_FILE"))
 	}
-	if len(args) == 2 && args[0] == "--protect" {
-		return protectLegacyVault(args[1])
+	return protectLegacyVault(value)
+}
+
+func reportBackup(enabled bool) {
+	if enabled {
+		fmt.Println("An encrypted local vault backup will be created before updating.")
+	} else {
+		fmt.Fprintln(os.Stderr, "Warning: --backup-vault=false skips the local recovery snapshot.")
 	}
-	asJSON := slices.Equal(args, []string{"--check", "--json"})
-	check := asJSON || slices.Equal(args, []string{"--check"})
-	yes := slices.Equal(args, []string{"--yes"})
-	if len(args) != 0 && !check && !yes {
-		return errors.New("usage: " + updateUsage)
-	}
+}
+
+// Never dispatch a schema change to a connected broker.
+func updateDatabase(check, asJSON, yes, backupVault bool) error {
 	if _, ok := os.LookupEnv("CLAVIGO_BROKER"); ok {
 		return errors.New("connected client: update the vault on its host, not through this connection")
 	}
@@ -108,13 +109,14 @@ func updateDatabase(args []string) error {
 		return err
 	}
 	if asJSON {
-		return json.NewEncoder(os.Stdout).Encode(map[string]int{"schema": from, "required": to})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"schema": from, "required": to, "backup_vault": from != to && backupVault})
 	}
 	if from == to {
 		fmt.Printf("Vault schema %d is current for this binary.\n", to)
 		return nil
 	}
 	fmt.Printf("Local vault schema %d -> %d. This updates the database, not the executable.\n", from, to)
+	reportBackup(backupVault)
 	if check {
 		return nil
 	}
@@ -124,7 +126,7 @@ func updateDatabase(args []string) error {
 			return errors.New("review the update on a terminal or explicitly pass --yes")
 		}
 		defer tty.Close()
-		fmt.Fprint(tty, "Stop all vault users first. Older binaries cannot open the updated vault. Create an encrypted recovery snapshot and migrate? Type update: ")
+		fmt.Fprint(tty, "Stop all vault users first. Older binaries cannot open the updated vault. Migrate the local vault? Type update: ")
 		text, err := bufio.NewReader(tty).ReadString('\n')
 		if err != nil || text != "update\n" {
 			return errors.New("update cancelled")
@@ -135,7 +137,7 @@ func updateDatabase(args []string) error {
 		return errors.New("cannot lock vault directory; stop the broker before updating")
 	}
 	defer guard.Close()
-	backup, err := vault.UpdateSchema()
+	backup, err := vault.UpdateSchema(backupVault)
 	if backup != "" {
 		fmt.Printf("Recovery snapshot: %q. Keep the original binary and key.\n", backup)
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"crypto/rand"
 	"debug/buildinfo"
 	"encoding/json"
 	"errors"
@@ -22,11 +23,13 @@ import (
 )
 
 func update(args []string) error {
-	if len(args) > 0 && args[0] == "--database" {
-		return updateDatabase(args[1:])
+	if len(args) == 3 && args[0] == "--database" && (args[1] == "--owner" || args[1] == "--protect") {
+		return updateLegacy(args[1], args[2])
 	}
 	f := flag.NewFlagSet("update", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
+	database := f.Bool("database", false, "")
+	backup := f.Bool("backup-vault", true, "")
 	check := f.Bool("check", false, "")
 	asJSON := f.Bool("json", false, "")
 	yes := f.Bool("yes", false, "")
@@ -34,6 +37,12 @@ func update(args []string) error {
 	target := f.String("version", "", "")
 	if f.Parse(args) != nil || f.NArg() != 0 || *check && *yes || *asJSON && !*check || *target != "" && *channel != "" || *channel != "" && *channel != "alpha" && *channel != "stable" {
 		return errors.New("usage: " + updateUsage)
+	}
+	if *database {
+		if *channel != "" || *target != "" {
+			return errors.New("usage: " + updateUsage)
+		}
+		return updateDatabase(*check, *asJSON, *yes, *backup)
 	}
 	info, ok := debug.ReadBuildInfo()
 	if !ok || !release.Valid(info.Main.Version) {
@@ -63,11 +72,14 @@ func update(args []string) error {
 	}
 	migrate := schema != 0 && schema != m.Schema
 	if *asJSON {
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"current": current, "target": m.Version, "schema": schema, "required": m.Schema, "migration": migrate})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"current": current, "target": m.Version, "schema": schema, "required": m.Schema, "migration": migrate, "backup_vault": schema != 0 && *backup})
 	}
 	fmt.Printf("Clavigo %s -> %s\n", current, m.Version)
 	if migrate {
 		fmt.Printf("Local vault schema %d -> %d. Stop all vault users first.\n", schema, m.Schema)
+	}
+	if schema != 0 {
+		reportBackup(*backup)
 	}
 	if *check {
 		return nil
@@ -84,7 +96,7 @@ func update(args []string) error {
 			return errors.New("update cancelled")
 		}
 	}
-	return install(current, m, migrate)
+	return install(current, m, migrate, schema != 0 && *backup)
 }
 
 func installedSchema() (int, error) {
@@ -104,7 +116,7 @@ func installedSchema() (int, error) {
 	return from, err
 }
 
-func install(current string, m release.Manifest, migrate bool) error {
+func install(current string, m release.Manifest, migrate, backup bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -168,11 +180,20 @@ func install(current string, m release.Manifest, migrate bool) error {
 	}
 	if migrate {
 		// Only the authenticated target knows the migrations for its new schema.
-		cmd := exec.Command(staged, "update", "--database", "--yes")
+		cmd := exec.Command(staged, "update", "--database", "--yes", fmt.Sprintf("--backup-vault=%t", backup))
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("schema update failed; original binary retained at %q: %w", previous, err)
 		}
+	} else if backup {
+		path := os.Getenv("CLAVIGO_VAULT") + ".update-" + rand.Text() + ".backup"
+		if err := vault.Manage([]string{"vault", "backup", path}); err != nil {
+			return fmt.Errorf("vault backup failed; executable unchanged: %w", err)
+		}
+		if err := syncParent(path); err != nil {
+			return err
+		}
+		fmt.Printf("Recovery snapshot: %q. Keep the original binary and key.\n", path)
 	}
 	if err := os.Rename(staged, exe); err != nil {
 		return fmt.Errorf("installation failed after database check; inspect vault schema before restarting: %w", err)

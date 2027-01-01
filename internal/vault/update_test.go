@@ -49,7 +49,7 @@ func upgradePairedMachines(t *testing.T, version string) {
 		want = 1
 	}
 	v.db.Close()
-	file, err := UpdateSchema()
+	file, err := UpdateSchema(true)
 	if err != nil || file != path+".schema"+version+".backup" {
 		t.Fatal("paired machine upgrade", err)
 	}
@@ -86,7 +86,7 @@ func TestUpgradeFromFive(t *testing.T) {
 	if _, err := openVault(); err == nil {
 		t.Fatal("opened old schema")
 	}
-	if snapshot, err := UpdateSchema(); err == nil || snapshot != "" {
+	if snapshot, err := UpdateSchema(false); err == nil || snapshot != "" {
 		t.Fatal("migrated an active manual enrollment")
 	}
 	// The old host must revoke with its matching binary before migration.
@@ -94,7 +94,7 @@ func TestUpgradeFromFive(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.db.Close()
-	if snapshot, err := UpdateSchema(); err != nil || snapshot != path+".schema5.backup" {
+	if snapshot, err := UpdateSchema(true); err != nil || snapshot != path+".schema5.backup" {
 		t.Fatal("schema 5 migration", err)
 	}
 	r, err := OpenService()
@@ -144,7 +144,7 @@ func TestSchemaUpdate(t *testing.T) {
 	// A mid-migration SQL failure must roll back both DDL and user_version.
 	ddl := migration4
 	migration4 += "; SELECT * FROM absent_table;"
-	snapshot, err := UpdateSchema()
+	snapshot, err := UpdateSchema(true)
 	migration4 = ddl
 	if err == nil || snapshot == "" {
 		t.Fatal("failed update did not leave recovery material")
@@ -154,7 +154,7 @@ func TestSchemaUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UpdateSchema(); err == nil {
+	if _, err := UpdateSchema(true); err == nil {
 		t.Fatal("replaced an existing snapshot")
 	}
 	plan(3)
@@ -165,8 +165,11 @@ func TestSchemaUpdate(t *testing.T) {
 	if err := os.Rename(snapshot, snapshot+".previous"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UpdateSchema(); err != nil {
-		t.Fatal(err)
+	if got, err := UpdateSchema(false); err != nil || got != "" {
+		t.Fatalf("migration without snapshot: %q, %v", got, err)
+	}
+	if _, err := os.Lstat(snapshot); !os.IsNotExist(err) {
+		t.Fatal("created a snapshot despite explicit opt-out")
 	}
 	plan(currentSchema)
 	upgraded, err := openVault()

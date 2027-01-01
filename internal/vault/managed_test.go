@@ -126,7 +126,7 @@ func TestUpgradeFromFour(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.db.Close()
-	backup, err := UpdateSchema()
+	backup, err := UpdateSchema(true)
 	if err != nil || backup != path+".schema4.backup" {
 		t.Fatal("schema 4 recovery", err)
 	}

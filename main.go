@@ -71,7 +71,7 @@ func commandHelp(command string) error {
 	fmt.Println(strings.Join(lines, "\n"))
 	switch command {
 	case "update":
-		fmt.Println("\nCheck or install a signed release. --database applies only the installed binary's local vault migrations. Stop the broker first. --check never installs or migrates, but retains verified update metadata.")
+		fmt.Println("\nCheck or install a signed release. --database applies only the installed binary's local vault migrations. Stop the broker before migration. --backup-vault defaults to true for local installs and migrations. --backup-vault=false skips the recovery snapshot. --check never backs up, installs or migrates, but retains verified update metadata.")
 	case "connect":
 		fmt.Println("\nPair with a trusted direct broker. Show the code to a vault administrator for clavigo machines approve CODE. Defaults to the short hostname. Generates a private machine key and bearer locally; pairing grants no permissions. Never replaces an existing setup.\nFor a separate API gateway, supply absolute paths to existing owner-only credentials instead.")
 	case "machines", "machines approve":
