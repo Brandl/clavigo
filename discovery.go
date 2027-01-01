@@ -75,7 +75,7 @@ func (r *inventory) clear() {
 
 // Only compare complete literal assignments, never infer a credential from a
 // variable name. Group numbers are local to this walk and carry no value hash.
-func discover(root, filter string) (inventory, error) {
+func discover(root, filter, field string) (inventory, error) {
 	if root == "" {
 		return inventory{}, errors.New("select a directory")
 	}
@@ -116,7 +116,9 @@ func discover(root, filter string) (inventory, error) {
 			r.Directories++
 			return nil
 		}
-		if name != vault.Manifest && (filter != "" || name != ".env" && !strings.HasPrefix(name, ".env.")) {
+		ext := strings.ToLower(filepath.Ext(name))
+		structured := field != "" && name != vault.Manifest && !strings.HasPrefix(name, ".env.") && (ext == ".json" || ext == ".toml" || ext == ".yaml" || ext == ".yml")
+		if !structured && name != vault.Manifest && (filter != "" || name != ".env" && !strings.HasPrefix(name, ".env.")) {
 			return nil
 		}
 		if name == ".env.example" || name == ".env.sample" || name == ".env.template" {
@@ -152,7 +154,21 @@ func discover(root, filter string) (inventory, error) {
 			}
 			return nil
 		}
-		vars, err := dotenv(data)
+		var vars map[string][]byte
+		if structured {
+			value, e := configValue(ext, field, data)
+			clear(data)
+			if e != nil {
+				skip(path, invalidConfig.Error())
+				return nil
+			}
+			if value == nil {
+				return nil
+			}
+			vars = map[string][]byte{field: value}
+		} else {
+			vars, err = dotenv(data)
+		}
 		if err != nil {
 			clear(data)
 			skip(path, err.Error())
@@ -220,7 +236,7 @@ func inspectWithin(args []string) error {
 	if len(args) != 3 || !vault.ValidPath(args[0]) {
 		return errors.New("usage: clavigo secrets inspect PATH --within DIRECTORY")
 	}
-	r, err := discover(args[2], args[0])
+	r, err := discover(args[2], args[0], "")
 	defer r.clear()
 	if err != nil {
 		return err
@@ -233,13 +249,18 @@ func inspectWithin(args []string) error {
 }
 
 func inventoryCommand(args []string) error {
-	usage := errors.New("usage: clavigo scan DIRECTORY [--compare] [--json]")
+	usage := errors.New("usage: clavigo scan DIRECTORY [--field KEY] [--compare] [--json]")
 	if len(args) == 0 || strings.HasPrefix(args[0], "--") {
 		return usage
 	}
 	var asJSON, compare bool
-	for _, arg := range args[1:] {
+	var field string
+	for i := 1; i < len(args); i++ {
+		arg := args[i]
 		switch {
+		case arg == "--field" && field == "" && i+1 < len(args) && validField(args[i+1]):
+			i++
+			field = args[i]
 		case arg == "--json" && !asJSON:
 			asJSON = true
 		case arg == "--compare" && !compare:
@@ -248,7 +269,7 @@ func inventoryCommand(args []string) error {
 			return usage
 		}
 	}
-	r, err := discover(args[0], "")
+	r, err := discover(args[0], "", field)
 	defer r.clear()
 	if err != nil {
 		return err

@@ -85,7 +85,7 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
 - [ ] Explain effective permissions and changed project mappings.
   - [x] ~~Check a named HTTP operation without spending access or dispatching a request.~~ (7038d72)
   - [ ] Preview scope changes and flag broad or unused permissions.
-- [ ] Summarize credential disclosures separately from brokered operations and provide an incident rotation checklist.
+- [x] ~~Summarize credential disclosures separately from brokered operations and provide an incident rotation checklist.~~ (fb581a2)
 - [ ] Complete paired operator administration and certificate renewal. Verify release delegation and metadata renewal without authorizing changed binaries.
 
 ## 0. Define what the operator approves

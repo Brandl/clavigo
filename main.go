@@ -31,7 +31,7 @@ const usage = `usage: clavigo --version
        clavigo connect HTTPS_ORIGIN TOKEN_FILE [MACHINE_PEM]   (API gateway)
        ` + importUsage + `
        ` + consolidateUsage + `
-       clavigo scan DIRECTORY [--compare] [--json]
+       clavigo scan DIRECTORY [--field KEY] [--compare] [--json]
        clavigo run [--profile NAME] -- COMMAND [ARG...]   (personal plaintext delivery)
        clavigo unlock [NAME ...]       (select resources, 30 minutes)
        clavigo status [--json]
@@ -97,7 +97,7 @@ func commandHelp(command string) error {
 	case "keys generate", "keys rotate", "keys retire", "keys revoke":
 		fmt.Println("\nHost administration only. Rotation generates a new key and retires the previous version. Retirement and revocation cannot be undone. Private keys cannot be borrowed. For a restricted TUF role use --tuf POLICY on generation and rotation; see docs/VAULT.md.")
 	case "scan":
-		fmt.Println("\nReport duplicate values, conflicting names and skipped files offline without showing values. --compare additionally reads your local vault with your master password.")
+		fmt.Println("\nReport duplicate values, conflicting names and skipped files offline without showing values. --field shipping.token also checks that exact string field in JSON, YAML and TOML. --compare additionally reads your local vault with your master password.")
 	case "borrow":
 		fmt.Println("\nRequest plaintext over a local socket. --file requires Linux tmpfs and a new file. --report-command sends arguments for redacted auditing; unrelated secrets may be visible.")
 	case "audit":

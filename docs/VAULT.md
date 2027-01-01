@@ -124,6 +124,8 @@ The applications can use different variable names for the same key. If inventory
 
 Check every profile before moving a shared secret. A move leaves the old path in each manifest. Update those mappings before the next launch. Rotation at the same path needs no edit.
 
+To include a known string setting from structured configuration, use `clavigo scan . --field shipping.token`. It checks that exact nested key in `.json`, `.toml`, `.yaml` and `.yml` files alongside the ordinary dotenv scan. Append `--compare` to look for remaining copies of a vault value. Only the requested field name is printed. The scanner does not interpret arrays, dotted literal keys, YAML aliases, tagged values or multiple YAML documents. Unsupported documents can be skipped. It never rewrites these files. Structured configuration is not scanned by default.
+
 `scan DIRECTORY --compare` also reports paths with a `value` field that have no manifest reference in the selected tree. They may still have consumers elsewhere. Do not delete them based on a scan alone.
 
 Run `clavigo vault check` on the host to verify the database layout, key, SQLite integrity and foreign keys. It flags machine certificates within seven days of expiry, global API grants and permanent unlimited grants for review. It does not authenticate every encrypted version or change permissions.

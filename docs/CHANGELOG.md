@@ -21,6 +21,7 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 ### v0.5 in development
 
+- `scan DIRECTORY --field shipping.token` checks a named nested setting in JSON, TOML and YAML without printing values.
 - `audit --summary` distinguishes plaintext handoffs from brokered operations and signatures, without decrypting recorded commands.
 
 - `access check NAME METHOD /path` previews current HTTP permission without making the upstream request or spending a use.
