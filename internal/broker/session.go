@@ -142,6 +142,12 @@ func (b *broker) endSession(w http.ResponseWriter, r *http.Request, c scope.Cont
 func (b *broker) accessList(w http.ResponseWriter, r *http.Request, c scope.Context) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
+	if b.keyless {
+		if err := b.binding.ScopedAccess(w, b.allowed(b.routes.bindings, c), c, b.authority.Identity); err != nil {
+			w.WriteHeader(http.StatusForbidden)
+		}
+		return
+	}
 	if err := b.binding.List(w, b.allowed(b.routes.bindings, c), c, b.identity(c.Client)); err != nil {
 		w.WriteHeader(http.StatusForbidden)
 	}

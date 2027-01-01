@@ -46,6 +46,7 @@ const Usage = `usage: clavigo vault backup FILE
        clavigo machines permissions NAME [--manage PREFIX] [--audit] [--operator]
        clavigo machines list
        clavigo machines revoke NAME
+       clavigo access grant NAME --machine MACHINE (--borrow | --allow 'METHOD /path') [--duration TIME] [--uses N]
        clavigo access grant NAME SUBJECT --allow 'METHOD /path' [--duration TIME] [--uses N] [--follow-rotation]
        clavigo access grant --borrow MACHINE DIRECTORY [--session ID] [--profile NAME] [--duration TIME] [--uses N] [--follow-rotation] VARIABLE=PATH ...
        clavigo access list --all
@@ -61,8 +62,10 @@ func Manage(args []string) error {
 	if group == "vault" && action == "restore" && len(rest) == 1 {
 		return restoreVault(rest[0])
 	}
-	if group == "keys" && action == "generate" && len(rest) == 9 && rest[3] == "--tuf" && rest[5] == "--resource" && rest[7] == "--requester" {
-		if !credential.ValidName(rest[6]) || !credential.ValidMachineName(rest[8]) {
+	joint := group == "keys" && action == "generate" && len(rest) == 9 && rest[3] == "--tuf" && rest[5] == "--resource" && rest[7] == "--requester"
+	delegated := group == "grants" && action == "grant" && len(rest) >= 4 && rest[1] == "--machine"
+	if joint || delegated {
+		if joint && (!credential.ValidName(rest[6]) || !credential.ValidMachineName(rest[8])) || delegated && (!credential.ValidName(rest[0]) || !credential.ValidMachineName(rest[2])) {
 			return errors.New(Usage)
 		}
 		password, err := credential.ReadMaster(false)
@@ -81,6 +84,9 @@ func Manage(args []string) error {
 		}
 		defer clear(op.Executor)
 		defer clear(op.ServerKey)
+		if delegated {
+			return v.delegate(rest[0], rest[2], rest[3:], op.Authority, password)
+		}
 		if op.Authority.Check(password) != nil {
 			return errors.New("cannot authenticate grant authority")
 		}

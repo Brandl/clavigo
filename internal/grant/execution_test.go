@@ -105,7 +105,7 @@ func TestExecution(t *testing.T) {
  CREATE TABLE scoped_leaves(grant_id TEXT,secret TEXT,ticket BLOB NOT NULL,PRIMARY KEY(grant_id,secret));
  CREATE TABLE scoped_uses(grant_id TEXT,attempt TEXT,committed INTEGER,machine TEXT,project TEXT,action TEXT,secret TEXT,field TEXT,version INTEGER,PRIMARY KEY(grant_id,attempt));`)
 	check(err)
-	s := Executor{db, root, server}
+	s := Executor{db, root, server, func(*sql.Tx, Operation) error { return nil }}
 	c := Client{root, peer, requester}
 	deny(s.Install(ctx, []Ticket{borrow[0], broker[1]}))
 	check(s.Install(ctx, borrow))
@@ -114,7 +114,7 @@ func TestExecution(t *testing.T) {
 	deny(s.Install(ctx, borrow))
 	check(db.Close())
 	db = openDB()
-	s = Executor{db, root, server}
+	s = Executor{db, root, server, func(*sql.Tx, Operation) error { return nil }}
 	resolve := func(tx *sql.Tx, e Entry) (Live, error) { return Live{peer, pin, records[e.Ref]}, nil }
 	op := func(t Ticket) Operation {
 		p := t.Policy()
@@ -124,12 +124,12 @@ func TestExecution(t *testing.T) {
 	a := op(borrow[0])
 	otherKey, err := Generate()
 	check(err)
-	wrongServer := Executor{db, root, otherKey}
+	wrongServer := Executor{db, root, otherKey, func(*sql.Tx, Operation) error { return nil }}
 	_, err = wrongServer.Borrow(ctx, a, resolve)
 	deny(err)
 	wrongRoot, _, err := ed25519.GenerateKey(rand.Reader)
 	check(err)
-	wrongIssuer := Executor{db, wrongRoot, server}
+	wrongIssuer := Executor{db, wrongRoot, server, func(*sql.Tx, Operation) error { return nil }}
 	_, err = wrongIssuer.Borrow(ctx, a, resolve)
 	deny(err)
 	_, err = s.Offer(ctx, a, resolve)
@@ -209,6 +209,12 @@ func TestExecution(t *testing.T) {
 	if remaining != 2 {
 		t.Fatal("wrong budget")
 	}
+	_, err = db.Exec(`UPDATE scoped_grants SET remaining=remaining+1 WHERE id=?`, b.Grant)
+	check(err)
+	_, err = s.Offer(ctx, b, resolve)
+	deny(err)
+	_, err = db.Exec(`UPDATE scoped_grants SET remaining=remaining-1 WHERE id=?`, b.Grant)
+	check(err)
 	b.ID = rand.Text()
 	_, err = s.Offer(ctx, b, resolve)
 	check(err)
@@ -243,7 +249,7 @@ func TestExecution(t *testing.T) {
 	check(db.Close())
 	db = openDB()
 	defer db.Close()
-	s = Executor{db, root, server}
+	s = Executor{db, root, server, func(*sql.Tx, Operation) error { return nil }}
 	_, err = s.Borrow(ctx, op(race[0]), resolve)
 	deny(err)
 	_, err = s.Offer(ctx, op(broker[0]), resolve)

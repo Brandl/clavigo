@@ -124,7 +124,7 @@ func (v *vault) putVersion(tx *sql.Tx, path string, values fields, description *
 	if _, err = tx.Exec(`DELETE FROM grants WHERE revision IN (SELECT revision FROM resources WHERE secret=?)`, id); err != nil {
 		return err
 	}
-	if err := invalidateProjects(tx, id, true); err != nil {
+	if err := invalidateGrants(tx, id, true); err != nil {
 		return err
 	}
 	return event(tx, "version", fmt.Sprintf("%s@%d", id, n), actor)
@@ -148,7 +148,10 @@ func checkBindings(tx *sql.Tx, id string, values fields) error {
 	return rows.Err()
 }
 
-func invalidateProjects(tx *sql.Tx, id string, rotation bool) error {
+func invalidateGrants(tx *sql.Tx, id string, rotation bool) error {
+	if err := invalidateDelegations(tx, id, "", ""); err != nil {
+		return err
+	}
 	_, err := tx.Exec(`DELETE FROM project_grants WHERE (follow=0 OR NOT ?) AND EXISTS(SELECT 1 FROM json_each(mappings) WHERE json_extract(value,'$.id')=?)`, rotation, id)
 	return err
 }
@@ -182,7 +185,7 @@ func change(tx *sql.Tx, action, path, to, actor string) error {
 		return err
 	}
 	if action != "restore" {
-		if err = invalidateProjects(tx, id, false); err != nil {
+		if err = invalidateGrants(tx, id, false); err != nil {
 			return err
 		}
 	}

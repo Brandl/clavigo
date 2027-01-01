@@ -113,4 +113,27 @@ The password and derived key stay on the terminal for this invocation. Do not co
 
 The optional `--audit` allows **vault-wide decrypted history**, not just the management prefix. Identity is the exact recorded actor; query a session as `session:ID`. Exposure filtering finds recorded argument matches only. Remote project launches report at most the executable basename, not arguments. A disclosure records a committed handoff, not proof the child ran. Remote reports are buffered up to 8 MiB; narrow large queries or inspect locally.
 
+## Testing machine grants
+
+Use a disposable vault, not an existing installation. This example serves an HTTPS resource named `shipping` and a borrow-only resource named `database`, both already registered. Unlike the project example above, the serving process needs the operator file but **must not** have `CLAVIGO_KEY_FILE` or `CLAVIGO_PASSWORD_FD`. Keep the protected key inaccessible to its account. With the direct TLS and vault settings above, start `clavigo serve shipping database` and pair `store` with that broker.
+
+In a separate trusted host terminal, set the vault, protected key and operator file paths. Grant access to the current versions:
+
+```bash
+clavigo access grant shipping --machine store --allow 'POST /labels' --duration 15m --uses 3
+clavigo access grant database --machine store --borrow --duration 5m --uses 1
+```
+
+On the paired machine:
+
+```bash
+clavigo access list
+clavigo curl https://shipping/labels --json '{"order":42}'
+clavigo borrow database --env DB_PASSWORD -- npm run migrate
+```
+
+The HTTP grant covers the exact method and path, not the JSON body. The requester contributes to decryption without receiving the provider token. The borrow grant instead lets the paired client decrypt locally. Both need an online broker, not a new operator login per use. An expired permission cannot recall a disclosed password. Rotation, moving a secret, removing a binding and revoking a machine invalidate the grant. Use `access revoke ID` to end it earlier.
+
+These grants cover a machine, not a specific process or project directory. Anyone able to use that machine’s private files can exercise them. This listener does not provide project launches, sessions, remote imports or interactive HTTP approvals. The host still needs full administrative access at issuance; see [the remaining trust assumptions](ARCHITECTURE.md#experimental-envelopes).
+
 Backups exclude pairing requests, machine registrations, sessions and grants. Review recovery settings and issue fresh identities before reopening access. Keep recovery keys and host access independent of this service.

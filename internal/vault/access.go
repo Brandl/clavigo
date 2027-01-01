@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Brandl/clavigo/internal/grant"
 	"github.com/Brandl/clavigo/internal/scope"
 )
 
@@ -242,6 +243,16 @@ func Use(candidates []*Binding, c scope.Context, token, method, path string) (*B
 func (v *vault) revoke(id string) error {
 	return v.write(func(tx *sql.Tx) error {
 		var name string
+		err := tx.QueryRow(`SELECT json_extract(CAST(ticket AS TEXT),'$.Statement.Claim.Policy.Request.Resource') FROM scoped_leaves WHERE grant_id=?`, id).Scan(&name)
+		if err == nil {
+			if err = grant.RevokeTx(tx, id); err != nil {
+				return err
+			}
+			return event(tx, "revoke", name+"/"+id, "operator")
+		}
+		if err != sql.ErrNoRows {
+			return err
+		}
 		if err := tx.QueryRow(`DELETE FROM api_grants WHERE id=? RETURNING (SELECT name FROM resources WHERE revision=api_grants.revision)`, id).Scan(&name); err != nil {
 			if !errors.Is(err, sql.ErrNoRows) {
 				return err
@@ -255,6 +266,10 @@ func (v *vault) revoke(id string) error {
 }
 
 func (v *vault) grants() error {
+	if err := v.printRows(`WITH grants AS (SELECT id,remaining,json_extract(CAST(ticket AS TEXT),'$.Statement.Claim.Policy') AS p FROM scoped_grants JOIN scoped_leaves ON id=grant_id WHERE revoked=0 AND remaining>0)
+ SELECT json_object('id',id,'resource',p->>'$.Request.Resource','machine',p->>'$.Recipient.Machine','action',p->>'$.Request.Action','remaining',remaining,'expires',datetime(p->>'$.Request.Until','unixepoch')) FROM grants WHERE p->>'$.Request.Until'>?`, time.Now().Unix()); err != nil {
+		return err
+	}
 	if err := v.printRows(`SELECT json_object('id',id,'machine',machine,'session',session,'directory',directory,'profile',profile,'mappings',json(mappings),'remaining',remaining,'expires',expires,'follow_rotation',follow) FROM project_grants WHERE remaining!=0 AND (expires=0 OR expires>?)`, time.Now().UnixNano()); err != nil {
 		return err
 	}

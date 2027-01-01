@@ -115,9 +115,6 @@ func newBroker(names []string) (*broker, error) {
 			if err == nil {
 				b.routes, err = registerResources(first, names[1:])
 			}
-			if err == nil && len(b.routes.signers) != len(names) {
-				err = errors.New("scoped serving requires certificate-bound signing resources")
-			}
 			if err != nil {
 				base.Close()
 				return nil, err
@@ -217,13 +214,15 @@ func (b *broker) clientAPI() http.Handler {
 		}
 		if b.keyless {
 			mux.HandleFunc("POST /signature/{signature}/complete", auth(b.redeem))
+			mux.HandleFunc("POST /borrow/{resource}/{attempt}", auth(b.scopedBorrow))
+			mux.HandleFunc("POST /execute/{resource}", auth(b.scopedExecute))
 			mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) })
-			return mux
+		} else {
+			mux.HandleFunc("POST /sessions", auth(b.startSession))
+			mux.HandleFunc("DELETE /sessions/current", auth(b.endSession))
+			mux.HandleFunc("POST /access/{resource}", auth(b.create))
+			mux.HandleFunc("POST /decision/{id}", auth(b.redeem))
 		}
-		mux.HandleFunc("POST /sessions", auth(b.startSession))
-		mux.HandleFunc("DELETE /sessions/current", auth(b.endSession))
-		mux.HandleFunc("POST /access/{resource}", auth(b.create))
-		mux.HandleFunc("POST /decision/{id}", auth(b.redeem))
 		call := auth(b.call)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Inspect the original target before ServeMux can normalize or redirect it.

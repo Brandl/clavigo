@@ -1,6 +1,6 @@
 # Clavigo architecture
 
-> **v0.5 development:** Only certificate-restricted TUF signers created in joint custody or converted in the disposable rehearsal have a cooperative serving path. Ordinary borrowing and API execution still require an unlocked vault. Do not deploy this build or bind existing signing keys.
+> **v0.5 development:** The direct broker can serve [individual machine grants](DIRECT.md#testing-machine-grants) and joint TUF signers without a vault key. Project launches, general-purpose signing and interactive API approvals still use an unlocked broker. Do not deploy this build or bind existing signing keys.
 
 ### Disposable signing tests
 
@@ -50,7 +50,9 @@ This authenticates a decision, not a credential release. It does not replace the
 
 ### Experimental envelopes
 
-The experiment seals each ordinary field version separately for owner recovery. Issuing a grant requires an independently pinned catalog of current records and recipient keys. For borrowing the server opens the outer layer and the project decrypts locally. For brokering the order is reversed. Only an exact snapshot is covered, not later children or replacement versions. A retained contribution may be reused by its final recipient. Time limits, budget, identity and revocation require online enforcement; signatures alone cannot protect the ledger against rollback. The experiment does not yet provision pins, eliminate vault-wide decryption, migrate managed keys or serve requests through `clavigo serve`.
+For individual machine grants the host owner unlocks the selected version and seals a copy of one field with a fresh data key. The original vault ciphertext remains under the administrative key. The signed catalog covers the resource revision, recipient certificate, credential path, field, version and ciphertext digest. The owner currently builds it from the local database during issuance, not an independently maintained inventory. The client pins authority at pairing. This protects against an idle broker reading an unused credential, not an attacker controlling the host during approval.
+
+For borrowing the server opens the outer layer and the machine decrypts locally. For brokering the order is reversed. The final participant can retain a contribution or plaintext. Time limits, budget, identity and revocation require online enforcement; signatures alone cannot protect the ledger against rollback.
 
 #### One grant, two participants
 
@@ -61,7 +63,7 @@ The [execution protocol](../internal/grant/execution.go) is internal. These are 
 3. **Broker.** The requester first obtains an offer without spending a use. It verifies the grant, recipient keys, origin, method and path, then returns its contribution with the operation. The executor rechecks everything, commits the use, decrypts and sends the request through the existing HTTPS relay. Only the provider result goes back. Normal JSON content can vary within the approved operation.
 4. **Account and revoke.** One immediate SQLite transaction checks current state, decrements the budget and records a unique attempt per grant. Failed audit writes roll back the debit. Lost responses do not restore uses. Revocation removes active tickets and retains the grant ID. An offer is not a reservation. The contribution itself is reusable sensitive material, not proof of freshness.
 
-The [execution test](../internal/grant/execution_test.go) uses a disposable ledger and local HTTPS provider. The resolver is a trust boundary: it must obtain the authenticated peer and current approved catalog from trusted state in the spending transaction, never from request fields. The test supplies these inputs; it does not demonstrate production enrollment, network authentication or schema migration. No ledger tables are created by opening a vault.
+The [live resolver](../internal/vault/delegation.go) rechecks enrollment, certificate, binding, activation and the current version under the accounting lock. A debit also requires the remaining budget plus recorded uses to equal the signed limit. The [CLI test](../integration/delegation_test.go) uses a paired broker, real HTTPS upstream and independent client processes. It removes the password-protected key file during execution. Schema 12 adds the ledger; normal opens never create tables. Backup and restore remove tickets and replay state, retaining exposure events.
 
 [Documentation](README.md) · [Trust boundaries](SECURITY.md) · [Roadmap](PLAN.md) · [Code map](#code-map)
 

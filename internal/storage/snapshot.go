@@ -9,7 +9,8 @@ const BackupLabel = "clavigo/v1/backup"
 const SnapshotLimit = 128 << 20
 
 const ClearAccess = `DELETE FROM sessions; DELETE FROM grants; DELETE FROM api_grants; DELETE FROM machines; UPDATE vault SET needs_review=1`
-const ClearAuthority = `DELETE FROM pairings; ` + ClearAccess
+const ClearPaired = `DELETE FROM pairings; ` + ClearAccess
+const ClearAuthority = `DELETE FROM scoped_grants; ` + ClearPaired
 
 // Recovery never restores signing authority. Keep public history, but discard
 // sealed seeds and revoke even versions that were active at snapshot time.

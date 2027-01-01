@@ -26,7 +26,16 @@ func (b *broker) call(w http.ResponseWriter, r *http.Request, actor scope.Contex
 		w.WriteHeader(http.StatusRequestEntityTooLarge)
 		return
 	}
-	result, err := b.execute(r.Context(), actor, operation{target: name, method: r.Method, path: tail, body: body})
+	op := operation{target: name, method: r.Method, path: tail, body: body}
+	if b.keyless {
+		b.scopedOffer(w, r, actor, op)
+		return
+	}
+	result, err := b.execute(r.Context(), actor, op)
+	writeOutcome(w, result, err)
+}
+
+func writeOutcome(w http.ResponseWriter, result outcome, err error) {
 	if result.committed {
 		w.Header().Set("Clavigo-Use", "committed")
 	}

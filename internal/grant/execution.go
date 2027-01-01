@@ -78,6 +78,7 @@ type Executor struct {
 	DB     *sql.DB
 	Issuer ed25519.PublicKey
 	Key    hpke.PrivateKey
+	Audit  func(*sql.Tx, Operation) error
 }
 
 // Install stores one budget and one tombstone per grant, not per leaf. The
@@ -91,15 +92,26 @@ func (s Executor) Install(ctx context.Context, tickets []Ticket) error {
 		return err
 	}
 	defer tx.Rollback()
-	p := tickets[0].Policy()
-	if p.Recipient.Server != Public(s.Key) || !tickets[0].Verify(s.Issuer, time.Now()) {
+	if err = InstallTx(tx, s.Issuer, Public(s.Key), tickets); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// InstallTx lets the owner publish the encrypted records, ticket and audit as one write.
+func InstallTx(tx *sql.Tx, issuer ed25519.PublicKey, executor Key, tickets []Ticket) error {
+	if len(tickets) == 0 {
 		return errDenied
 	}
-	if _, err = tx.Exec(`INSERT INTO scoped_grants(id,remaining) VALUES(?,?)`, p.ID, p.Request.Uses); err != nil {
+	p := tickets[0].Policy()
+	if p.Recipient.Server != executor || !tickets[0].Verify(issuer, time.Now()) {
+		return errDenied
+	}
+	if _, err := tx.Exec(`INSERT INTO scoped_grants(id,remaining) VALUES(?,?)`, p.ID, p.Request.Uses); err != nil {
 		return errDenied
 	}
 	for _, t := range tickets {
-		if t.Policy() != p || !t.Verify(s.Issuer, time.Now()) {
+		if t.Policy() != p || !t.Verify(issuer, time.Now()) {
 			return errDenied
 		}
 		data, err := json.Marshal(t)
@@ -110,7 +122,7 @@ func (s Executor) Install(ctx context.Context, tickets []Ticket) error {
 			return errDenied
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s Executor) Revoke(ctx context.Context, id string) error {
@@ -119,7 +131,14 @@ func (s Executor) Revoke(ctx context.Context, id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE scoped_grants SET revoked=1 WHERE id=?`, id)
+	if err = RevokeTx(tx, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func RevokeTx(tx *sql.Tx, id string) error {
+	res, err := tx.Exec(`UPDATE scoped_grants SET revoked=1 WHERE id=? AND revoked=0`, id)
 	if err != nil {
 		return err
 	}
@@ -129,15 +148,17 @@ func (s Executor) Revoke(ctx context.Context, id string) error {
 	if _, err = tx.Exec(`DELETE FROM scoped_leaves WHERE grant_id=?`, id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s Executor) lookup(tx *sql.Tx, op Operation, resolve Resolve) (Ticket, Record, error) {
 	var data []byte
 	var t Ticket
-	err := tx.QueryRow(`SELECT ticket FROM scoped_leaves l JOIN scoped_grants g ON g.id=l.grant_id WHERE g.id=? AND l.secret=? AND g.revoked=0 AND g.remaining>0`, op.Grant, op.Entry.Ref.Secret).Scan(&data)
+	var budget int
+	err := tx.QueryRow(`SELECT ticket,g.remaining+(SELECT count(*) FROM scoped_uses u WHERE u.grant_id=g.id)
+ FROM scoped_leaves l JOIN scoped_grants g ON g.id=l.grant_id WHERE g.id=? AND l.secret=? AND g.revoked=0 AND g.remaining>0`, op.Grant, op.Entry.Ref.Secret).Scan(&data, &budget)
 	if err != nil || resolve == nil || json.Unmarshal(data, &t) != nil || !op.matches(t) ||
-		!t.Verify(s.Issuer, time.Now()) || t.Policy().Recipient.Server != Public(s.Key) {
+		!t.Verify(s.Issuer, time.Now()) || t.Policy().Request.Uses != budget || t.Policy().Recipient.Server != Public(s.Key) {
 		return Ticket{}, Record{}, errDenied
 	}
 	live, err := resolve(tx, t.Entry())
@@ -190,6 +211,13 @@ func (s Executor) spend(ctx context.Context, op Operation, resolve Resolve, inne
 	ref := r.Ref
 	_, err = tx.Exec(`INSERT INTO scoped_uses(grant_id,attempt,committed,machine,project,action,secret,field,version) VALUES(?,?,?,?,?,?,?,?,?)`, p.ID, op.ID, now.UnixNano(), p.Recipient.Machine, p.Recipient.Project, op.Action, ref.Secret, ref.Field, ref.Version)
 	if err != nil {
+		return Delivery{}, errDenied
+	}
+	// Keep the spent grant ID and audit, not a reusable envelope.
+	if _, err = tx.Exec(`DELETE FROM scoped_leaves WHERE grant_id=? AND EXISTS(SELECT 1 FROM scoped_grants WHERE id=? AND remaining=0)`, p.ID, p.ID); err != nil {
+		return Delivery{}, err
+	}
+	if s.Audit == nil || s.Audit(tx, op) != nil {
 		return Delivery{}, errDenied
 	}
 	if err = tx.Commit(); err != nil {

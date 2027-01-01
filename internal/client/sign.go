@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
@@ -62,29 +61,11 @@ func (e Endpoint) Sign(name, path string) error {
 		if err != nil || len(data) > 16384 || json.Unmarshal(data, &offer) != nil {
 			return nil, denied
 		}
-		file := os.Getenv("CLAVIGO_MACHINE_FILE")
-		pin, err := AuthorityPin()
+		c, err := pairedClient(offer.Identity)
 		if err != nil {
 			return nil, denied
 		}
-		pair, err := machineCertificate(file)
-		if err != nil {
-			return nil, denied
-		}
-		bound, err := grant.MachineKey(pair.Leaf)
-		if err != nil {
-			return nil, denied
-		}
-		raw, err := credential.ReadPrivate(filepath.Join(filepath.Dir(file), "recipient.key"))
-		if err != nil {
-			return nil, denied
-		}
-		defer clear(raw)
-		recipient, err := grant.Private(raw, bound)
-		if err != nil {
-			return nil, denied
-		}
-		inner, err := offer.Contribute(pin, recipient, pair.Leaf.Subject.CommonName, id, name, key, message, time.Now())
+		inner, err := offer.Contribute(offer.Identity.Pin(), c.Key, c.Recipient.Machine, id, name, key, message, time.Now())
 		if err != nil {
 			return nil, denied
 		}

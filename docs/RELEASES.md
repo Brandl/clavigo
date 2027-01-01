@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Changelog](CHANGELOG.md) · [Security review](CONFIDENTIALITY.md)
 
-**Distribution is on hold.** v0.3 remains source-only. Build from reviewed source and use disposable credentials. Never use official signing keys for a rehearsal. This build uses schema 11. It adds enrollment authority pins, not automatic custody conversion.
+**Distribution is on hold.** v0.3 remains source-only. Build from reviewed source and use disposable credentials. Never use official signing keys for a rehearsal. This build uses schema 12. It adds a machine grant ledger, not automatic custody conversion.
 
 ## Existing services
 
@@ -41,7 +41,7 @@ clavigo update --database
 
 This path works offline without release credentials. The local broker directory lock and SQLite exclusive lock protect the migration, but cannot detect an idle older service. The updater validates the old database and key, by default writes and verifies an encrypted `.schemaN.backup` (where N is the original schema) beside the database, then applies the schema change and integrity checks in one transaction. Normal opens never migrate. The recovery snapshot excludes signing seeds, grants and sessions.
 
-If interrupted, keep both binaries and all recovery material. Check the schema before starting any service. Database commit and binary replacement are separate operations. If schema 11 committed, use the new binary. If still at 3 through 10, preserve any existing snapshot elsewhere before retrying. To recover an older snapshot, restore with the matching old binary and key into a fresh location, then upgrade and review before activation. Never reactivate an old live database to recover access.
+If interrupted, keep both binaries and all recovery material. Check the schema before starting any service. Database commit and binary replacement are separate operations. If schema 12 committed, use the new binary. If still at 3 through 11, preserve any existing snapshot elsewhere before retrying. To recover an older snapshot, restore with the matching old binary and key into a fresh location, then upgrade and review before activation. Never reactivate an old live database to recover access.
 
 ## Choose an archive
 

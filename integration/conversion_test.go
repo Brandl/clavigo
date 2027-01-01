@@ -136,7 +136,7 @@ func convertSigningFixture(t *testing.T, dir string, worker []string, roles []st
 	src, err := sql.Open("sqlite", dir+"/old.db")
 	check(err)
 	defer src.Close()
-	_, err = src.Exec(`DROP TABLE machine_authorities;PRAGMA user_version=9;
+	_, err = src.Exec(`DROP TABLE scoped_uses;DROP TABLE scoped_leaves;DROP TABLE scoped_grants;DROP TABLE machine_authorities;PRAGMA user_version=9;
  INSERT INTO machines VALUES('previous',randomblob(96),'',0,0);
  INSERT INTO machine_tokens VALUES('previous',randomblob(32));
  INSERT INTO tuf_versions VALUES('bakery/archive','snapshot',17);`)

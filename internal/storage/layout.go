@@ -6,7 +6,7 @@ import (
 	"errors"
 )
 
-const Version = 11
+const Version = 12
 
 //go:embed current.sql
 var Schema string

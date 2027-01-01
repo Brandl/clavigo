@@ -89,6 +89,8 @@ func commandHelp(command string) error {
 		fmt.Println("\nRun in the foreground with explicit vault and transport settings. Use unlock for a temporary local broker. For persistent setup see docs/README.md#broker-settings.")
 	case "sessions":
 		fmt.Println("\nList or end sessions on the vault host. Start one with shell or run --session.")
+	case "access grant":
+		fmt.Println("\nUse --machine NAME for an enrolled recipient with one --borrow or --allow operation. Machine grants pin the current version and require finite duration and uses. See docs/DIRECT.md.")
 	case "access check":
 		fmt.Println("\nCheck the current identity’s grants for one named HTTP resource. No request is sent upstream and no use is consumed. Denial returns a nonzero exit status.")
 	case "access review":
@@ -98,7 +100,7 @@ func commandHelp(command string) error {
 	case "scan":
 		fmt.Println("\nReport duplicate values, conflicting names and skipped files offline without showing values. --field shipping.token also checks that exact string field in JSON, YAML and TOML. --compare additionally reads your local vault with your master password.")
 	case "borrow":
-		fmt.Println("\nRequest plaintext over a local socket. --file requires Linux tmpfs and a new file. --report-command sends arguments for redacted auditing; unrelated secrets may be visible.")
+		fmt.Println("\nDeliver plaintext through a local disclosure or a paired machine grant. Paired clients decrypt locally. --file requires Linux tmpfs and a new file. --report-command is local only; it sends arguments for redacted auditing and may reveal unrelated secrets.")
 	case "audit":
 		fmt.Println("\nCombine filters to investigate decisions and deliveries. --secret follows a current path across versions and moves. --project matches a recorded session project, not a directory. --exposures shows possible credential exposure in arguments. --summary groups deliveries and operations by identity and credential version without revealing commands.")
 	case "secrets consolidate":
@@ -238,7 +240,7 @@ func run(argv []string) error {
 			if !direct {
 				return errors.New("remote signing requires a paired direct connection, not an API gateway")
 			}
-		case direct && cmd == "review":
+		case direct && (cmd == "review" || cmd == "borrow"):
 		case direct && cmd == "run":
 		case cmd == "status" || cmd == "access" || cmd == "curl" || cmd == "session" || cmd == "shell":
 		default:
@@ -323,9 +325,9 @@ func run(argv []string) error {
 		}
 		switch {
 		case args[1] == "--env" && credential.ValidVariable(args[2]) && n > sep+1 && args[sep] == "--":
-			invoke = func(e client.Endpoint) error { return client.Run(e.Socket, first, args[2], args[sep+1:], report) }
+			invoke = func(e client.Endpoint) error { return e.Run(first, args[2], args[sep+1:], report) }
 		case args[1] == "--file" && n == 3 && args[2] != "":
-			invoke = func(e client.Endpoint) error { return client.Materialize(e.Socket, first, args[2]) }
+			invoke = func(e client.Endpoint) error { return e.Materialize(first, args[2]) }
 		default:
 			return errors.New("invalid delivery; see clavigo borrow --help")
 		}

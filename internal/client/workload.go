@@ -13,9 +13,12 @@ import (
 	"github.com/Brandl/clavigo/internal/credential"
 )
 
-func borrow(socket, name, reason string, args []string) ([]byte, error) {
+func (e Endpoint) borrow(name, reason string, args []string) ([]byte, error) {
+	if e.Broker != "" {
+		return e.borrowPaired(name)
+	}
 	var value []byte
-	err := (Endpoint{Socket: socket}).exchange("/disclosures/"+name, "/collect/", reason, args, nil, func(body io.Reader) error {
+	err := e.exchange("/disclosures/"+name, "/collect/", reason, args, nil, func(body io.Reader) error {
 		var err error
 		value, err = credential.Read(body)
 		return err
@@ -23,7 +26,10 @@ func borrow(socket, name, reason string, args []string) ([]byte, error) {
 	return value, err
 }
 
-func Run(socket, name, variable string, args []string, report bool) error {
+func (e Endpoint) Run(name, variable string, args []string, report bool) error {
+	if e.Broker != "" && report {
+		return errors.New("paired borrowing does not accept command reports")
+	}
 	if !credential.ValidName(name) || !credential.ValidVariable(variable) {
 		return errors.New("expected a resource and a non-Clavigo environment variable")
 	}
@@ -35,7 +41,7 @@ func Run(socket, name, variable string, args []string, report bool) error {
 	if !report {
 		auditArgs = credential.CommandArgs("executable", args)
 	}
-	value, err := borrow(socket, name, "Supply process environment variable "+variable, auditArgs)
+	value, err := e.borrow(name, "Supply process environment variable "+variable, auditArgs)
 	if err != nil {
 		return err
 	}

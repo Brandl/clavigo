@@ -16,7 +16,7 @@ import (
 
 var fixturePassword = []byte(testutil.Password)
 
-const dropPins = `DROP TABLE machine_authorities;`
+const dropPins = `DROP TABLE scoped_uses;DROP TABLE scoped_leaves;DROP TABLE scoped_grants;DROP TABLE machine_authorities;`
 const dropTUF = dropPins + `DROP TABLE tuf_versions; DROP TABLE tuf_keys;`
 
 func TestUpgradePairedMachines(t *testing.T) {

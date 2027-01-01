@@ -1,10 +1,12 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -68,7 +70,21 @@ func (e Endpoint) Curl(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
+	var payload []byte
+	if body != nil {
+		payload, err = io.ReadAll(io.LimitReader(body, scope.MaxBody+1))
+		if err != nil || len(payload) > scope.MaxBody {
+			return errors.New("cannot read bounded request body")
+		}
+		body = bytes.NewReader(payload)
+	}
 	resp, err := e.send(ctx, token, method, "/broker/"+u.Host+u.Path, body)
+	if err == nil && e.Broker != "" && os.Getenv("CLAVIGO_SERVER_CERT") != "" && resp.StatusCode == http.StatusPreconditionRequired && resp.Header.Get("Clavigo-Offer") == "broker" && resp.Header.Get("Clavigo-Use") == "" {
+		resp, err = e.dispatch(ctx, token, u, method, payload, resp)
+		if errors.Is(err, errGrant) {
+			return err
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("broker connection failed; check the outcome before retrying: %w", err)
 	}

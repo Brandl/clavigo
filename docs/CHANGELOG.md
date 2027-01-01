@@ -26,6 +26,7 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 - New machine pairings require protocol v2. `connect` generates a separate recipient key and proves possession before approval. Existing enrollments receive no new decryption rights.
 
+- Test [machine grants](DIRECT.md#testing-machine-grants) for one borrowed field or an exact HTTPS operation without unlocking the running broker. Schema 12 adds shared usage accounting and replay protection. Project launches still require an unlocked service.
 - Disposable direct TUF signers can start without the vault key. Joint generation writes only the two-party envelope. Resource registration cannot change existing custody.
 - New vaults start with the current schema. Historical upgrades run only through `update` and refuse to run while a broker holds the service lock. Schema 11 records authority fingerprints for new pairings; it does not convert existing signing keys.
 - `update` backs up local vaults by default, even when the schema stays the same. `--backup-vault=false` explicitly skips the snapshot for installation or database migration.

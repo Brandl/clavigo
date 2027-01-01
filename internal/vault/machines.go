@@ -61,6 +61,9 @@ func (v *vault) machines(action string, args []string) error {
 					return err
 				}
 			}
+			if err := invalidateDelegations(tx, "", "", name); err != nil {
+				return err
+			}
 			return event(tx, "revoke-machine", name, "operator")
 		})
 	}

@@ -90,6 +90,9 @@ func recovery(db *sql.DB, box cipher.AEAD, path string, version int) (string, er
 		return "", err
 	}
 	reset := storage.ClearAuthority
+	if version < 12 {
+		reset = storage.ClearPaired
+	}
 	if version < 6 {
 		reset = storage.ClearAccess
 	}

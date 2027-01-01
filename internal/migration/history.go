@@ -49,7 +49,7 @@ func (p SigningPlan) history(src *sql.DB, tx *sql.Tx) error {
 	var ready int
 	if tx.QueryRow(`SELECT 1 FROM vault WHERE needs_review=0 AND NOT EXISTS(SELECT 1 FROM secrets) AND NOT EXISTS(SELECT 1 FROM tuf_versions)
  AND NOT EXISTS(SELECT 1 FROM events WHERE seq<=0 OR command IS NOT NULL) AND (SELECT count(*) FROM machines)=2 AND (SELECT count(*) FROM operator_devices)=1
- AND NOT EXISTS(SELECT 1 FROM sessions) AND NOT EXISTS(SELECT 1 FROM project_grants) AND NOT EXISTS(SELECT 1 FROM gateway_names)`).Scan(&ready) != nil {
+ AND NOT EXISTS(SELECT 1 FROM scoped_grants) AND NOT EXISTS(SELECT 1 FROM sessions) AND NOT EXISTS(SELECT 1 FROM project_grants) AND NOT EXISTS(SELECT 1 FROM gateway_names)`).Scan(&ready) != nil {
 		return errCustody
 	}
 	// Preserve every source sequence number. Append fresh initialization and

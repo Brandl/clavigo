@@ -85,6 +85,9 @@ func (v *vault) unbind(name string) error {
 		if err := tx.QueryRow(`DELETE FROM resources WHERE name=? RETURNING secret`, name).Scan(&id); err != nil {
 			return err
 		}
+		if err := invalidateDelegations(tx, "", name, ""); err != nil {
+			return err
+		}
 		return (auditDetail{SecretID: id}).record(tx, "unbind", name, "operator")
 	})
 }

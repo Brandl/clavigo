@@ -42,11 +42,19 @@ func registerResources(first *vault.Binding, others []string) (*apiRoutes, error
 		if routes.names[binding.Name()] != nil || routes.signers[binding.Name()] != nil {
 			return nil, errors.New("expected distinct resource names")
 		}
-		if binding.Cooperative() != binding.Keyless() {
+		if binding.Signing() && binding.Cooperative() != binding.Keyless() {
 			return nil, errors.New("serve certificate-bound signers without a vault key and separately from unlocked resources")
 		}
 		if binding.Signing() {
 			routes.signers[binding.Name()] = binding
+			continue
+		}
+		if binding.Keyless() && binding.FixedRule() != "" {
+			return nil, errors.New("scoped serving requires an HTTPS origin, not a fixed URL")
+		}
+		if binding.Keyless() && !binding.API() {
+			routes.names[binding.Name()] = binding
+			routes.bindings = append(routes.bindings, binding)
 			continue
 		}
 		if !binding.API() {

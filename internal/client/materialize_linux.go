@@ -8,7 +8,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func Materialize(socket, name, target string) error {
+func (e Endpoint) Materialize(name, target string) error {
 	dir, leaf := filepath.Split(target)
 	if !filepath.IsAbs(target) || leaf == "" || leaf == "." || leaf == ".." {
 		return errors.New("expected an absolute output file path")
@@ -42,7 +42,7 @@ func Materialize(socket, name, target string) error {
 	}
 	file := os.NewFile(uintptr(tmp), "temporary credential")
 	defer file.Close()
-	value, err := borrow(socket, name, "Supply a credential file", nil)
+	value, err := e.borrow(name, "Supply a credential file", nil)
 	if err != nil {
 		return err
 	}
