@@ -144,13 +144,13 @@ The check neither contacts CI nor reserves a use. Clavigo checks again on dispat
 
 **What could someone read if they copied the vault?** It depends on which keys they also obtained.
 
-![Current vault: a password unlocks a random vault key; an optional unattended key also unlocks all values. Experimental borrowing: the server opens one layer and the recipient opens the other. The order reverses for brokering.](docs/figures/cryptographic-guarantees.svg)
+![Current vault: a password unlocks a random vault key; a legacy service key also unlocks all values. Experimental borrowing: the server opens one layer and the recipient opens the other. The order reverses for brokering.](docs/figures/cryptographic-guarantees.svg)
 
 ### What the running vault protects
 
 - **Database alone.** AES-256-GCM encrypts credential values and authenticates their secret identity and version. Substituting ciphertext from a different version fails authentication. Recorded command details are encrypted too. Paths, field names, destinations and audit metadata remain readable.
 - **Database and password-protected key file.** Argon2id derives a wrapping key from your password. An attacker can try guesses offline. Use a strong, unique passphrase. Operator authentication uses a separate derivation.
-- **Database and unwrapped service key.** Anyone holding both can decrypt the entire vault. Grant limits are enforced by the running service, not by the database encryption. Enabling unattended access explicitly creates this additional key copy.
+- **Database and unwrapped service key.** Anyone holding both can decrypt the entire vault. Grant limits are enforced by the running service, not by the database encryption. Avoid creating this legacy key. [Check recovery before retiring an existing copy](docs/VAULT.md#unattended-unlocking).
 
 ### What the two-party experiment changes
 
@@ -175,6 +175,6 @@ The summary groups plaintext handoffs, brokered operations and signatures withou
 
 **On your workstation**, import and launch trusted apps without a daemon. For brokered calls, `clavigo unlock` starts a local broker for up to 30 minutes. `clavigo lock` stops it sooner. Your OS account is trusted: a session is not a sandbox for an untrusted agent.
 
-**On a server**, run `clavigo serve` under a service manager and [enroll machines](docs/DIRECT.md). Direct connections require mutual TLS and a matching client token. Pairing alone grants no credential access. Review the [deployment trade-offs](docs/ARCHITECTURE.md#standalone-or-server) before enabling unattended operation.
+**On a server**, run `clavigo serve` under a service manager and [enroll machines](docs/DIRECT.md). Direct connections require mutual TLS and a matching client token. Pairing alone grants no credential access. Start the broker with password entry. It still holds full vault authority while running. [Scoped unattended operations are not yet available](docs/ARCHITECTURE.md#delegation-cutover-audit).
 
 [All guides](docs/README.md) · [Roadmap](docs/PLAN.md) · [Contributing](.github/CONTRIBUTING.md) · [Apache 2.0](LICENSE)

@@ -2,6 +2,22 @@
 
 > **v0.5 development:** `internal/grant` tests a new envelope format. The running vault still uses schema 9 and its existing unrestricted unlock key. Do not rely on scoped decryption in a deployment.
 
+### Delegation cutover audit
+
+The server must be able to restart and spend an existing grant **without** the owner and **without** a key that opens the vault. The enrolled recipient keeps its private key; the server can store the signed, sealed grant. A manifest is a request, never proof of project identity. Scoped operation is not an alternative way to unlock the vault.
+
+| Boundary | Current dependency | Required before cutover |
+| --- | --- | --- |
+| Startup | [`newBroker`](../internal/broker/approval.go) opens a service or binding with a vault-wide cipher. [`unlockKey`](../internal/vault/key.go) accepts raw keys. Foreground password entry still unlocks everything. | Start with no owner key or password. Remove raw-key creation and ordinary raw-key opens together; accept legacy keys only during explicit offline conversion. |
+| Enrollment and approval | [Pairing](../internal/vault/pairing.go) proves machine identity. [Operator review](../internal/broker/remote_review.go) authenticates a decision, not a delegation key or secret inventory. | Independently authenticate recipient and server keys, issuer and current inventory. Require the exact signed field versions and operation. Never upgrade existing permissions into decryption rights automatically. |
+| Writes and borrowing | [Remote writes](../internal/vault/remote.go) deliver values to the TLS endpoint. [Project borrowing](../internal/vault/borrow.go) decrypts fields on the server. | Encrypt at the writer; deliver sealed versions for local decryption. Keep plaintext out of the storage service, including import and rotation. |
+| API calls and signing | [API spend](../internal/vault/access.go) and [managed signing](../internal/vault/sign.go) rely on local vault authority. | Require requester participation and check live identity, resource, version, expiry, revocation and budget before execution. Preserve purpose restrictions, separate signing review and seed-free recovery. Do not route managed keys through ordinary owner recovery. |
+| Recovery | [Backups](../internal/vault/backup.go) remove live authority. Old keys and historical database copies remain sensitive. | Verify conversion and recovery after interruption. Never restore spent grants; reject stale state or require independent reconciliation. Retire old copies only after verification. Rewrapping the old key is not a cryptographic cutover. |
+
+**Acceptance test:** restart the service and recipient separately with the owner offline. Exercise borrowing and brokering, including denial after expiry, revocation and exhaustion. Check that the idle service alone cannot decrypt an unused delegated field, its siblings or a replacement version. The current service fails this custody requirement. A client on the same host under the same administrator is not an independent compromise boundary.
+
+### Experimental envelopes
+
 The experiment seals each ordinary field version separately for owner recovery. Issuing a grant requires an independently pinned catalog of current records and recipient keys. For borrowing the server opens the outer layer and the project decrypts locally. For brokering the order is reversed. Only an exact snapshot is covered, not later children or replacement versions. A retained contribution may be reused by its final recipient. Time limits, budget, identity and revocation require online enforcement; signatures alone cannot protect the ledger against rollback. The experiment does not yet provision pins, replace the service key, migrate managed keys or serve requests.
 
 [Documentation](README.md) · [Trust boundaries](SECURITY.md) · [Roadmap](PLAN.md) · [Code map](#code-map)

@@ -28,16 +28,11 @@ If interrupted, keep the files together, including `operator.json.pending` if pr
 
 ### Unattended unlocking
 
-Only enable this when a service must restart without you. In the owner’s shell with the broker stopped, choose a **new absolute file path in a private directory** outside your project, database and backup directories:
+**Legacy full-vault access, not scoped delegation.** The current `vault unattended enable` command writes a second copy of the vault key without password protection. An idle host with that key and database can decrypt every credential. Storing the master password beside the service would have the same problem. For new setups use foreground password entry. This protects the stopped vault, not a running broker.
 
-```sh
-service_keys=$(mktemp -d)
-clavigo vault unattended enable "$service_keys/service.key"
-```
+For an existing installation, first verify an independent recovery path. Stop the service and verify `clavigo vault check` using the protected key and password. If you have only an unwrapped key, follow the [legacy conversion procedure](RELEASES.md) first. Do not remove the only working key.
 
-This disposable example creates an **unwrapped copy of the vault key**. Use a persistent private location for a real deployment. Configure only the service’s `CLAVIGO_KEY_FILE` to use the copy. Keep the original protected key for administration. The operator still authenticates independently. No process starts automatically.
-
-To stop unattended access, stop the service, remove the service’s key setting and run `clavigo vault unattended disable "$service_keys/service.key"` from the original owner shell. This checks the key against the vault before removing that file. Other copies, running processes and previous backups are not revoked.
+To retire a verified redundant copy, remove it from the service configuration and run `clavigo vault unattended disable /absolute/path/to/service.key` with the original protected owner configuration. The command checks the key before deleting that file. It cannot revoke other copies. Restart now requires the password. This does **not** convert the vault to two-party encryption.
 
 ## Replace a dotenv file
 
@@ -300,7 +295,7 @@ Suppose you backed up on Monday and removed an `sdk` disclosure on Tuesday. Rest
 3. Run `clavigo resources list`. Check every destination and disclosure against current policy. Remove stale bindings and replace credentials revoked since the snapshot. Review client, context and operator settings separately; the backup excludes them. Neither sessions nor standing grants are restored.
 4. Run `clavigo vault activate --reviewed`. Reconfigure [client and operator identities](README.md#broker-settings) for this recovered database, **without running `init`**. Start `clavigo serve NAME [NAME ...]` with the recovered paths. Activation allows serving but supplies no permissions. Issue new grants only after review.
 
-To rehearse this scenario on Linux, run `GOPROXY=off sh integration/recovery.sh` from the repository root with Go dependencies cached, OpenSSL, rootless Podman and `docker.io/nginxinc/nginx-unprivileged:stable-alpine` already available. The [drill](../integration/recovery.sh) destroys the source container before restoring in a fresh one. It uses an unattended key, a new operator and the same test client. The old session must fail authentication, and the original client must be denied until a fresh grant permits exactly one HTTPS read. Both containers share a host kernel; repeat on a separately provisioned host before relying on recovery.
+To rehearse this scenario on Linux, run `GOPROXY=off sh integration/recovery.sh` from the repository root with Go dependencies cached, OpenSSL, rootless Podman and `docker.io/nginxinc/nginx-unprivileged:stable-alpine` already available. The [drill](../integration/recovery.sh) destroys the source container before restoring in a fresh one. It uses a protected key, the separately preserved operator file and the same test client. The harness supplies a disposable password to administrative processes through a file descriptor; its test mounts are not a deployment recipe. The old session must fail authentication, and the original client must be denied until a fresh grant permits exactly one HTTPS read. Both containers share a host kernel; repeat on a separately provisioned host before relying on recovery.
 
 Setting the two explicit recovery paths does not switch the default standalone vault. Keep them set for administration of the restored database. Never replace a live database with an old copy: that can replay consumed grants.
 

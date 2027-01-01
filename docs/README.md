@@ -18,7 +18,7 @@
 | Sign a file, verify it or manage keys | [Managed keys](VAULT.md#managed-ed25519-keys) · [Restricted signing](VAULT.md#restrict-a-disposable-key-to-one-tuf-role) |
 | Check what an application might have received | [Exposure history](VAULT.md#investigate-a-suspicious-launch) |
 | Change a password or recover after a failure | [Password changes](VAULT.md#change-the-password) · [Restore safely](VAULT.md#recover-without-reviving-access) |
-| Run a permanent broker | [Deployment choices](ARCHITECTURE.md#standalone-or-server) · [Unattended unlocking](VAULT.md#unattended-unlocking) |
+| Run a broker | [Deployment choices](ARCHITECTURE.md#standalone-or-server) · [Existing service keys](VAULT.md#unattended-unlocking) |
 | Evaluate the design | [Architecture](ARCHITECTURE.md) · [Confidentiality](CONFIDENTIALITY.md) · [Tests](#verify-the-build) |
 
 ## Try it locally
@@ -104,7 +104,7 @@ Expect another `403` and ten remaining calls: the write was never authorized. Ex
 
 ## Broker settings
 
-For an explicitly managed **Unix socket** broker, start in a fresh shell. This disposable setup uses Bash and OpenSSL. Run it instead of standalone setup, not as a second step. It deliberately enables unattended startup. Skip the two `service.key` lines for password-protected foreground use.
+For an explicitly managed **Unix socket** broker, start in a fresh shell. This disposable setup uses Bash and OpenSSL. Run it instead of standalone setup, not as a second step. Start the broker in the foreground and enter the master password at startup. The running process still has full vault authority.
 
 ```bash
 umask 077
@@ -114,15 +114,13 @@ export CLAVIGO_VAULT="$work/vault.db"
 export CLAVIGO_KEY_FILE="$keys/vault.key"
 export CLAVIGO_OPERATOR_FILE="$work/operator.json"
 clavigo init
-clavigo vault unattended enable "$keys/service.key"
-export CLAVIGO_KEY_FILE="$keys/service.key"
 export CLAVIGO_SOCKET="$work/broker.sock"
 export CLAVIGO_CLIENT_TOKEN_FILE="$work/build-helper"
 openssl rand -hex 32 > "$CLAVIGO_CLIENT_TOKEN_FILE"
 export CLAVIGO_CLIENTS="{\"build-helper\":\"$(cat "$CLAVIGO_CLIENT_TOKEN_FILE")\"}"
 ```
 
-Keep this terminal open for [starting the broker](ARCHITECTURE.md#server). Only the service needs the raw key. Never share `$keys` or `$work` with an application. In a real deployment, keep protected owner files separate from the service and use persistent paths. For remote machines use [direct TLS](DIRECT.md), not these Unix client settings.
+Keep this terminal open for [starting the broker](ARCHITECTURE.md#server). Never share `$keys` or `$work` with an application. In a real deployment, keep protected owner files separate from the service and use persistent paths. For remote machines use [direct TLS](DIRECT.md), not these Unix client settings.
 
 ## Operator authentication
 

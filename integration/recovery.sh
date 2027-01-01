@@ -7,6 +7,7 @@ bin=$(mktemp -d)
 trap 'rm -rf "$work" "$bin"' EXIT
 CGO_ENABLED=0 go build -o "$bin/clavigo" .
 mkdir "$work/fixture" "$work/archive" "$work/keys" "$work/client"
+openssl rand -hex 32 > "$work/password"
 openssl rand -hex 32 > "$work/client/identity"
 openssl rand -hex 32 > "$work/fixture/bearer"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
@@ -35,18 +36,17 @@ for phase in backup restore; do
     podman run --rm -i --pull=never --network none --user 0 --entrypoint /bin/sh \
         -v "$bin/clavigo:/usr/local/bin/clavigo:ro" -v "$work/fixture:/fixture:ro" \
         -v "$work/archive:/archive:$mode" -v "$work/keys:/keys:$mode" \
-        -v "$work/client:/client:$mode" docker.io/nginxinc/nginx-unprivileged:stable-alpine \
+        -v "$work/password:/password:ro" -v "$work/client:/client:$mode" docker.io/nginxinc/nginx-unprivileged:stable-alpine \
         -eu -s "$phase" <<'CONTAINER'
 umask 077
 cd /tmp
 export CLAVIGO_VAULT=/tmp/vault.db CLAVIGO_KEY_FILE=/keys/vault.key
 export CLAVIGO_OPERATOR_FILE=/tmp/operator.json
+# Disposable test input, not a deployment mechanism. Never export to clients.
+admin() { CLAVIGO_PASSWORD_FD=3 clavigo "$@" 3</password; }
 if [ "$1" = backup ]; then
     chmod 700 /keys
-    head -c 32 /dev/urandom | sha256sum > /tmp/password
-    CLAVIGO_PASSWORD_FD=3 CLAVIGO_KEY_FILE=/tmp/protected clavigo init 3</tmp/password
-    CLAVIGO_PASSWORD_FD=3 CLAVIGO_KEY_FILE=/tmp/protected clavigo vault unattended enable /keys/vault.key 3</tmp/password
-    rm /tmp/password
+    admin init
     cp /tmp/operator.json /keys/operator.json
 fi
 export CLAVIGO_SOCKET=/tmp/broker.sock
@@ -54,7 +54,7 @@ export CLAVIGO_CLIENT_TOKEN_FILE=/client/identity SSL_CERT_FILE=/fixture/cert
 export CLAVIGO_CLIENTS="{\"bakery\":\"$(cat /client/identity)\"}"
 nginx -c /fixture/nginx.conf
 start() {
-    clavigo serve builds &
+    CLAVIGO_PASSWORD_FD=3 clavigo serve builds 3</password &
     broker=$!
     for i in $(seq 1 100); do
         if clavigo status >/dev/null 2>&1; then return; fi
@@ -69,9 +69,9 @@ reject() {
     grep -Fq "$expected" result || { cat result >&2; exit 1; }
 }
 if [ "$1" = backup ]; then
-    tr -d '\n' </fixture/bearer | clavigo resources add builds https://127.0.0.1:8443
-    clavigo resources add sdk --secret builds --field value --borrow
-    clavigo access grant builds identity:bakery --duration permanent --uses unlimited --allow 'GET /runs'
+    tr -d '\n' </fixture/bearer | admin resources add builds https://127.0.0.1:8443
+    admin resources add sdk --secret builds --field value --borrow
+    admin access grant builds identity:bakery --duration permanent --uses unlimited --allow 'GET /runs'
     start
     # Keep the session live across the snapshot, not merely in the audit history.
     clavigo run --session -- sh -eu -c '
@@ -87,35 +87,35 @@ if [ "$1" = backup ]; then
         sleep 0.05
     done
     test -f ready
-    clavigo sessions list >sessions
-    clavigo access list --all >grants
+    admin sessions list >sessions
+    admin access list --all >grants
     test -s sessions && test -s grants || exit 1
-    clavigo vault backup /archive/monday
+    admin vault backup /archive/monday
     CLAVIGO_CLIENT_TOKEN_FILE=/client/session clavigo status >/dev/null
-    clavigo resources remove sdk
+    admin resources remove sdk
     touch done
     wait "$launcher"
     echo 'Snapshot taken with a live session and standing grant; disclosure removed later.'
 else
     test ! -e "$CLAVIGO_VAULT"
-    clavigo vault restore /archive/monday
-    reject 'restore review' clavigo serve builds
-    clavigo resources list >bindings
+    admin vault restore /archive/monday
+    reject 'restore review' env CLAVIGO_PASSWORD_FD=3 clavigo serve builds 3</password
+    admin resources list >bindings
     grep -q '"name":"sdk"' bindings
-    clavigo resources remove sdk
-    clavigo vault activate --reviewed
+    admin resources remove sdk
+    admin vault activate --reviewed
     cp /keys/operator.json /tmp/operator.json
-    clavigo resources list >bindings
+    admin resources list >bindings
     if grep -q '"name":"sdk"' bindings; then exit 1; fi
-    clavigo sessions list >sessions
-    clavigo access list --all >grants
+    admin sessions list >sessions
+    admin access list --all >grants
     test ! -s sessions
     test ! -s grants
     start
     reject '401 Unauthorized' env CLAVIGO_CLIENT_TOKEN_FILE=/client/session clavigo status
     reject '403 Forbidden' clavigo curl https://builds/runs
     test ! -s calls
-    clavigo access grant builds identity:bakery --allow 'GET /runs'
+    admin access grant builds identity:bakery --allow 'GET /runs'
     test "$(clavigo curl https://builds/runs)" = builds-ok
     reject '403 Forbidden' clavigo curl https://builds/runs
     echo 'Review enforced; stale binding removed, old session and grant rejected, fresh read succeeded.'

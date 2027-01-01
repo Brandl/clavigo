@@ -92,7 +92,7 @@ func ownerCommand(cmd string, args []string) error {
 			return err
 		}
 		if args[1] == "enable" {
-			fmt.Println("Unwrapped key created. Protect it separately and configure only the service to use it.")
+			fmt.Println("Unwrapped key created. This key can decrypt the entire vault without a password or grant. Protect it separately.")
 		} else {
 			fmt.Println("Matching key file removed. Other copies and running processes are not revoked.")
 		}

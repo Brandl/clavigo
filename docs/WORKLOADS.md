@@ -20,7 +20,7 @@ This sends the original arguments to the broker over its Unix socket when reques
 
 ## Try a disposable disclosure
 
-Build `clavigo` as in the [quickstart](README.md#try-it-locally). In a fresh shell, set up a disposable vault on Linux tmpfs with an explicit unattended key. The wrapper needs only the `client` directory, never the vault or key. Use Bash, OpenSSL and a private test account. The demo keeps the disposable key and database together on tmpfs; protect them separately in a managed installation.
+Build `clavigo` as in the [quickstart](README.md#try-it-locally). In a fresh shell, set up a disposable vault on Linux tmpfs with a password-protected key. The wrapper needs only the `client` directory, never the vault or key. Use Bash, OpenSSL and a private test account. The demo keeps the disposable key and database together on tmpfs; protect them separately in a managed installation.
 
 ```bash
 umask 077
@@ -29,8 +29,6 @@ mkdir -m 700 "$work/client"
 export CLAVIGO_VAULT="$work/vault.db" CLAVIGO_KEY_FILE="$work/vault.key"
 export CLAVIGO_OPERATOR_FILE="$work/operator.json"
 ./clavigo init
-./clavigo vault unattended enable "$work/service.key"
-export CLAVIGO_KEY_FILE="$work/service.key"
 unset CLAVIGO_OPERATOR_FILE
 export CLAVIGO_SOCKET="$work/client/broker.sock"
 export CLAVIGO_CLIENT_TOKEN_FILE="$work/client/identity"
@@ -38,15 +36,21 @@ unset CLAVIGO_CLIENT_TOKEN
 openssl rand -hex 32 > "$CLAVIGO_CLIENT_TOKEN_FILE"
 printf %s 'disposable example' | ./clavigo secrets set bakery/demo
 ./clavigo resources add example --secret bakery/demo --field value --borrow
+printf 'Client terminal: work=%q\n' "$work"
+printf 'Operator terminal: CLAVIGO_OPERATOR_FILE=%q ./clavigo access review\n' "$work/operator.json"
 CLAVIGO_OPERATOR_FILE="$work/operator.json" \
 CLAVIGO_CLIENTS="{\"demo\":\"$(<"$CLAVIGO_CLIENT_TOKEN_FILE")\"}" \
-./clavigo serve example &
-broker=$!
-unset CLAVIGO_VAULT CLAVIGO_KEY_FILE
-printf 'Operator terminal: CLAVIGO_OPERATOR_FILE=%q ./clavigo access review\n' "$work/operator.json"
+./clavigo serve example
 ```
 
-After `Listening`, run the commands below one at a time. Each delivery waits for a new decision. In a separate trusted terminal at the repository root, run the printed operator command **for each request**. It selects this demo’s operator file rather than the standalone one. Verify client `demo`, resource `example` and field `value` before typing `disclose`. The checks below do not print the credential.
+Enter the password and leave the broker running. After `Listening`, open a fresh client terminal in the repository root, paste the printed `work=...` assignment and set only the client connection:
+
+```bash
+export CLAVIGO_SOCKET="$work/client/broker.sock"
+export CLAVIGO_CLIENT_TOKEN_FILE="$work/client/identity"
+```
+
+Run the commands below one at a time. Each delivery waits for a new decision. In a separate trusted terminal at the repository root, run the printed operator command **for each request**. It selects this demo’s operator file rather than the standalone one. Verify client `demo`, resource `example` and field `value` before typing `disclose`. The checks below do not print the credential.
 
 ```bash
 ./clavigo borrow example --env APP_KEY -- sh -c 'test -n "$APP_KEY"'
@@ -74,7 +78,7 @@ podman run --rm --network=none --read-only --cap-drop=ALL \
   --entrypoint /clavigo alpine:3.22 borrow example --env APP_KEY -- sh -c 'test -n "$APP_KEY"'
 ```
 
-Stop the example with `kill "$broker"; wait "$broker"` and remove the temporary directory created above. To test against an existing local image with `sh` and `sha256sum`, run `go test -count=1 -run '^TestWorkload$' ./integration -podman-image=IMAGE`.
+Stop the example with Ctrl-C in the broker terminal and remove the temporary directory created above. To test against an existing local image with `sh` and `sha256sum`, run `go test -count=1 -run '^TestWorkload$' ./integration -podman-image=IMAGE`.
 
 ## Hand off a file
 

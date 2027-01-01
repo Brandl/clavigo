@@ -109,7 +109,7 @@ func commandHelp(command string) error {
 	case "passwd":
 		fmt.Println("\nStop the broker. Enter the current password and confirm a new one on the vault host. This rewraps the same vault key and replaces the operator identity. Old key copies and unattended keys are not revoked. On a paired device, this can only propose the first operator during an explicit legacy migration, never reset an existing password.")
 	case "vault unattended":
-		fmt.Println("\nEnable creates an unwrapped vault key in a private directory. Anyone with that file and the database can read the vault. Configure the service to use it explicitly. Disable removes only that matching file. Stop the service first. Both operations require the protected key and master password.")
+		fmt.Println("\nLegacy full-vault access, not scoped delegation. Enable writes an unwrapped key. Anyone with that file and the database can read every credential. Prefer foreground password entry. Disable removes only that matching file. Stop the service first. Both operations require the protected key and master password.")
 	case "access":
 		fmt.Println("\nList shows your permissions. List --all, grant, revoke and session administration require local vault administration. Review uses the independent operator identity.")
 	case "run":
