@@ -159,7 +159,7 @@ func discover(root, filter, field string) (inventory, error) {
 			value, e := configValue(ext, field, data)
 			clear(data)
 			if e != nil {
-				skip(path, invalidConfig.Error())
+				skip(path, errInvalidConfig.Error())
 				return nil
 			}
 			if value == nil {

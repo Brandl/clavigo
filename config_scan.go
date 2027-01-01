@@ -13,7 +13,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-var invalidConfig = errors.New("invalid or unsupported configuration")
+var errInvalidConfig = errors.New("invalid or unsupported configuration")
 
 // Only display a field the user named. Arbitrary map keys can themselves
 // contain credentials. Never include a parser diagnostic in scan output.
@@ -32,33 +32,33 @@ func validField(field string) bool {
 
 func configValue(ext, field string, data []byte) ([]byte, error) {
 	if !utf8.Valid(data) {
-		return nil, invalidConfig
+		return nil, errInvalidConfig
 	}
 	var root map[string]any
 	switch ext {
 	case ".toml":
 		if toml.Unmarshal(data, &root) != nil {
-			return nil, invalidConfig
+			return nil, errInvalidConfig
 		}
 	case ".json", ".yaml", ".yml":
 		// Reject aliases, duplicate keys and multi-document input. Decode JSON
 		// with its own scalar semantics, not YAML's implicit typing.
 		if ext == ".json" && !json.Valid(data) {
-			return nil, invalidConfig
+			return nil, errInvalidConfig
 		}
 		d := yaml.NewDecoder(bytes.NewReader(data))
 		var doc yaml.Node
 		if d.Decode(&doc) != nil || d.Decode(new(yaml.Node)) != io.EOF || !simpleConfig(&doc, 0) || doc.Decode(&root) != nil {
-			return nil, invalidConfig
+			return nil, errInvalidConfig
 		}
 		if ext == ".json" {
 			root = nil
 			if json.Unmarshal(data, &root) != nil {
-				return nil, invalidConfig
+				return nil, errInvalidConfig
 			}
 		}
 	default:
-		return nil, invalidConfig
+		return nil, errInvalidConfig
 	}
 	var item any = root
 	for _, part := range strings.Split(field, ".") {
@@ -73,7 +73,7 @@ func configValue(ext, field string, data []byte) ([]byte, error) {
 	}
 	s, ok := item.(string)
 	if !ok || s == "" || strings.ContainsRune(s, 0) {
-		return nil, invalidConfig
+		return nil, errInvalidConfig
 	}
 	return []byte(s), nil
 }
