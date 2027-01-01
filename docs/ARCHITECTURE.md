@@ -1,5 +1,9 @@
 # Clavigo architecture
 
+> **v0.5 development:** `internal/grant` tests a new envelope format. The running vault still uses schema 9 and its existing unrestricted unlock key. Do not rely on scoped decryption in a deployment.
+
+The experiment seals each ordinary field version separately for owner recovery. Issuing a grant requires an independently pinned catalog of current records and recipient keys. For borrowing the server opens the outer layer and the project decrypts locally. For brokering the order is reversed. Only an exact snapshot is covered, not later children or replacement versions. A retained contribution may be reused by its final recipient. Time limits, budget, identity and revocation require online enforcement; signatures alone cannot protect the ledger against rollback. The experiment does not yet provision pins, replace the service key, migrate managed keys or serve requests.
+
 [Documentation](README.md) · [Trust boundaries](SECURITY.md) · [Roadmap](PLAN.md) · [Code map](#code-map)
 
 A bakery uses the same CI provider for its online store and inventory system. A coding agent investigating a failed checkout deployment needs the store’s build logs. It doesn't need the CI token, the inventory account or permission to rerun a deployment.
