@@ -16,6 +16,12 @@ The server must be able to restart and spend an existing grant **without** the o
 
 **Acceptance test:** restart the service and recipient separately with the owner offline. Exercise borrowing and brokering, including denial after expiry, revocation and exhaustion. Check that the idle service alone cannot decrypt an unused delegated field, its siblings or a replacement version. The current service fails this custody requirement. A client on the same host under the same administrator is not an independent compromise boundary.
 
+#### Signing identity preservation
+
+The [crash rehearsal](../internal/vault/custody_rehearsal_test.go) uses three disposable schema 9 TUF keys, a certificate-bound requester and nonzero role counters. A child process converts the encrypted seeds in one SQLite transaction using only the two recipients’ public keys and the fixture’s old vault key. The parent checks every derived public key and the pinned inventory after abrupt exits. Before commit the old keys must work; after commit the test removes the old key file and requires both participants. This is a test-only format, not a supported migration.
+
+A successful database commit alone cannot establish that the real endpoints hold the intended private keys. Production must verify the staged identities with both participants **before** retiring the original custody. The test does not cover power loss, real device loss, post-conversion signing authorization or rollback after a new signature. Ordinary backups omit signing seeds and cannot reverse this conversion.
+
 ### Experimental envelopes
 
 The experiment seals each ordinary field version separately for owner recovery. Issuing a grant requires an independently pinned catalog of current records and recipient keys. For borrowing the server opens the outer layer and the project decrypts locally. For brokering the order is reversed. Only an exact snapshot is covered, not later children or replacement versions. A retained contribution may be reused by its final recipient. Time limits, budget, identity and revocation require online enforcement; signatures alone cannot protect the ledger against rollback. The experiment does not yet provision pins, replace the service key, migrate managed keys or serve requests through `clavigo serve`.

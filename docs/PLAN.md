@@ -79,6 +79,8 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
   - [ ] Provision and update trusted catalog pins, enrolled keys and issuing operator independently of mutable server records.
   - [ ] Bind each grant to exact versions, a machine and workload, operation, limits and execution endpoint. Keep subtree selection separate from key custody.
   - [ ] Support unattended restart, revocation and expiry without operator participation on each use. Never persist both contributions at the broker.
+  - [x] ~~Rehearse three disposable signing identities across nine process exits during test-only conversion.~~ (23c389a)
+  - [ ] Prove both endpoints can use each staged signing key under its original policy before cutover. Verify all public keys against independent trust metadata. Never substitute a replacement on failure.
   - [ ] Rehearse explicit migration, interrupted conversion, rotation and recovery without restoring authority. Review the protocol before deploying.
 - [ ] Simplify migration across five existing applications without source changes.
   - [x] ~~Compare explicitly selected JSON, YAML and TOML settings with dotenv values.~~ (de61284)
