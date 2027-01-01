@@ -80,8 +80,13 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
   - [ ] Bind each grant to exact versions, a machine and workload, operation, limits and execution endpoint. Keep subtree selection separate from key custody.
   - [ ] Support unattended restart, revocation and expiry without operator participation on each use. Never persist both contributions at the broker.
   - [x] ~~Rehearse three disposable signing identities across nine process exits during test-only conversion.~~ (23c389a)
+  - [x] ~~Check staged identities, rollback on final refusal and verify post-conversion signatures in the disposable fixture.~~ (3c4af95)
   - [ ] Prove both endpoints can use each staged signing key under its original policy before cutover. Verify all public keys against independent trust metadata. Never substitute a replacement on failure.
   - [ ] Rehearse explicit migration, interrupted conversion, rotation and recovery without restoring authority. Review the protocol before deploying.
+- [ ] After migration passes end to end, complete an internal security and maintainability review before production cutover.
+  - [ ] Pin the candidate revision and threat model. Trace each authority check, key exposure, durable write and failure path from CLI to execution and recovery.
+  - [ ] Consolidate duplicate policy, validation and accounting logic. Keep migration out of ordinary opens, preserve operation-specific safeguards and remove superseded paths.
+  - [ ] Reproduce failures with disposable fixtures. Record severity, evidence, impact, fix and regression test for each finding. Retest the final revision and document remaining risks and untested assumptions.
 - [ ] Simplify migration across five existing applications without source changes.
   - [x] ~~Compare explicitly selected JSON, YAML and TOML settings with dotenv values.~~ (de61284)
   - [x] ~~Preview duplicate consolidation interactively and verify shared rotation across five applications.~~ (c1f7610)
