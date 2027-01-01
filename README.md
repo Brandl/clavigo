@@ -2,97 +2,21 @@
 
 **How many places would you have to update if you rotated an API key today?**
 
-The original is in your password manager. There’s a copy in the store’s `.env`, another in `inventory/.env.local` and one in CI under a different name. You update the store and run the tests. Orders go through. The next morning the warehouse can’t print shipping labels.
+The bakery’s store calls it `SHIPPING_API_KEY`. Inventory calls it `SHIPPING_TOKEN`. A third copy lives in CI. You replace the store’s key, run the tests and revoke the old one. Orders keep coming in. The warehouse can’t print labels.
 
-Now a coding agent needs to investigate. Giving it your shell could also give it the production database password, your SSH keys and access to a cluster it has no reason to touch.
+![The developer, agent and build job start with scattered credentials. Clavigo centralizes the values and lets each consumer receive a credential or request an operation.](docs/figures/overview.svg)
 
-![A developer, coding agent and build job depend on credentials scattered across files and services. A vault can supply selected values to an application or broker a request for an agent.](docs/figures/overview.svg)
+**Clavigo is an open-source secrets manager and access broker.** Keep one versioned shipping key and let each application keep its own variable name. When a developer or agent only needs a build result, let Clavigo make the request without handing over the CI token.
 
-**Clavigo is a secrets manager and access broker.** Store the shipping key once in an encrypted vault. Each application keeps its existing environment variable name. If an agent only needs to check a build, you can grant it [limited API access](#brokering-and-borrowing) without sharing the key.
+One Go binary for Linux and macOS. Run locally without a background service, or share a vault across [enrolled machines](docs/DIRECT.md).
 
-**v0.4 development build, source only.** Use disposable credentials. Clavigo hasn’t had an independent security review. [Check compatibility before upgrading](docs/RELEASES.md#upgrade-a-vault).
+[Try it locally](#try-it-locally) · [Consolidate projects](#one-key-two-applications) · [Control access](#brokering-and-borrowing) · [Cryptographic guarantees](#cryptographic-guarantees) · [Documentation](docs/README.md)
 
-[Try it locally](#try-it-locally) · [Documentation](docs/README.md) · [Agent guide](docs/AGENT-GUIDE.md) · [Security](docs/SECURITY.md) · [Changelog](docs/CHANGELOG.md) · [Roadmap](docs/PLAN.md)
-
-## Replace a `.env` file
-
-[Build Clavigo](#try-it-locally). Run `clavigo init` once to create a password-protected vault and its operator. Already using a shared vault? [Connect instead](docs/DIRECT.md). In a trusted project with disposable credentials:
-
-```bash
-clavigo import store .env
-clavigo run -- npm run dev
-```
-
-Have several projects? [Scan for duplicates](docs/VAULT.md#consolidate-existing-projects) with `clavigo scan ~/projects`. It works offline, before setup.
-
-**You choose the vault path.** `clavigo import PREFIX FILE` stores each assignment as `PREFIX/VARIABLE_NAME`. The prefix is independent of the checkout directory. No folders or projects need to exist first.
-
-| Choose one import | Result for `POSTGRES_Password` |
-| --- | --- |
-| `clavigo import machineA/backup .env` | `machineA/backup/POSTGRES_Password` |
-| `clavigo import store .env` | `store/POSTGRES_Password` |
-| `clavigo import bakery/ci/nightly .env` | `bakery/ci/nightly/POSTGRES_Password` |
-
-For the store, importing a database URL and shipping key creates `clavigo.toml` with paths, not values:
-
-```toml
-[env]
-DATABASE_URL = "store/DATABASE_URL"
-SHIPPING_API_KEY = "store/SHIPPING_API_KEY"
-```
-
-At launch, enter your master password, check the program and mappings, then type `disclose`. The program and its children get the actual values. No broker is required.
-
-Import leaves `.env` untouched and refuses to overwrite existing mappings or secrets. Move the file out of the checkout and unset exported copies before testing. [Supported syntax, profiles and cleanup](docs/VAULT.md#replace-a-dotenv-file).
-
-## Share a key between projects
-
-If the label printer uses the same shipping account, point `inventory/clavigo.toml` at the existing key. The printer can call it `SHIPPING_TOKEN`:
-
-```toml
-[env]
-SHIPPING_TOKEN = "store/SHIPPING_API_KEY"
-```
-
-When the provider issues a replacement, run `clavigo secrets set store/SHIPPING_API_KEY` once. Restart both applications, verify that each works, then revoke the old key at the provider. Running processes keep their old copy.
-
-[Consolidate projects](docs/VAULT.md#consolidate-existing-projects) · [Inspect versions](docs/VAULT.md#check-what-is-in-the-vault) · [Review access history](docs/VAULT.md#review-access-history) · [Back up the vault](docs/VAULT.md#recover-without-reviving-access)
-
-## Brokering and borrowing
-
-The label printer needs to authenticate directly. An agent investigating a failed build may only need the job results. Who should send the key to the provider?
-
-- **Borrowing:** the application receives the key. You have one minute to approve a handoff. The application can keep a copy. One handoff does not mean one use.
-- **Brokering:** Clavigo checks each operation, sends the key to the registered service and returns the result. You can limit the operations, duration and number of calls.
-
-![Clavigo sends the key on a brokered GET. After disclosure, the application holds the key and can call the provider directly.](docs/figures/credential-paths.svg)
-
-## Give an agent ten reads in fifteen minutes
-
-A build helper asks to read job results and rerun failed builds. The operator runs `clavigo access review` in a trusted terminal, removes the rerun permission and sets a shared budget for both reads.
-
-![The agent asks for three operations. The operator grants two reads for fifteen minutes and ten calls. A rerun is denied.](docs/figures/scoped-access.svg)
-
-The agent can now read the jobs for run 42:
-
-```bash
-clavigo curl https://ci.example.com/runs/42/jobs
-```
-
-The grant ends after ten calls or fifteen minutes, whichever comes first. The provider key stays valid. A denied operation costs no uses; a dispatched request still costs one if the provider returns an error.
-
-[Try a request and review offline](docs/README.md#review-a-scope-without-calling-an-upstream) · [Connect an HTTP client](docs/ACCESS.md#connect-an-ordinary-http-client) · [Isolate session permissions](docs/SESSIONS.md)
-
-## Standalone or server?
-
-- **Standalone** is for your own workstation. Import secrets and run trusted apps without a background process. For brokered calls, `clavigo unlock` starts a local broker for up to 30 minutes. `clavigo lock` stops it sooner.
-- **Server** runs the same vault with `clavigo serve` under a service manager. [Connect directly](docs/DIRECT.md) to share credentials between enrolled machines. [Unattended unlocking](docs/VAULT.md#unattended-unlocking) is optional. It creates a separate key that can unlock the vault without your password.
-
-[Set up either mode and verify access](docs/ARCHITECTURE.md#standalone-or-server)
+> **v0.5 development branch · source only.** Use disposable credentials. Clavigo has not had an independent security review. The experimental two-party design below is **not** active in the running vault. [Upgrade guidance](docs/RELEASES.md#upgrade-a-vault) · [Changelog](docs/CHANGELOG.md)
 
 ## Try it locally
 
-On a trusted Linux or macOS account, build from the repository root with Go 1.27.5 or later:
+From the repository root with Go 1.27.5 or later:
 
 ```bash
 go mod download
@@ -101,23 +25,149 @@ export PATH="$PWD:$PATH"
 clavigo --version
 ```
 
-Run `clavigo init` if you haven’t already. This example needs no provider account:
+### Find copies before moving anything
+
+Point the scanner at a directory you’re authorized to inspect. No vault, account or network connection is needed.
+
+```bash
+clavigo scan ~/projects
+clavigo scan ~/projects --field shipping.token
+```
+
+The first scan groups identical dotenv values even when their names differ. The second also checks one nested string in JSON, TOML and YAML. Both report locations, not values. A match is a reason to investigate, not permission to merge accounts.
+
+### Run an unchanged application
+
+Start in a clean shell without `CLAVIGO_*` settings. This example uses a temporary home and a disposable key instead of your usual vault. Choose a test password, review the mapping and type `disclose` to let the program receive the value.
 
 ```bash
 (
   set -e
   demo=$(mktemp -d)
+  export HOME="$demo"
   cd "$demo"
+  clavigo init
   printf '%s\n' 'SHIPPING_API_KEY=disposable-example' > .env
-  clavigo import demo .env
+  clavigo import store .env
   mv .env .env.saved
   unset SHIPPING_API_KEY
   clavigo run -- sh -c 'test -n "$SHIPPING_API_KEY" && echo "Shipping key received"'
+  printf 'Disposable vault and saved dotenv file: %s\n' "$demo"
 )
 ```
 
-Check the mapping and type `disclose`. Expect `Shipping key received`. The saved file still contains the disposable value.
+Expect `Shipping key received`, not the key itself. The subshell restores your original home when it exits. The temporary directory still contains the test vault and plaintext `.env.saved`.
 
-**Standalone mode trusts your OS account.** Keep untrusted agents away from the vault, broker files and approval terminal. A session is not a sandbox. Only register services you trust: an upstream can echo a credential in its response.
+For your own standalone vault, run `clavigo init` once in a clean shell. One master password protects the vault key and establishes a separate operator identity. If you already have a shared vault, [connect instead](docs/DIRECT.md).
 
-[Security boundaries](docs/SECURITY.md) · [What the vault protects](docs/CONFIDENTIALITY.md) · [How a request works](docs/ARCHITECTURE.md) · [Contributing](.github/CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+## One key, two applications
+
+**You choose the path.** `clavigo import PREFIX FILE` stores each assignment under `PREFIX/VARIABLE_NAME`. The prefix need not match a project or directory. No parent folders need to exist first.
+
+| Choose one import | Where `POSTGRES_Password` goes |
+| --- | --- |
+| `clavigo import store .env` | `store/POSTGRES_Password` |
+| `clavigo import machineA/backup .env` | `machineA/backup/POSTGRES_Password` |
+| `clavigo import bakery/ci/nightly .env` | `bakery/ci/nightly/POSTGRES_Password` |
+
+If both applications still have dotenv files and neither has a manifest, preview a shared shipping key from their parent directory:
+
+```bash
+clavigo secrets consolidate shared/shipping --within .
+```
+
+Select matching assignments and give the other variables separate prefixes, `store` and `inventory`. Review **every** mapping. Repeat with `--apply` to select and confirm. The resulting `clavigo.toml` files contain references, not credentials:
+
+```toml
+# store/clavigo.toml
+[env]
+SHIPPING_API_KEY = "shared/shipping"
+DATABASE_URL = "store/DATABASE_URL"
+```
+
+```toml
+# inventory/clavigo.toml
+[env]
+SHIPPING_TOKEN = "shared/shipping"
+DATABASE_URL = "inventory/DATABASE_URL"
+```
+
+Run the existing start command in each project, for example `clavigo run -- npm run dev`. Keep the originals somewhere safe outside the checkout and unset exported copies so you know what the app actually used. [Already imported one project? Reuse its path.](docs/VAULT.md#share-a-credential-already-in-the-vault)
+
+### Rotate without missing the label printer
+
+1. Find local references with `clavigo secrets inspect shared/shipping --within .`. This cannot see other checkouts or machines.
+2. Obtain a replacement from the provider. Run `clavigo secrets set shared/shipping` and enter it at the prompt.
+3. Restart both applications. Place a test order **and print a label**. Only then revoke the old key at the provider.
+
+Running processes keep their old copy. [Vault history and rollback](docs/VAULT.md#what-changes-when-you-rotate) cannot revive a key revoked by the provider.
+
+## Brokering and borrowing
+
+The label printer needs to authenticate directly. An agent investigating a failed build may only need the job results. **Who should hold the credential?**
+
+![Borrowing gives the application the key for direct calls. Brokering lets Clavigo authenticate an approved request and return the response.](docs/figures/credential-paths.svg)
+
+| | Borrow | Broker |
+| --- | --- | --- |
+| What the caller gets | The actual value | The provider’s response |
+| What a use counts | A plaintext handoff | An authorized operation |
+| What revocation stops | Future handoffs, not saved copies | Future calls through Clavigo |
+
+Borrowing works with existing programs. A program and its children can retain the value. Brokering keeps the key out of the caller’s environment, but you must trust the upstream not to echo it back.
+
+### Give an agent ten reads in fifteen minutes
+
+Suppose `builds` is [registered](docs/ACCESS.md) for `ci.example.com`. A helper requests three operations. In a separate trusted terminal the operator runs `clavigo access review`, removes the rerun permission and sets one budget for the two reads.
+
+![Two read operations share ten calls over fifteen minutes. The requested rerun operation is denied.](docs/figures/scoped-access.svg)
+
+The helper can check permission before making the request:
+
+```bash
+clavigo access check builds GET /runs/42/jobs --json
+clavigo curl https://ci.example.com/runs/42/jobs
+```
+
+The check neither contacts CI nor reserves a use. Clavigo checks again on dispatch. A denied operation costs nothing; a dispatched request costs a use even if CI returns an error. The grant ends after ten calls or fifteen minutes, whichever comes first. **The CI token itself does not expire with the grant.**
+
+[Rehearse a review offline](docs/README.md#review-a-scope-without-calling-an-upstream) · [Use an ordinary HTTP client](docs/ACCESS.md#connect-an-ordinary-http-client) · [Agent guide](docs/AGENT-GUIDE.md)
+
+## Cryptographic guarantees
+
+**What could someone read if they copied the vault?** It depends on which keys they also obtained.
+
+![Current vault: a password unlocks a random vault key; an optional unattended key also unlocks all values. Experimental borrowing: the server opens one layer and the recipient opens the other. The order reverses for brokering.](docs/figures/cryptographic-guarantees.svg)
+
+### What the running vault protects
+
+- **Database alone.** AES-256-GCM encrypts credential values and authenticates their secret identity and version. Substituting ciphertext from a different version fails authentication. Recorded command details are encrypted too. Paths, field names, destinations and audit metadata remain readable.
+- **Database and password-protected key file.** Argon2id derives a wrapping key from your password. An attacker can try guesses offline. Use a strong, unique passphrase. Operator authentication uses a separate derivation.
+- **Database and unwrapped service key.** Anyone holding both can decrypt the entire vault. Grant limits are enforced by the running service, not by the database encryption. Enabling unattended access explicitly creates this additional key copy.
+
+### What the two-party experiment changes
+
+The [experimental design](docs/ARCHITECTURE.md) encrypts each field version separately. The owner can recover ordinary credentials and sign a grant for selected versions. After issuance the owner need not be online. For a new **borrow**, the server opens the outer layer and the recipient decrypts locally. For a **brokered operation**, the requester opens the outer layer and the broker decrypts to perform the operation.
+
+The goal is that copying an idle server’s persistent state alone won’t reveal an unused delegated value. **This is not a deployed guarantee.** The final recipient can retain plaintext or reusable decryption material. Signatures alone cannot enforce time, count uses or detect a restored older ledger.
+
+[Security boundaries](docs/SECURITY.md) · [What each file reveals](docs/CONFIDENTIALITY.md) · [Backup and recovery](docs/VAULT.md#recover-without-reviving-access)
+
+## Investigate a suspected exposure
+
+A helper ran the wrong command. Before rotating every credential, distinguish what it could have copied from what it could only use through the broker:
+
+```bash
+clavigo audit --summary --since 1h
+clavigo audit --secret shared/shipping --since 1h
+```
+
+The summary groups plaintext handoffs, brokered operations and signatures without opening recorded commands. Check every credential delivered in the same launch. A committed handoff is evidence of potential exposure, not proof the program started or a provider completed a request. [Investigate a suspicious launch](docs/VAULT.md#investigate-a-suspicious-launch).
+
+## Where to run Clavigo
+
+**On your workstation**, import and launch trusted apps without a daemon. For brokered calls, `clavigo unlock` starts a local broker for up to 30 minutes. `clavigo lock` stops it sooner. Your OS account is trusted: a session is not a sandbox for an untrusted agent.
+
+**On a server**, run `clavigo serve` under a service manager and [enroll machines](docs/DIRECT.md). Direct connections require mutual TLS and a matching client token. Pairing alone grants no credential access. Review the [deployment trade-offs](docs/ARCHITECTURE.md#standalone-or-server) before enabling unattended operation.
+
+[All guides](docs/README.md) · [Roadmap](docs/PLAN.md) · [Contributing](.github/CONTRIBUTING.md) · [Apache 2.0](LICENSE)

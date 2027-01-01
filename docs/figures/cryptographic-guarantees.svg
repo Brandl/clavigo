@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 470" width="920" height="470" role="img" aria-labelledby="title desc">
+<title id="title">Who can open a credential?</title>
+<desc id="desc">Today the password unlocks a vault key. An optional unwrapped copy grants the same access without a password. In the experimental design, an owner issues a grant for selected field versions. For borrowing the server opens the first layer, then the recipient decrypts. For brokering the requester goes first and the broker decrypts.</desc>
+<defs>
+<style>text{font:16px 'DejaVu Sans',sans-serif;fill:#25353b}.h{font-size:20px;font-weight:600}.note{font-size:15px;fill:#485c62}.tag{font-size:14px;letter-spacing:1.3px;font-weight:bold}.edge{fill:none;stroke:#596f74;stroke-width:1.6;marker-end:url(#arrow)}.line{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}</style>
+<marker id="arrow" orient="auto" markerWidth="7" markerHeight="8" refX="6" refY="4"><path d="M0 0 7 4 0 8 2 4Z" fill="#596f74"/></marker>
+<g id="key" class="line"><circle cx="8" cy="13" r="7"/><path d="M15 13h18v6m-7-6v4"/></g>
+<g id="server" class="line"><rect x="1" y="1" width="30" height="11" rx="3"/><rect x="1" y="16" width="30" height="11" rx="3"/><path d="M6 6h2m-2 15h2m7-15h10m-10 15h10"/></g>
+<g id="laptop" class="line"><rect x="4" y="2" width="26" height="19" rx="2"/><path d="M4 21l-3 5h32l-3-5M14 23h6"/></g>
+<g id="lock" class="line"><rect x="4" y="12" width="23" height="17" rx="4"/><path d="M9 12V8a6.5 6.5 0 0 1 13 0v4M16 19v4"/></g>
+</defs>
+<rect width="920" height="470" rx="14" fill="#fafaf7"/>
+<text x="28" y="36" class="tag" style="fill:#236859">CURRENT VAULT</text><text x="231" y="37" class="h">Two ways to obtain the same vault key</text>
+<g fill="#edf4f1" stroke="#98b9ad"><rect x="28" y="62" width="199" height="54" rx="8"/><rect x="356" y="62" width="204" height="54" rx="8"/></g>
+<use href="#lock" x="43" y="73" color="#236859"/><text x="86" y="95">Password</text><use href="#key" x="375" y="76" color="#236859"/><text x="423" y="95">Vault key</text>
+<path class="edge" d="M227 89h126"/><path class="edge" d="M560 89h95"/><text x="291" y="78" text-anchor="middle" class="note">Argon2id</text><text x="608" y="78" class="note" text-anchor="middle">decrypt</text>
+<rect x="28" y="135" width="381" height="48" rx="8" fill="#f9eee2" stroke="#c39b73"/><use href="#key" x="43" y="146" color="#975025"/><text x="88" y="165">Optional unwrapped service copy</text>
+<path class="edge" d="M409 159h193q12 0 12-12v-9q0-9 10-9h31"/>
+<rect x="658" y="62" width="234" height="99" rx="8" fill="#fff" stroke="#9caeb1"/>
+<g color="#4c6069" class="line"><rect x="681" y="82" width="32" height="43" rx="4"/><rect x="687" y="88" width="32" height="43" rx="4" fill="#fff"/><path d="M695 99h16m-16 9h16m-16 9h9"/></g>
+<text x="735" y="104">All credential</text><text x="735" y="127">values</text>
+<path d="M28 209H892" stroke="#ced6d5"/>
+<text x="28" y="245" class="tag" style="fill:#92501f">EXPERIMENT</text><text x="231" y="246" class="h">Two parties open a selected field version</text>
+<text x="28" y="278" class="note">The owner issues a grant in advance. The order determines who sees the plaintext.</text>
+<g fill="#e9f0f7" stroke="#a0b7cd"><rect x="144" y="305" width="210" height="58" rx="8"/><rect x="435" y="383" width="210" height="58" rx="8"/></g>
+<g fill="#edf4f1" stroke="#98b9ad"><rect x="144" y="383" width="210" height="58" rx="8"/><rect x="435" y="305" width="210" height="58" rx="8"/></g>
+<text x="28" y="340" style="font-weight:bold">Borrow</text><text x="28" y="418" style="font-weight:bold">Broker</text>
+<use href="#server" x="161" y="320" color="#40658a"/><use href="#server" x="452" y="398" color="#40658a"/><use href="#laptop" x="161" y="398" color="#236859"/><use href="#laptop" x="452" y="320" color="#236859"/>
+<text x="205" y="340">Server</text><text x="496" y="340">Recipient</text><text x="205" y="418">Requester</text><text x="496" y="418">Broker</text>
+<path class="edge" d="M354 334h78"/><path class="edge" d="M354 412h78"/><path class="edge" d="M645 334h42"/><path class="edge" d="M645 412h42"/>
+<g color="#596f74"><use href="#lock" transform="translate(380 308) scale(.71)"/><use href="#lock" transform="translate(380 386) scale(.71)"/></g>
+<text x="700" y="330">App receives</text><text x="700" y="351">the credential</text><text x="700" y="408">App receives</text><text x="700" y="429">the response</text>
+</svg>
