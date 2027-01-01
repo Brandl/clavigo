@@ -34,7 +34,7 @@ type pinnedSigner struct {
 
 func (p pinnedSigner) label() []byte { return p.policy.label(p.id, 1, p.public) }
 
-func verifyStaged(t *testing.T, cmd *exec.Cmd, plan custodyPlan, pins map[string]pinnedSigner, worker, broker hpke.PrivateKey) {
+func verifyStaged(t *testing.T, cmd *exec.Cmd, plan custodyPlan, pins map[string]pinnedSigner, worker *fixtureWorker, broker hpke.PrivateKey) {
 	t.Helper()
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -75,7 +75,7 @@ func verifyStaged(t *testing.T, cmd *exec.Cmd, plan custodyPlan, pins map[string
 		seen[stage.Role] = true
 		label := pin.label()
 		info := custodyLabel(plan, label)
-		inner, err := hpke.Open(worker, hpke.HKDFSHA256(), hpke.AES256GCM(), info, stage.Sealed)
+		inner, err := worker.contribute(info, stage.Sealed)
 		if err != nil {
 			t.Fatal("requester cannot open staged key")
 		}
@@ -109,7 +109,7 @@ func (f *fixtureOpener) Open(dst, nonce, sealed, label []byte) ([]byte, error) {
 	return hpke.Open(f.broker, hpke.HKDFSHA256(), hpke.AES256GCM(), custodyLabel(f.plan, label), f.inner)
 }
 
-func testConvertedSigner(t *testing.T, v *vault, plan custodyPlan, pin pinnedSigner, sealed []byte, worker, broker hpke.PrivateKey, desk *x509.Certificate) {
+func testConvertedSigner(t *testing.T, v *vault, plan custodyPlan, pin pinnedSigner, sealed []byte, worker *fixtureWorker, broker hpke.PrivateKey, desk *x509.Certificate) {
 	t.Helper()
 	check := func(err error) {
 		t.Helper()
@@ -156,7 +156,7 @@ func testConvertedSigner(t *testing.T, v *vault, plan custodyPlan, pin pinnedSig
 	if sig, err := approve().Sign(t.Context(), actor); err == nil || len(sig) != 0 {
 		t.Fatal("signed without requester contribution")
 	}
-	opener.inner, err = hpke.Open(worker, hpke.HKDFSHA256(), hpke.AES256GCM(), custodyLabel(plan, pin.label()), sealed)
+	opener.inner, err = worker.contribute(custodyLabel(plan, pin.label()), sealed)
 	check(err)
 	defer clear(opener.inner)
 	g := approve()

@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Brandl/clavigo/internal/grant"
 )
 
 // Disposable crash rehearsal only. No CLI entry point, importable key format,
@@ -191,18 +193,16 @@ func TestCustodyRehearsal(t *testing.T) {
 	check(err)
 	now := time.Now().UTC()
 	cert := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour)}
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	worker := startFixtureWorker(t)
+	workerKey, err := grant.MachineKey(worker.cert)
 	check(err)
-	der, err := x509.CreateCertificate(rand.Reader, cert, cert, pub, priv)
-	check(err)
-	clear(priv)
-	_, err = v.db.Exec(`INSERT INTO machines VALUES ('worker',?,'',0,0)`, der)
+	_, err = v.db.Exec(`INSERT INTO machines VALUES ('worker',?,'',0,0)`, worker.cert.Raw)
 	check(err)
 	_, err = v.db.Exec(`INSERT INTO machine_tokens VALUES ('worker',randomblob(32))`)
 	check(err)
-	pub, priv, err = ed25519.GenerateKey(rand.Reader)
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	check(err)
-	der, err = x509.CreateCertificate(rand.Reader, cert, cert, pub, priv)
+	der, err := x509.CreateCertificate(rand.Reader, cert, cert, pub, priv)
 	check(err)
 	clear(priv)
 	desk, err := x509.ParseCertificate(der)
@@ -229,11 +229,9 @@ func TestCustodyRehearsal(t *testing.T) {
 	}
 	inventory, err := custodyInventory(v.db)
 	check(err)
-	worker, err := custodyKEM.GenerateKey()
-	check(err)
 	broker, err := custodyKEM.GenerateKey()
 	check(err)
-	plan := custodyPlan{worker.PublicKey().Bytes(), broker.PublicKey().Bytes(), inventory}
+	plan := custodyPlan{workerKey[:], broker.PublicKey().Bytes(), inventory}
 	// Refuse a stale independent inventory and identical participants.
 	bad := plan
 	bad.Inventory[0] ^= 1
@@ -319,12 +317,12 @@ func TestCustodyRehearsal(t *testing.T) {
 						t.Fatal("broker opened outer layer")
 					}
 					stripped := custodyLabel(plan, managedLabel(id, 1, public))
-					if _, err := hpke.Open(worker, hpke.HKDFSHA256(), hpke.AES256GCM(), stripped, sealed); err == nil {
+					if _, err := worker.contribute(stripped, sealed); !errors.Is(err, ErrPermission) {
 						t.Fatal("accepted missing signing restriction")
 					}
-					inner, err := open(worker, sealed)
+					inner, err := worker.contribute(info, sealed)
 					must(err)
-					if _, err = open(worker, inner); err == nil {
+					if _, err = worker.contribute(info, inner); !errors.Is(err, ErrPermission) {
 						t.Fatal("worker opened inner layer")
 					}
 					seed, err = open(broker, inner)

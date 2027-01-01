@@ -76,6 +76,7 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
 
 - [ ] Replace unrestricted unattended decryption with operator-authorized grants.
   - [x] ~~Rehearse field-specific borrowing and brokering against an independently pinned test catalog, including ordinary schema 9 values.~~ (167cafe)
+  - [x] ~~Bind a new machine’s recipient key to the reviewed certificate and verify possession over the pairing connection.~~ (c1c8f4f)
   - [ ] Provision and update trusted catalog pins, enrolled keys and issuing operator independently of mutable server records.
   - [ ] Bind each grant to exact versions, a machine and workload, operation, limits and execution endpoint. Keep subtree selection separate from key custody.
   - [ ] Support unattended restart, revocation and expiry without operator participation on each use. Never persist both contributions at the broker.
