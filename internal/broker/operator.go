@@ -2,6 +2,7 @@ package broker
 
 import (
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -74,11 +75,21 @@ func (b *broker) decide(w http.ResponseWriter, r *http.Request, reviewer *vault.
 		return
 	}
 	form := r.PostForm
+	var signature []byte
+	if reviewer != nil {
+		if len(form["signature"]) != 1 {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		signature, _ = hex.DecodeString(form.Get("signature"))
+		form.Del("signature")
+	}
 	if form.Get("decision") == "sign" && len(form) != 2 {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	d := decision{reviewer: reviewer, proof: form.Get("proof"), action: form.Get("decision"), duration: form.Get("duration"), uses: form.Get("uses"), rules: form["rule"], follow: form.Get("follow") == "yes"}
+	d := selection(form)
+	d.reviewer, d.signature = reviewer, signature
 	switch err := b.applyDecision(r.PathValue("id"), d); err {
 	case errInvalidReview:
 		http.Error(w, "Review is invalid or expired. Reopen the original approval link if the request is still pending.", http.StatusForbidden)

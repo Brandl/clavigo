@@ -124,10 +124,43 @@ func (a Authority) Delegate(pin Digest, password []byte, c Catalog, catalogPin D
 	if err != nil {
 		return nil, errDenied
 	}
-	sign := ed25519.NewKeyFromSeed(raw[32:])
+	sign, err := a.issuer(raw)
+	if err != nil {
+		return nil, err
+	}
 	defer clear(sign)
+	return c.Issue(catalogPin, recovery, sign, q, records, now)
+}
+
+func (a Authority) issuer(raw []byte) (ed25519.PrivateKey, error) {
+	sign := ed25519.NewKeyFromSeed(raw[32:])
 	if !bytes.Equal(sign[ed25519.SeedSize:], a.Identity.Issuer) {
+		clear(sign)
 		return nil, errDenied
 	}
-	return c.Issue(catalogPin, recovery, sign, q, records, now)
+	return sign, nil
+}
+
+// A decision authenticates the reviewed request and selected limits. It is
+// deliberately not a ticket and cannot open any credential envelope.
+func (i Identity) decision(review Digest) []byte {
+	return message("review", [2]Digest{i.Pin(), review})
+}
+
+func (a Authority) SignReview(password []byte, review Digest) ([]byte, error) {
+	raw, err := a.unlock(a.Identity.Pin(), password)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(raw)
+	sign, err := a.issuer(raw)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(sign)
+	return ed25519.Sign(sign, a.Identity.decision(review)), nil
+}
+
+func (i Identity) VerifyReview(review Digest, signature []byte) bool {
+	return len(i.Issuer) == ed25519.PublicKeySize && ed25519.Verify(i.Issuer, i.decision(review), signature)
 }

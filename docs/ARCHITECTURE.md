@@ -30,6 +30,10 @@ New installations generate independent keys for owner recovery (X25519), grant i
 
 For paired provisioning the operator terminal generates and wraps the owner keys; the host generates the executor key. The independently reviewed proposal covers the complete enrollment including the executor public key. An existing paired operator must prove possession of the original login identity. [Staging](RELEASES.md#stage-grant-identities-for-an-existing-paired-operator) preserves the old file. Independent storage and renewal of authority and inventory pins is still required before serving grants. Possession of an operator file alone is not evidence that its public keys are trusted.
 
+Paired decisions require both a fresh operator login and a grant-issuer signature. The paired terminal fetches the password-wrapped authority only after authentication. It signs the review snapshot and selected limits locally. The broker reconstructs the snapshot under the pending-request lock and checks the signature before recording a decision. A new review changes the proof, invalidating earlier signatures. HTTP payloads are not part of this review; signing requests include the exact message digest.
+
+This authenticates a decision, not a credential release. It does not replace the grant envelopes below. The operator file still supplies the broker's trust anchor, and the broker can still unlock the whole database.
+
 ### Experimental envelopes
 
 The experiment seals each ordinary field version separately for owner recovery. Issuing a grant requires an independently pinned catalog of current records and recipient keys. For borrowing the server opens the outer layer and the project decrypts locally. For brokering the order is reversed. Only an exact snapshot is covered, not later children or replacement versions. A retained contribution may be reused by its final recipient. Time limits, budget, identity and revocation require online enforcement; signatures alone cannot protect the ledger against rollback. The experiment does not yet provision pins, replace the service key, migrate managed keys or serve requests through `clavigo serve`.

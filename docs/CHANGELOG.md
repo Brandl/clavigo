@@ -21,6 +21,7 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 ### v0.5 in development
 
+- Paired review now requires an owner signature over the reviewed request and selected limits. Upgrade the reviewing client and broker together. This does not yet change how the broker decrypts credentials.
 - New operator files separate the grant issuer, recovery and broker execution identities. Password changes retain them. [Existing paired operators](RELEASES.md#stage-grant-identities-for-an-existing-paired-operator) can rehearse one-time provisioning without changing their login. This is not a full vault migration.
 
 - New machine pairings require protocol v2. `connect` generates a separate recipient key and proves possession before approval. Existing enrollments receive no new decryption rights.

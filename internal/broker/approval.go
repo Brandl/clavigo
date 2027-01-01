@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/grant"
 	"github.com/Brandl/clavigo/internal/scope"
 	"github.com/Brandl/clavigo/internal/vault"
 )
@@ -27,6 +28,7 @@ type broker struct {
 	direct        bool
 	operator      *x509.Certificate
 	operatorSalt  []byte
+	authority     grant.Authority
 	origin        string
 	clients       map[string]string // token -> operator-assigned name
 	identities    map[string]string // name -> token, for binding grants across restarts

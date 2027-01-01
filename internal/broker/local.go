@@ -234,6 +234,7 @@ func (b *broker) localListener(path string) (net.Listener, error) {
 			return nil, err
 		}
 		b.operatorSalt = user.Salt
+		b.authority = user.Authority
 	}
 	socket := path + ".sock"
 	listener, err := net.Listen("unix", socket)

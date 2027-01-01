@@ -14,7 +14,7 @@ import (
 )
 
 func (b *broker) operatorRoutes(mux *http.ServeMux) {
-	for _, pattern := range []string{"GET /operator/salt", "GET /operator/review", "GET /operator/review/{id}", "POST /operator/decide/{id}"} {
+	for _, pattern := range []string{"GET /operator/salt", "GET /operator/authority", "GET /operator/review", "GET /operator/review/{id}", "POST /operator/decide/{id}"} {
 		mux.HandleFunc(pattern, b.authenticated(b.remoteReview))
 	}
 }
@@ -49,6 +49,9 @@ func (b *broker) remoteReview(w http.ResponseWriter, r *http.Request, c scope.Co
 		return
 	}
 	switch r.Pattern {
+	case "GET /operator/authority":
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(b.authority)
 	case "GET /operator/review":
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(b.pendingReviews())

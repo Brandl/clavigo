@@ -2,12 +2,16 @@ package broker
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
+	"net/url"
 	"sort"
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/grant"
 	"github.com/Brandl/clavigo/internal/scope"
 	"github.com/Brandl/clavigo/internal/vault"
 )
@@ -16,6 +20,7 @@ import (
 // different actor, binding, credential version or destination.
 type decision struct {
 	reviewer       *vault.Reviewer
+	signature      []byte
 	proof, action  string
 	duration, uses string
 	rules          []string
@@ -97,7 +102,12 @@ func (b *broker) beginReview(id, device string) (reviewDetails, bool) {
 		return reviewDetails{}, false
 	}
 	a.reviewToken, a.reviewUntil, a.reviewDevice = rand.Text(), a.reviewDeadline(), device
-	view := reviewDetails{ID: id, ReviewDevice: device, Proof: a.reviewToken, Client: a.actor.Client, Actor: a.actor, Name: a.binding.Name(),
+	return b.reviewView(id, a), true
+}
+
+// Rebuild the signed view under the pending-request lock at decision time.
+func (b *broker) reviewView(id string, a *approval) reviewDetails {
+	view := reviewDetails{ID: id, ReviewDevice: a.reviewDevice, Proof: a.reviewToken, Client: a.actor.Client, Actor: a.actor, Name: a.binding.Name(),
 		Path: a.path, Field: a.binding.Field(), Version: a.version, Reason: a.reason,
 		Expires: a.expires.UTC().Format(time.RFC3339), DecideBy: a.reviewUntil.UTC().Format(time.RFC3339)}
 	if a.signing != nil {
@@ -111,7 +121,24 @@ func (b *broker) beginReview(id, device string) (reviewDetails, bool) {
 			view.Proposal = &p
 		}
 	}
-	return view, true
+	return view
+}
+
+func selection(form url.Values) decision {
+	return decision{proof: form.Get("proof"), action: form.Get("decision"), duration: form.Get("duration"), uses: form.Get("uses"), rules: form["rule"], follow: form.Get("follow") == "yes"}
+}
+
+func (v reviewDetails) digest(d decision) grant.Digest {
+	data, err := json.Marshal(struct {
+		View                   reviewDetails
+		Action, Duration, Uses string
+		Rules                  []string
+		Follow                 bool
+	}{v, d.action, d.duration, d.uses, d.rules, d.follow})
+	if err != nil {
+		panic(err)
+	} // closed wire types only
+	return sha256.Sum256(data)
 }
 
 // Serialize proof validation, the vault write and notification of the waiting
@@ -128,6 +155,9 @@ func (b *broker) applyDecision(id string, d decision) error {
 		}
 	}
 	if !a.reviewable() || device != a.reviewDevice || d.proof == "" || !time.Now().Before(a.reviewUntil) || subtle.ConstantTimeCompare([]byte(d.proof), []byte(a.reviewToken)) != 1 {
+		return errInvalidReview
+	}
+	if d.reviewer != nil && !b.authority.Identity.VerifyReview(b.reviewView(id, a).digest(d), d.signature) {
 		return errInvalidReview
 	}
 	if d.action != "deny" && d.action != a.action() {

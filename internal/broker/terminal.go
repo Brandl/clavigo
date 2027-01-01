@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/Brandl/clavigo/internal/client"
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/grant"
 	"golang.org/x/term"
 )
 
@@ -56,12 +58,13 @@ func Review(endpoint client.Endpoint, path, id string) error {
 		return err
 	}
 	key := operatorKey(password, user.Salt)
-	clear(password)
 	defer clear(key)
 	if remote != nil {
+		defer clear(password)
 		remote.Key = key
-		return reviewTerminal(tty, remote, endpoint.Broker+"/operator", id)
+		return reviewTerminal(tty, remote, endpoint.Broker+"/operator", id, password)
 	}
+	clear(password)
 	cfg, err := reviewTLS(user.Operator, key, user.Server, false)
 	if err != nil {
 		return err
@@ -70,10 +73,10 @@ func Review(endpoint client.Endpoint, path, id string) error {
 		return new(net.Dialer).DialContext(ctx, "unix", path+".sock")
 	}}
 	defer transport.CloseIdleConnections()
-	return reviewTerminal(tty, transport, "https://"+reviewHost, id)
+	return reviewTerminal(tty, transport, "https://"+reviewHost, id, nil)
 }
 
-func reviewTerminal(tty io.ReadWriter, transport http.RoundTripper, origin, id string) error {
+func reviewTerminal(tty io.ReadWriter, transport http.RoundTripper, origin, id string, password []byte) error {
 	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	var err error
 	if id == "" {
@@ -97,9 +100,25 @@ func reviewTerminal(tty io.ReadWriter, transport http.RoundTripper, origin, id s
 	if view.ID != id || view.Proof == "" {
 		return errors.New("invalid review response")
 	}
+	var authority grant.Authority
+	if password != nil {
+		if view.ReviewDevice == "" {
+			return errors.New("missing paired review device")
+		}
+		if err := getReview(client, origin+"/authority", &authority); err != nil {
+			return err
+		}
+	}
 	fields, err := terminalDecision(tty, view)
 	if err != nil {
 		return err
+	}
+	if password != nil {
+		sig, err := authority.SignReview(password, view.digest(selection(fields)))
+		if err != nil {
+			return errors.New("cannot authenticate grant authority; decision not submitted")
+		}
+		fields.Set("signature", hex.EncodeToString(sig))
 	}
 	return submitDecision(client, tty, origin+"/decide/"+id, fields)
 }
