@@ -162,7 +162,7 @@ func TestCustodyRehearsal(t *testing.T) {
 		var p custodyPlan
 		in := json.NewDecoder(os.Stdin)
 		check(in.Decode(&p))
-		v, err := openVault()
+		v, err := openForUnlock(fixturePassword)
 		check(err)
 		stop := func(at string) {
 			if stage == at {
@@ -188,8 +188,8 @@ func TestCustodyRehearsal(t *testing.T) {
 	key := filepath.Join(dir, "trial.key")
 	t.Setenv("CLAVIGO_VAULT", path)
 	t.Setenv("CLAVIGO_KEY_FILE", key)
-	check(initVault(nil))
-	v, err := openVault()
+	check(InitProtected(fixturePassword))
+	v, err := openForUnlock(fixturePassword)
 	check(err)
 	now := time.Now().UTC()
 	cert := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour)}
@@ -277,14 +277,14 @@ func TestCustodyRehearsal(t *testing.T) {
 			committed := stage == "after-commit"
 			var db *vault
 			if committed {
-				if old, err := openVault(); err == nil {
+				if old, err := openForUnlock(fixturePassword); err == nil {
 					old.db.Close()
 					t.Fatal("legacy reader opened migrated fixture")
 				}
 				must(os.Remove(key))
 				db, err = connectDB(path, nil)
 			} else {
-				db, err = openVault()
+				db, err = openForUnlock(fixturePassword)
 			}
 			must(err)
 			defer db.db.Close()

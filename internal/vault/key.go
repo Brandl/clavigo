@@ -1,7 +1,6 @@
 package vault
 
 import (
-	"bytes"
 	"crypto/cipher"
 	"errors"
 
@@ -21,10 +20,6 @@ func unlockKey(file string, password []byte) (cipher.AEAD, error) {
 		return nil, err
 	}
 	defer clear(data)
-	// Legacy schema 9 service access is not scoped execution.
-	if password == nil && len(data) == keySize && !bytes.HasPrefix(data, []byte(keyEnvelope.Domain)) {
-		return credential.AES256(data)
-	}
 	key, err := unwrapKey(data, password)
 	if err != nil {
 		return nil, err
@@ -35,7 +30,7 @@ func unlockKey(file string, password []byte) (cipher.AEAD, error) {
 
 func unwrapKey(data, password []byte) ([]byte, error) {
 	if !keyEnvelope.Valid(data) {
-		return nil, errors.New("invalid vault key file")
+		return nil, errors.New("invalid vault key file; expected a password-protected key")
 	}
 	if password == nil {
 		var err error

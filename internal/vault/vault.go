@@ -107,10 +107,6 @@ func InitProtected(password []byte) error {
 	if len(password) < 12 || len(password) > 1024 {
 		return errors.New("invalid master password length")
 	}
-	return initVault(password)
-}
-
-func initVault(password []byte) error {
 	path, key, err := vaultPaths()
 	if err != nil {
 		return err
@@ -122,12 +118,9 @@ func initVault(password []byte) error {
 	if err != nil {
 		return err
 	}
-	encoded := material
-	if password != nil {
-		encoded, err = keyEnvelope.Wrap(password, material)
-		if err != nil {
-			return err
-		}
+	encoded, err := keyEnvelope.Wrap(password, material)
+	if err != nil {
+		return err
 	}
 	if err = credential.WriteNew(path, nil); err != nil {
 		return err
@@ -146,7 +139,7 @@ func initVault(password []byte) error {
 			return err
 		}
 		_, err := tx.Exec(`INSERT INTO vault(id,key_check) VALUES(1,?)`, box.Seal(nil, nil, nil, []byte(keyCheck)))
-		if err != nil || password == nil {
+		if err != nil {
 			return err
 		}
 		return event(tx, "owner", "initial", "operator")

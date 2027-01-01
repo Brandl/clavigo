@@ -68,6 +68,7 @@ func TestPairedTUF(t *testing.T) {
 		admin("resources", "add", role, "--key", path, "--version", "1", "--tuf", "--requester", "worker")
 		cmd := exec.CommandContext(ctx, bin, "keys", "public", path, "1")
 		cmd.Env = host
+		withPassword(t, cmd, password)
 		data, err := cmd.Output()
 		check(err)
 		check(os.WriteFile(filepath.Join(dir, role+".pem"), data, 0600))

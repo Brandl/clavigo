@@ -28,8 +28,8 @@ func TestRehearseScopedVersions(t *testing.T) {
 	key := filepath.Join(dir, "source.key")
 	t.Setenv("CLAVIGO_VAULT", db)
 	t.Setenv("CLAVIGO_KEY_FILE", key)
-	check(initVault(nil))
-	v, err := openVault()
+	check(InitProtected(fixturePassword))
+	v, err := openForUnlock(fixturePassword)
 	check(err)
 	defer v.db.Close()
 	const path = "shipping/account"

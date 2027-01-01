@@ -23,9 +23,6 @@ import (
 )
 
 func update(args []string) error {
-	if len(args) == 3 && args[0] == "--database" && (args[1] == "--owner" || args[1] == "--protect") {
-		return updateLegacy(args[1], args[2])
-	}
 	f := flag.NewFlagSet("update", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	database := f.Bool("database", false, "")

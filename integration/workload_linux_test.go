@@ -91,6 +91,7 @@ func TestWorkload(t *testing.T) {
 		post("/collect/"+strings.TrimPrefix(link, "/approve/"), "tool\x00--token="+clientToken+"\x00"+secret+"\x00forged\nline", http.StatusOK)
 		cmd := exec.CommandContext(t.Context(), binary, "audit", "--action", "spend", "--json")
 		cmd.Env = env
+		withPassword(t, cmd, password)
 		data, err := cmd.Output()
 		log := string(data)
 		if err != nil || strings.Count(log, "\n") != 3 || strings.Count(log, `"client_reported":true`) != 3 || strings.Count(log, `"credential_in_argv":true`) != 2 || !strings.Contains(log, `"command":"sh"`) || !strings.Contains(log, `/bin/sh -c`) || !strings.Contains(log, "--key=[redacted]") || !strings.Contains(log, "tool --token=[redacted]") || strings.Contains(log, clientToken) || strings.Contains(log, strings.TrimSpace(secret)) {

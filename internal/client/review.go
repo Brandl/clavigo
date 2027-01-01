@@ -22,14 +22,7 @@ type ReviewTransport struct {
 }
 
 func (e Endpoint) Operator() (*ReviewTransport, []byte, error) {
-	return e.operatorChallenge("/operator/salt", 16, 16, "operator review unavailable; use a paired parent with --operator and a terminal review broker")
-}
-
-func (e Endpoint) InitialOperator() (*ReviewTransport, []byte, error) {
-	return e.operatorChallenge("/operator/initial", 16+32, 1024, "no initial owner migration offered to this machine; change an existing password on the vault host")
-}
-
-func (e Endpoint) operatorChallenge(route string, minSize, maxSize int, refusal string) (*ReviewTransport, []byte, error) {
+	const saltSize = 16
 	machine := os.Getenv("CLAVIGO_MACHINE_FILE")
 	if e.Broker == "" || machine == "" || os.Getenv("CLAVIGO_SERVER_CERT") == "" {
 		return nil, nil, errors.New("operator review requires a pinned direct connection")
@@ -40,14 +33,14 @@ func (e Endpoint) operatorChallenge(route string, minSize, maxSize int, refusal 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	resp, err := e.send(ctx, token, "GET", route, nil)
+	resp, err := e.send(ctx, token, "GET", "/operator/salt", nil)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer resp.Body.Close()
-	salt, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxSize)+1))
-	if resp.StatusCode != http.StatusOK || err != nil || len(salt) < minSize || len(salt) > maxSize {
-		return nil, nil, errors.New(refusal)
+	salt, err := io.ReadAll(io.LimitReader(resp.Body, saltSize+1))
+	if resp.StatusCode != http.StatusOK || err != nil || len(salt) != saltSize {
+		return nil, nil, errors.New("operator review unavailable; use a paired parent with --operator and a terminal review broker")
 	}
 	return &ReviewTransport{origin: e.Broker, token: token, machine: machine}, salt, nil
 }

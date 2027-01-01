@@ -8,85 +8,11 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Brandl/clavigo/internal/broker"
-	"github.com/Brandl/clavigo/internal/credential"
 	"github.com/Brandl/clavigo/internal/vault"
 	"golang.org/x/sys/unix"
 )
 
-const updateUsage = `clavigo update [--channel alpha|stable | --version TAG | --database] [--backup-vault=true|false] [--check [--json] | --yes]
-       clavigo update --database --protect NEW_PROTECTED_KEY_FILE
-       clavigo update --database --owner MACHINE   (one-time legacy operator provisioning)`
-
-// A pre-password service retains its original key and enrollments. This is
-// deliberately not part of unattended schema migration or ordinary open.
-func protectLegacyVault(dest string) error {
-	if err := checkOwnerPaths(); err != nil {
-		return err
-	}
-	op := os.Getenv("CLAVIGO_OPERATOR_FILE")
-	if !filepath.IsAbs(dest) || filepath.Clean(dest) != dest || dest == op || dest == op+".pending" {
-		return errors.New("choose a new absolute path for the protected key")
-	}
-	for _, path := range []string{dest, op + ".pending"} {
-		if _, err := os.Lstat(path); !os.IsNotExist(err) {
-			return errors.New("destination exists or password change pending; nothing replaced")
-		}
-	}
-	lock, err := vault.ServiceLock(true)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	k, err := vault.LegacyOwnerKey()
-	if err != nil {
-		return err
-	}
-	defer k.Clear()
-	_, err = os.Lstat(op)
-	create := os.IsNotExist(err)
-	if err != nil && !create {
-		return err
-	}
-	password, err := credential.ReadMaster(create)
-	if err != nil {
-		return err
-	}
-	defer clear(password)
-	if create {
-		service, err := vault.OpenService()
-		if err != nil {
-			return err
-		}
-		defer service.Close()
-		if err = service.ProvisionOwner(nil, "", "", func() error { return broker.WriteOperator(op, password) }); err != nil {
-			return fmt.Errorf("initial owner not installed; verify existing identity before retrying: %w", err)
-		}
-		if err = syncParent(op); err != nil {
-			return err
-		}
-	} else if err = broker.CheckOperator(op, password); err != nil {
-		return err
-	}
-	if err = k.Stage(dest, password); err != nil {
-		return err
-	}
-	if err = syncParent(dest); err != nil {
-		return err
-	}
-	fmt.Println("Protected key created. Use it for administration. The original unattended key still works; keep it separate.")
-	return nil
-}
-
-func updateLegacy(action, value string) error {
-	if action == "--owner" {
-		if err := checkOwnerPaths(); err != nil {
-			return err
-		}
-		return broker.MigrateOwner(value, os.Getenv("CLAVIGO_OPERATOR_FILE"))
-	}
-	return protectLegacyVault(value)
-}
+const updateUsage = `clavigo update [--channel alpha|stable | --version TAG | --database] [--backup-vault=true|false] [--check [--json] | --yes]`
 
 func reportBackup(enabled bool) {
 	if enabled {

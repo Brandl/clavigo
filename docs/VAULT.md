@@ -12,11 +12,11 @@ For a single trusted account, [standalone setup](README.md#standalone-setup) cre
 
 Vault administration prompts on the controlling terminal, leaving stdin available for piped secret values. In standalone mode, `clavigo unlock` asks which resources to serve and starts a [time-limited broker](README.md#check-what-is-running). Administration still requires the master password. Client calls use their client or session token, never the master password.
 
-For trusted automation, `CLAVIGO_PASSWORD_FD` can name an inherited descriptor numbered 3 or higher. Standalone initialization, vault administration and broker startup can read one password line from that descriptor instead of prompting. For unattended unlock, supply resource names explicitly; the picker needs a terminal. `access review` always requires a trusted terminal. Pass the descriptor number, never a password, in the environment. Client commands reject this setting. Do not supply the descriptor to applications or requesting agents.
+For trusted automation, `CLAVIGO_PASSWORD_FD` can name an inherited descriptor numbered 3 or higher. Standalone initialization, vault administration and broker startup can read one password line from that descriptor instead of prompting. When using a descriptor, supply resource names explicitly; the picker needs a terminal. `access review` always requires a trusted terminal. Pass the descriptor number, never a password, in the environment. Client commands reject this setting. Do not supply the descriptor to applications or requesting agents.
 
-For a managed installation, use the same `clavigo init` with [explicit paths](README.md#broker-settings). Every new vault starts password-protected. Already have a service with just an unwrapped key? [Upgrade it in place](RELEASES.md#protect-an-existing-service). Do not initialize a replacement vault.
+For a managed installation, use the same `clavigo init` with [explicit paths](README.md#broker-settings). Every new vault starts password-protected. [Existing services](RELEASES.md#existing-services) with an unwrapped key cannot use this build. Do not initialize a replacement vault.
 
-#Serving and credential changes coordinate through an empty, private `.service.lock` file beside the database. Keep it in place, even when idle. Do not hard-link the database. Stop all older brokers before upgrading; they do not use this lock file.
+Serving and credential changes coordinate through an empty, private `.service.lock` file beside the database. Keep it in place, even when idle. Do not hard-link the database. Stop all older brokers before upgrading; they do not use this lock file.
 
 ## Change the password
 
@@ -26,13 +26,9 @@ The vault key is rewrapped, not rotated. Existing values, versions, managed keys
 
 If interrupted, keep the files together, including `operator.json.pending` if present. With the broker stopped, run `clavigo passwd` again using the password that unlocks the protected key. It completes the matching identity change or cancels an uncommitted change. Never delete the pending file to force review.
 
-### Unattended unlocking
+### Broker startup
 
-**Legacy full-vault access, not scoped delegation.** The current `vault unattended enable` command writes a second copy of the vault key without password protection. An idle host with that key and database can decrypt every credential. Storing the master password beside the service would have the same problem. For new setups use foreground password entry. This protects the stopped vault, not a running broker.
-
-For an existing installation, first verify an independent recovery path. Stop the service and verify `clavigo vault check` using the protected key and password. If you have only an unwrapped key, follow the [legacy conversion procedure](RELEASES.md) first. Do not remove the only working key.
-
-To retire a verified redundant copy, remove it from the service configuration and run `clavigo vault unattended disable /absolute/path/to/service.key` with the original protected owner configuration. The command checks the key before deleting that file. It cannot revoke other copies. Restart now requires the password. This does **not** convert the vault to two-party encryption.
+A broker restart requires the password. Do not store it beside the service. Password protection limits exposure while stopped; a running schema 9 broker can still decrypt the entire vault.
 
 ## Replace a dotenv file
 

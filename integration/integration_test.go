@@ -69,6 +69,7 @@ func vaultCommand(t *testing.T, binary string, env []string, input string, args 
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), binary, args...)
 	cmd.Env = env
+	withPassword(t, cmd, password)
 	cmd.Stdin = strings.NewReader(input)
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("vault setup %s: %v", args[0], err)
@@ -86,20 +87,13 @@ func serviceKey(t *testing.T, env []string) string {
 	return ""
 }
 
-// Follow the same password-first setup as an unattended deployment. The
-// running service receives the separate key, never the setup password.
 func initService(t *testing.T, bin string, env []string) {
 	t.Helper()
-	raw := serviceKey(t, env)
-	if err := os.Chmod(filepath.Dir(raw), 0700); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"init"}, {"vault", "unattended", "enable", raw}} {
-		cmd := exec.CommandContext(t.Context(), bin, args...)
-		cmd.Env = append(append([]string{}, env...), "CLAVIGO_KEY_FILE="+raw+".protected", "CLAVIGO_OPERATOR_FILE="+raw+".operator")
-		if out, err := withPassword(t, cmd, password).CombinedOutput(); err != nil {
-			t.Fatalf("service setup: %s: %v", out, err)
-		}
+	key := serviceKey(t, env)
+	cmd := exec.CommandContext(t.Context(), bin, "init")
+	cmd.Env = append(append([]string{}, env...), "CLAVIGO_OPERATOR_FILE="+key+".operator")
+	if out, err := withPassword(t, cmd, password).CombinedOutput(); err != nil {
+		t.Fatalf("service setup: %s: %v", out, err)
 	}
 }
 
@@ -169,6 +163,7 @@ func startBroker(t *testing.T, binary, key string, args []string, env ...string)
 	}
 	defer logFile.Close()
 	cmd.Stdout, cmd.Stderr = logFile, logFile
+	withPassword(t, cmd, password)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -410,6 +405,7 @@ func TestRelay(t *testing.T) {
 	d.request(t, func(link string) { d.review(t, link, "deny") }, "denied")
 	audit := exec.CommandContext(t.Context(), binary, "audit", "--action", "deny", "--json")
 	audit.Env = settings
+	withPassword(t, audit, password)
 	line, err := audit.Output()
 	if err != nil || !bytes.Contains(line, []byte(`"mode":"broker"`)) || !bytes.Contains(line, []byte(`"actor":"build-helper"`)) || bytes.Contains(line, []byte(bearer)) || bytes.Contains(line, []byte(clientToken)) {
 		t.Fatal("missing or unsafe denial record")

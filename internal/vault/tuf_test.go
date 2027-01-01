@@ -27,8 +27,8 @@ func TestTUFSigning(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	check(initVault(nil))
-	v, err := openVault()
+	check(InitProtected(fixturePassword))
+	v, err := openForUnlock(fixturePassword)
 	check(err)
 	defer v.db.Close()
 	const path = "bakery/targets"

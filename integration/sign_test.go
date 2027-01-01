@@ -30,6 +30,7 @@ func signingVault(t *testing.T, bin string) ([]string, string, ed25519.PublicKey
 	vaultCommand(t, bin, host, "", "resources", "add", "receipts", "--key", "bakery/demo", "--version", "1", "--sign")
 	cmd := exec.CommandContext(t.Context(), bin, "keys", "public", "bakery/demo", "1")
 	cmd.Env = host
+	withPassword(t, cmd, password)
 	data, err := cmd.Output()
 	path := filepath.Join(t.TempDir(), "demo.pem")
 	if err != nil || os.WriteFile(path, data, 0600) != nil {
@@ -78,6 +79,9 @@ func TestPairedSignature(t *testing.T) {
 	cmd := func(env []string, input string, args ...string) *exec.Cmd {
 		c := exec.CommandContext(ctx, bin, args...)
 		c.Env, c.Stdin = env, strings.NewReader(input)
+		if len(env) > 0 && strings.HasPrefix(env[0], "CLAVIGO_VAULT=") {
+			withPassword(t, c, password)
+		}
 		return c
 	}
 	const message = "bakery-test-receipt\x00\xff\n"

@@ -46,6 +46,7 @@ func TestScopedAPI(t *testing.T) {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), binary, args...)
 		cmd.Env = env
+		withPassword(t, cmd, password)
 		cmd.Stdin = strings.NewReader(input)
 		out, err := cmd.CombinedOutput()
 		if err != nil {

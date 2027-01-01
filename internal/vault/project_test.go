@@ -44,10 +44,10 @@ func TestProjectReview(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLAVIGO_VAULT", filepath.Join(dir, "vault.db"))
 	t.Setenv("CLAVIGO_KEY_FILE", filepath.Join(dir, "vault.key"))
-	if err := initVault(nil); err != nil {
+	if err := InitProtected(fixturePassword); err != nil {
 		t.Fatal(err)
 	}
-	v, err := openVault()
+	v, err := openForUnlock(fixturePassword)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestProjectReview(t *testing.T) {
 		}
 	}
 	synctest.Test(t, func(t *testing.T) {
-		live, err := openVault()
+		live, err := openForUnlock(fixturePassword)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -37,11 +37,9 @@ An OIDC approval link can appear in history or a notification preview. Opening t
 
 ### Password changes and service access
 
-A paired `passwd` can propose a [first operator](RELEASES.md#first-operator-from-a-paired-machine) or [stage grant identities for that same operator](RELEASES.md#stage-grant-identities-for-an-existing-paired-operator) during an explicit migration. The client sends a public certificate, a TLS-bound proof and password-encrypted recovery and issuance keys. It never sends the password, login private key or clear owner keys. The administrator must confirm the independently obtained fingerprint. The public verifier permits offline password guessing. Changing an existing password is a host operation. Stop all brokers first. It verifies both the existing wrapper and the operator identity. [Recovery after interruption](VAULT.md#change-the-password) uses the wrapper on disk to decide which operator file belongs to the committed change. Keep one authoritative operator file; disconnected copies or older binaries cannot enforce changes to it.
+Paired review never sends a password or clear owner keys. The public verifier permits offline password guessing. Changing the password is a host operation. Stop all brokers first. It verifies both the existing wrapper and the operator identity. [Recovery after interruption](VAULT.md#change-the-password) uses the wrapper on disk to decide which operator file belongs to the committed change. Keep one authoritative operator file; disconnected copies or older binaries cannot enforce changes to it.
 
-**An unattended server can decrypt the entire vault.** Anyone with the database and its unwrapped key can read stored credentials without an active grant. Scope, expiry and usage budgets constrain requests through Clavigo, not someone holding both files. The [experimental grant format](ARCHITECTURE.md) does not change this deployment boundary.
-
-`vault unattended enable` deliberately writes an additional unwrapped key. Protect the file and its directory from clients. Disabling removes one matching copy; it does not erase backups or revoke a stolen copy. A password change alone cannot repair a compromised vault key. Treat credentials in that vault as exposed and rotate them at their providers.
+**The running schema 9 broker can decrypt the entire vault.** Unwrapped service keys are rejected, but that cannot revoke copies created by previous releases. A password change alone cannot repair a compromised vault key. Treat credentials in that vault as exposed and rotate them at their providers.
 
 ## Pair only known machines
 
@@ -63,7 +61,7 @@ A disclosure approval gives the client the credential’s full authority, includ
 
 The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM using Go’s random-nonce API. Authenticated data binds the ciphertext to the secret ID and version. Paths, descriptions, field names, resource bindings and audit metadata remain readable. Protect database integrity: encryption does not defend against an administrator who can rewrite bindings or roll back the database.
 
-In standalone mode the wrapped key and database share a private directory. Keep an independent copy of the wrapped key separate from encrypted snapshots. For an unattended installation, store the raw key separately from both database and backups. Before storing a real credential, demonstrate recovery on a clean host and verify that logs, errors and audit exports contain no secret values.
+In standalone mode the wrapped key and database share a private directory. Keep an independent copy of the wrapped key separate from encrypted snapshots. Before storing a real credential, demonstrate recovery on a clean host and verify that logs, errors and audit exports contain no secret values.
 
 ## Keep signing purposes separate
 

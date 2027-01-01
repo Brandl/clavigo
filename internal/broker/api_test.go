@@ -12,6 +12,7 @@ import (
 
 	"github.com/Brandl/clavigo/internal/relay"
 	"github.com/Brandl/clavigo/internal/scope"
+	"github.com/Brandl/clavigo/internal/testutil"
 	"github.com/Brandl/clavigo/internal/vault"
 )
 
@@ -24,27 +25,14 @@ func setupBuilds(t *testing.T, origin string) {
 	t.Setenv("CLAVIGO_APPROVAL_TTL", "")
 	admin := func(args ...string) {
 		t.Helper()
+		testutil.Prompt(t)
 		if err := vault.Manage(args); err != nil {
 			t.Fatal(err)
 		}
 	}
-	pass := []byte("disposable test password")
-	if err := vault.InitProtected(pass); err != nil {
+	if err := vault.InitProtected([]byte(testutil.Password)); err != nil {
 		t.Fatal(err)
 	}
-	k, err := vault.AuthenticateOwner(pass)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer k.Clear()
-	service := filepath.Join(dir, "service.key")
-	if err = os.Chmod(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err = k.Unattended(true, service); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("CLAVIGO_KEY_FILE", service)
 	func() {
 		input, writer, err := os.Pipe()
 		if err != nil {
@@ -73,9 +61,11 @@ func TestExecute(t *testing.T) {
 	}))
 	defer upstream.Close()
 	setupBuilds(t, strings.Replace(upstream.URL, "http:", "https:", 1))
+	testutil.Prompt(t)
 	if err := vault.Manage([]string{"grants", "grant", "builds", "global", "--duration", "30m", "--allow", "GET /runs", "--allow", "POST /runs"}); err != nil {
 		t.Fatal(err)
 	}
+	testutil.Prompt(t)
 	b, err := newBroker([]string{"builds"})
 	if err != nil {
 		t.Fatal(err)

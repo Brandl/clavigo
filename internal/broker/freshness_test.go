@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"github.com/Brandl/clavigo/internal/scope"
+	"github.com/Brandl/clavigo/internal/testutil"
 	"github.com/Brandl/clavigo/internal/vault"
 )
 
 func TestDecisionBoundary(t *testing.T) {
 	setupBuilds(t, "https://ci.example.com")
+	testutil.Prompt(t)
 	binding, err := vault.OpenBinding("builds")
 	if err != nil {
 		t.Fatal(err)
@@ -63,15 +65,17 @@ func TestDecisionBoundary(t *testing.T) {
 
 func TestReviewFreshness(t *testing.T) {
 	setupBuilds(t, "https://ci.example.com")
+	testutil.Prompt(t)
 	if err := vault.Manage([]string{"resources", "add", "sdk", "--secret", "bakery/ci", "--borrow"}); err != nil {
 		t.Fatal(err)
 	}
+	testutil.Prompt(t)
+	binding, err := vault.OpenBinding("sdk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer binding.Close()
 	synctest.Test(t, func(t *testing.T) {
-		binding, err := vault.OpenBinding("sdk")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer binding.Close()
 		expires := time.Now().Add(5 * time.Minute)
 		a := &approval{expires: expires, binding: binding, decided: make(chan struct{})}
 		b := &broker{pending: map[string]*approval{"example": a}}

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"github.com/Brandl/clavigo/internal/testutil"
 	"path/filepath"
 	"testing"
 	"time"
@@ -13,9 +14,10 @@ func TestPairingDecision(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLAVIGO_VAULT", filepath.Join(dir, "vault.db"))
 	t.Setenv("CLAVIGO_KEY_FILE", filepath.Join(dir, "vault.key"))
-	if err := initVault(nil); err != nil {
+	if err := InitProtected(fixturePassword); err != nil {
 		t.Fatal(err)
 	}
+	testutil.Prompt(t)
 	r, err := OpenService()
 	if err != nil {
 		t.Fatal(err)
@@ -95,10 +97,11 @@ func TestPairingDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CLAVIGO_VAULT", filepath.Join(dir, "restored"))
+	testutil.Prompt(t)
 	if err := restoreVault(snapshot); err != nil {
 		t.Fatal(err)
 	}
-	restored, err := openVault()
+	restored, err := openForUnlock(fixturePassword)
 	if err != nil {
 		t.Fatal(err)
 	}

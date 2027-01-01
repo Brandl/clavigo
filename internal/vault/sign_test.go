@@ -21,8 +21,8 @@ func TestSignatureAuthority(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(initVault(nil))
-	v, err := openVault()
+	must(InitProtected(fixturePassword))
+	v, err := openForUnlock(fixturePassword)
 	must(err)
 	defer v.db.Close()
 	const path = "bakery/demo"

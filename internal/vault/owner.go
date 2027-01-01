@@ -1,10 +1,8 @@
 package vault
 
 import (
-	"crypto/subtle"
 	"errors"
 	"os"
-	"path/filepath"
 	"syscall"
 
 	"github.com/Brandl/clavigo/internal/credential"
@@ -63,17 +61,13 @@ func AuthenticateOwner(password []byte) (OwnerKey, error) {
 		return OwnerKey{}, err
 	}
 	defer clear(data)
-	if len(data) == keySize || len(password) == 0 {
-		return OwnerKey{}, errors.New("supply the password-protected key, not an unattended key")
+	if len(password) == 0 {
+		return OwnerKey{}, errors.New("supply the master password")
 	}
 	raw, err := unwrapKey(data, password)
 	if err != nil {
 		return OwnerKey{}, err
 	}
-	return verifiedKey(path, raw)
-}
-
-func verifiedKey(path string, raw []byte) (OwnerKey, error) {
 	box, err := credential.AES256(raw)
 	if err == nil {
 		var v *vault
@@ -99,27 +93,4 @@ func (k OwnerKey) Stage(path string, password []byte) error {
 	}
 	defer clear(data)
 	return credential.WriteNew(path, data)
-}
-
-func (k OwnerKey) Unattended(enable bool, path string) error {
-	if len(k.material) != keySize || !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return errors.New("expected an absolute key file path")
-	}
-	dir := filepath.Dir(path)
-	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return errors.New("use a private directory owned by the current user")
-	}
-	if enable {
-		return credential.WriteNew(path, k.material)
-	}
-	data, err := credential.ReadPrivate(path)
-	if err != nil {
-		return err
-	}
-	defer clear(data)
-	if subtle.ConstantTimeCompare(k.material, data) != 1 {
-		return errors.New("not the unattended key for this vault; nothing removed")
-	}
-	return os.Remove(path)
 }

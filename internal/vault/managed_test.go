@@ -8,16 +8,18 @@ import (
 	"encoding/pem"
 	"path/filepath"
 	"testing"
+
+	"github.com/Brandl/clavigo/internal/testutil"
 )
 
 func TestManagedKeys(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLAVIGO_VAULT", filepath.Join(dir, "vault.db"))
 	t.Setenv("CLAVIGO_KEY_FILE", filepath.Join(dir, "vault.key"))
-	if err := initVault(nil); err != nil {
+	if err := InitProtected(fixturePassword); err != nil {
 		t.Fatal(err)
 	}
-	v, err := openVault()
+	v, err := openForUnlock(fixturePassword)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,10 +117,10 @@ func TestUpgradeFromFour(t *testing.T) {
 	path := filepath.Join(dir, "vault.db")
 	t.Setenv("CLAVIGO_VAULT", path)
 	t.Setenv("CLAVIGO_KEY_FILE", filepath.Join(dir, "vault.key"))
-	if err := initVault(nil); err != nil {
+	if err := InitProtected(fixturePassword); err != nil {
 		t.Fatal(err)
 	}
-	v, err := openVault()
+	v, err := openForUnlock(fixturePassword)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +128,7 @@ func TestUpgradeFromFour(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.db.Close()
+	testutil.Prompt(t)
 	backup, err := UpdateSchema(true)
 	if err != nil || backup != path+".schema4.backup" {
 		t.Fatal("schema 4 recovery", err)

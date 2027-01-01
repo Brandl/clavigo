@@ -141,7 +141,7 @@ func initialize(dir string) error {
 		return err
 	}
 	if dir == "" {
-		fmt.Println("Vault and operator initialized. Back up the protected key separately. Unattended unlocking is off.")
+		fmt.Println("Vault and operator initialized. Back up the protected key separately.")
 	}
 	return nil
 }

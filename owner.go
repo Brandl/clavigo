@@ -34,16 +34,12 @@ func checkOwnerPaths() error {
 	return nil
 }
 
-func ownerCommand(cmd string, args []string) error {
-	if cmd == "passwd" {
-		if len(args) != 0 {
-			return errors.New("usage: clavigo passwd")
-		}
-		if _, ok := os.LookupEnv("CLAVIGO_PASSWORD_FD"); ok {
-			return errors.New("passwd requires a trusted terminal")
-		}
-	} else if len(args) != 3 || (args[1] != "enable" && args[1] != "disable") || !filepath.IsAbs(args[2]) {
-		return errors.New("usage: clavigo vault unattended (enable | disable) ABSOLUTE_KEY_FILE")
+func changePassword(args []string) error {
+	if len(args) != 0 {
+		return errors.New("usage: clavigo passwd")
+	}
+	if _, ok := os.LookupEnv("CLAVIGO_PASSWORD_FD"); ok {
+		return errors.New("passwd requires a trusted terminal")
 	}
 	if explicitSetting() == "" {
 		if err := standalone("vault"); err != nil {
@@ -73,30 +69,10 @@ func ownerCommand(cmd string, args []string) error {
 	defer owner.Clear()
 	op, key := os.Getenv("CLAVIGO_OPERATOR_FILE"), os.Getenv("CLAVIGO_KEY_FILE")
 	if _, err = os.Lstat(op + ".pending"); !os.IsNotExist(err) {
-		if cmd != "passwd" {
-			return errors.New("finish the interrupted change with clavigo passwd")
-		}
 		return finishPassword(op, old)
 	}
 	if err = broker.CheckOperator(op, old); err != nil {
 		return err
-	}
-	if cmd == "vault" {
-		if args[2] == op+".pending" || args[2] == op+".sock" {
-			return errors.New("use a separate service key path")
-		}
-		if err = owner.Unattended(args[1] == "enable", args[2]); err != nil {
-			return err
-		}
-		if err = syncParent(args[2]); err != nil {
-			return err
-		}
-		if args[1] == "enable" {
-			fmt.Println("Unwrapped key created. This key can decrypt the entire vault without a password or grant. Protect it separately.")
-		} else {
-			fmt.Println("Matching key file removed. Other copies and running processes are not revoked.")
-		}
-		return nil
 	}
 	next, err := credential.NewPassword()
 	if err != nil {
@@ -109,7 +85,7 @@ func ownerCommand(cmd string, args []string) error {
 	if err = replacePassword(owner, key, op, old, next); err != nil {
 		return err
 	}
-	fmt.Println("Password changed. Back up the new protected key. Old copies and unattended keys still work.")
+	fmt.Println("Password changed. Back up the new protected key. Old copies still work.")
 	return nil
 }
 

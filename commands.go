@@ -38,7 +38,7 @@ Configure
 
 Maintain
   passwd        Change your vault and operator password
-  vault         Check, back up and recover a vault or manage unattended unlocking
+  vault         Check, back up and recover a vault
   update        Update Clavigo or migrate a local vault
 
 Examples
@@ -84,7 +84,7 @@ func operation(cmd string, args []string) (string, []string, error) {
 		}
 	case "vault":
 		switch first {
-		case "backup", "restore", "activate", "check", "unattended":
+		case "backup", "restore", "activate", "check":
 			return cmd, args, nil
 		}
 	case "access":

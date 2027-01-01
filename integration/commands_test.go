@@ -21,7 +21,7 @@ func TestCommandTree(t *testing.T) {
 		"secrets":  "list inspect set move history rollback delete restore consolidate",
 		"keys":     "generate public rotate retire revoke sign verify",
 		"access":   "list check request review grant revoke",
-		"sessions": "list end", "machines": "approve list permissions revoke", "resources": "add list inspect remove", "vault": "backup restore activate check unattended",
+		"sessions": "list end", "machines": "approve list permissions revoke", "resources": "add list inspect remove", "vault": "backup restore activate check",
 	}
 	overview, err := call("--help")
 	if err != nil {

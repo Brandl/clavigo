@@ -39,6 +39,7 @@ func TestVaultLifecycle(t *testing.T) {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), binary, args...)
 		cmd.Env = env()
+		withPassword(t, cmd, password)
 		cmd.Stdin = strings.NewReader(input)
 		data, err := cmd.CombinedOutput()
 		check(data)
@@ -161,7 +162,7 @@ func TestVaultLifecycle(t *testing.T) {
 	cli("", true, "resources", "list")
 	blocked := exec.CommandContext(t.Context(), binary, "serve", "openai-models")
 	blocked.Env = append(env(), "CLAVIGO_SOCKET="+filepath.Join(dir, "blocked.sock"), `CLAVIGO_CLIENTS={"build-helper":"local-test-client"}`)
-	if data, err := blocked.CombinedOutput(); err == nil || !bytes.Contains(data, []byte("restore review")) {
+	if data, err := withPassword(t, blocked, password).CombinedOutput(); err == nil || !bytes.Contains(data, []byte("restore review")) {
 		t.Fatal("restored broker did not require review")
 	}
 	cli("", true, "vault", "activate", "--reviewed")

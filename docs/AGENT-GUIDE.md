@@ -4,7 +4,7 @@ Run `clavigo help agents` to read this guide offline. You need a configured clie
 
 `clavigo scan DIRECTORY --json` inventories dotenv files and manifest references offline. Only scan explicitly authorized directories. Do not add `--compare`: it reads the local vault. `secrets consolidate` previews changes; never add `--apply` without authorization.
 
-`clavigo borrow` discloses a credential to a process or file. Never substitute it for a refused brokered call. Leave `init`, `passwd`, operator review, machine permissions, migrations and unattended key management to the trusted administrator.
+`clavigo borrow` discloses a credential to a process or file. Never substitute it for a refused brokered call. Leave `init`, `passwd`, operator review, machine permissions, migrations and vault unlocking to the trusted administrator.
 
 `clavigo import PREFIX FILE` and `clavigo run -- COMMAND` can use a personal vault or a directly enrolled machine. On a direct connection a project launch may spend an existing plaintext grant without another prompt. Only launch a trusted application when explicitly instructed. Never use them to obtain plaintext or ask someone to enter a master password in your terminal. A `clavigo.toml` mapping is not permission.
 

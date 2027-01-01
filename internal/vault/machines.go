@@ -135,10 +135,6 @@ func OpenService() (*Binding, error) {
 	if err != nil {
 		return nil, err
 	}
-	return serviceBinding(v)
-}
-
-func serviceBinding(v *vault) (*Binding, error) {
 	var active int
 	if err := v.db.QueryRow(`SELECT 1 FROM vault WHERE needs_review=0`).Scan(&active); err != nil {
 		v.db.Close()

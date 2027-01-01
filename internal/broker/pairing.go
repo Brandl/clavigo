@@ -16,11 +16,11 @@ import (
 	"github.com/Brandl/clavigo/internal/grant"
 )
 
-// TLS proves possession, not enrollment. The self-signed leaf is trusted only
-// for this handshake and is never added to the HTTP listener's roots here.
-func verifyPairingPeer(state tls.ConnectionState) error {
+// Both pairing and enrolled connections require the current machine profile.
+// Direct HTTP additionally requires a verified chain to an enrolled leaf.
+func verifyMachinePeer(state tls.ConnectionState) error {
 	invalid := errors.New("expected a self-signed Ed25519 machine certificate")
-	if state.NegotiatedProtocol != credential.PairingProtocol || len(state.PeerCertificates) != 1 {
+	if len(state.PeerCertificates) != 1 {
 		return invalid
 	}
 	peer := state.PeerCertificates[0]
@@ -42,6 +42,9 @@ func verifyPairingPeer(state tls.ConnectionState) error {
 
 func (b *broker) pair(_ *http.Server, conn *tls.Conn, _ http.Handler) {
 	defer conn.Close()
+	if conn.ConnectionState().NegotiatedProtocol != credential.PairingProtocol {
+		return
+	}
 	p, err := b.binding.BeginPairing(conn.ConnectionState().PeerCertificates[0])
 	if err != nil {
 		return

@@ -22,7 +22,7 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 ### v0.5 in development
 
 - Paired review now requires an owner signature over the reviewed request and selected limits. Upgrade the reviewing client and broker together. This does not yet change how the broker decrypts credentials.
-- New operator files separate the grant issuer, recovery and broker execution identities. Password changes retain them. [Existing paired operators](RELEASES.md#stage-grant-identities-for-an-existing-paired-operator) can rehearse one-time provisioning without changing their login. This is not a full vault migration.
+- New operator files separate the grant issuer, recovery and broker execution identities. Password changes retain them. [Existing services](RELEASES.md#existing-services) need a separate custody migration before installing this build.
 
 - New machine pairings require protocol v2. `connect` generates a separate recipient key and proves possession before approval. Existing enrollments receive no new decryption rights.
 
@@ -41,12 +41,12 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 ### v0.4 in development — one vault, local or shared
 
-- A legacy direct service without an operator can [register its first reviewer](RELEASES.md#first-operator-from-a-paired-machine) from a paired terminal. The password stays on that machine. The host must independently verify the proposal.
+- Removed raw vault key creation and loading, paired owner registration and legacy operator upgrade commands. Broker startup requires the master password.
 
 - **Breaking CLI changes.** Use `scan`, `import`, `audit`, `sessions`, `machines`, `resources` and `serve` directly. `secrets set` writes an ordinary version. `keys` manages signing keys and signatures. Resource bindings now name their source and operation. Update scripts and service definitions before restarting. No compatibility aliases.
 - `borrow NAME --env VARIABLE -- COMMAND` and `borrow NAME --file PATH` handle one-secret handoffs. Project launches still use `run`.
 - Filter [audit history](VAULT.md#review-access-history) by exact secret path or named project. Earlier records without a stored association are not inferred from current bindings.
-- `init` always creates a protected vault and operator. [Change the password](VAULT.md#change-the-password) with `passwd`. [Unattended unlocking](VAULT.md#unattended-unlocking) is a separate choice. Existing unwrapped service keys can be [protected in place](RELEASES.md#protect-an-existing-service) without changing the database.
+- `init` always creates a protected vault and operator. [Change the password](VAULT.md#change-the-password) with `passwd`.
 
 ### Pairing and signing
 

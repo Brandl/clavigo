@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Brandl/clavigo/internal/scope"
+	"github.com/Brandl/clavigo/internal/testutil"
 )
 
 func TestKeyRecovery(t *testing.T) {
@@ -20,8 +21,8 @@ func TestKeyRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(initVault(nil))
-	v, err := openVault()
+	must(InitProtected(fixturePassword))
+	v, err := openForUnlock(fixturePassword)
 	must(err)
 	defer v.db.Close()
 	const path = "bakery/builds"
@@ -50,8 +51,9 @@ func TestKeyRecovery(t *testing.T) {
 	must(v.manageKey("revoke", []string{path, "2"}))
 	for _, src := range []string{snapshot, old} {
 		t.Setenv("CLAVIGO_VAULT", src+".db")
+		testutil.Prompt(t)
 		must(restoreVault(src))
-		recovered, err := openVault()
+		recovered, err := openForUnlock(fixturePassword)
 		must(err)
 		must(recovered.activate())
 		var n int

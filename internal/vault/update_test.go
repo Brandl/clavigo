@@ -6,7 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Brandl/clavigo/internal/testutil"
 )
+
+var fixturePassword = []byte(testutil.Password)
 
 const dropTUF = `DROP TABLE tuf_versions; DROP TABLE tuf_keys;`
 
@@ -21,10 +25,10 @@ func upgradePairedMachines(t *testing.T, version string) {
 	path := filepath.Join(dir, "vault.db")
 	t.Setenv("CLAVIGO_VAULT", path)
 	t.Setenv("CLAVIGO_KEY_FILE", filepath.Join(dir, "key"))
-	if err := initVault(nil); err != nil {
+	if err := InitProtected(fixturePassword); err != nil {
 		t.Fatal(err)
 	}
-	v, err := openVault()
+	v, err := openForUnlock(fixturePassword)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,11 +53,12 @@ func upgradePairedMachines(t *testing.T, version string) {
 		want = 1
 	}
 	v.db.Close()
+	testutil.Prompt(t)
 	file, err := UpdateSchema(true)
 	if err != nil || file != path+".schema"+version+".backup" {
 		t.Fatal("paired machine upgrade", err)
 	}
-	v, err = openVault()
+	v, err = openForUnlock(fixturePassword)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,10 +77,10 @@ func TestUpgradeFromFive(t *testing.T) {
 	path := filepath.Join(dir, "vault.db")
 	t.Setenv("CLAVIGO_VAULT", path)
 	t.Setenv("CLAVIGO_KEY_FILE", filepath.Join(dir, "vault.key"))
-	if err := initVault(nil); err != nil {
+	if err := InitProtected(fixturePassword); err != nil {
 		t.Fatal(err)
 	}
-	v, err := openVault()
+	v, err := openForUnlock(fixturePassword)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,9 +88,10 @@ func TestUpgradeFromFive(t *testing.T) {
 		INSERT INTO machines(name,certificate,management,auditor) VALUES('shop',X'00','bakery',1)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := openVault(); err == nil {
+	if _, err := openForUnlock(fixturePassword); err == nil {
 		t.Fatal("opened old schema")
 	}
+	testutil.Prompt(t)
 	if snapshot, err := UpdateSchema(false); err == nil || snapshot != "" {
 		t.Fatal("migrated an active manual enrollment")
 	}
@@ -94,9 +100,11 @@ func TestUpgradeFromFive(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.db.Close()
+	testutil.Prompt(t)
 	if snapshot, err := UpdateSchema(true); err != nil || snapshot != path+".schema5.backup" {
 		t.Fatal("schema 5 migration", err)
 	}
+	testutil.Prompt(t)
 	r, err := OpenService()
 	if err != nil {
 		t.Fatal(err)
@@ -114,10 +122,10 @@ func TestSchemaUpdate(t *testing.T) {
 	key := filepath.Join(dir, "key")
 	t.Setenv("CLAVIGO_VAULT", path)
 	t.Setenv("CLAVIGO_KEY_FILE", key)
-	if err := initVault(nil); err != nil {
+	if err := InitProtected(fixturePassword); err != nil {
 		t.Fatal(err)
 	}
-	v, err := openVault()
+	v, err := openForUnlock(fixturePassword)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +138,7 @@ func TestSchemaUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	v.db.Close()
-	if _, err := openVault(); err == nil {
+	if _, err := openForUnlock(fixturePassword); err == nil {
 		t.Fatal("ordinary open upgraded an old vault")
 	}
 	plan := func(want int) {
@@ -144,6 +152,7 @@ func TestSchemaUpdate(t *testing.T) {
 	// A mid-migration SQL failure must roll back both DDL and user_version.
 	ddl := migration4
 	migration4 += "; SELECT * FROM absent_table;"
+	testutil.Prompt(t)
 	snapshot, err := UpdateSchema(true)
 	migration4 = ddl
 	if err == nil || snapshot == "" {
@@ -154,6 +163,7 @@ func TestSchemaUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testutil.Prompt(t)
 	if _, err := UpdateSchema(true); err == nil {
 		t.Fatal("replaced an existing snapshot")
 	}
@@ -165,6 +175,7 @@ func TestSchemaUpdate(t *testing.T) {
 	if err := os.Rename(snapshot, snapshot+".previous"); err != nil {
 		t.Fatal(err)
 	}
+	testutil.Prompt(t)
 	if got, err := UpdateSchema(false); err != nil || got != "" {
 		t.Fatalf("migration without snapshot: %q, %v", got, err)
 	}
@@ -172,7 +183,7 @@ func TestSchemaUpdate(t *testing.T) {
 		t.Fatal("created a snapshot despite explicit opt-out")
 	}
 	plan(currentSchema)
-	upgraded, err := openVault()
+	upgraded, err := openForUnlock(fixturePassword)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,7 +18,7 @@
 | Sign a file, verify it or manage keys | [Managed keys](VAULT.md#managed-ed25519-keys) · [Restricted signing](VAULT.md#restrict-a-disposable-key-to-one-tuf-role) |
 | Check what an application might have received | [Exposure history](VAULT.md#investigate-a-suspicious-launch) |
 | Change a password or recover after a failure | [Password changes](VAULT.md#change-the-password) · [Restore safely](VAULT.md#recover-without-reviving-access) |
-| Run a broker | [Deployment choices](ARCHITECTURE.md#standalone-or-server) · [Existing service keys](VAULT.md#unattended-unlocking) |
+| Run a broker | [Deployment choices](ARCHITECTURE.md#standalone-or-server) · [Broker startup](VAULT.md#broker-startup) |
 | Evaluate the design | [Architecture](ARCHITECTURE.md) · [Confidentiality](CONFIDENTIALITY.md) · [Tests](#verify-the-build) |
 
 ## Try it locally

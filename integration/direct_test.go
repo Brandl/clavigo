@@ -71,7 +71,7 @@ func pairClient(t *testing.T, ctx context.Context, bin string, host []string, or
 		t.Fatal("approved without terminal review")
 	}
 	review := func(answer string) (string, error) {
-		return runTerminal(t, bin, host, "", answer, "machines", "approve", code)
+		return runTerminal(t, bin, host, password, answer, "machines", "approve", code)
 	}
 	denied, err := review("deny")
 	if err == nil || !strings.Contains(denied, fingerprint) || !strings.Contains(denied, "Machine: "+name) {
@@ -185,6 +185,7 @@ func startDirectAt(t *testing.T, ctx context.Context, bin string, host []string,
 	t.Helper()
 	srv := exec.CommandContext(ctx, bin, append([]string{"serve"}, names...)...)
 	srv.Env = append(host, "CLAVIGO_TLS_LISTEN="+addr, "CLAVIGO_TLS_FILE="+pair)
+	withPassword(t, srv, password)
 	stderr, _ := srv.StderrPipe()
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
@@ -290,6 +291,9 @@ func TestDirectVault(t *testing.T) {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, bin, args...)
 		cmd.Env = env
+		if len(env) > 0 && strings.HasPrefix(env[0], "CLAVIGO_VAULT=") {
+			withPassword(t, cmd, password)
+		}
 		cmd.Stdin = strings.NewReader(input)
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != ok {
@@ -355,6 +359,7 @@ func TestDirectVault(t *testing.T) {
 		args := append([]string{"access", "grant", "--borrow", name, dir}, opts...)
 		cmd := exec.CommandContext(ctx, bin, append(args, "KEY="+path)...)
 		cmd.Env = host
+		withPassword(t, cmd, password)
 		tty, err := pty.Start(cmd)
 		if err != nil {
 			t.Fatal(err)
