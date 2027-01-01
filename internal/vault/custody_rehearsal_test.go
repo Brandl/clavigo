@@ -69,7 +69,7 @@ func custodyLabel(p custodyPlan, label []byte) []byte {
 	return append(append([]byte("clavigo/disposable-custody/v1/"), p.Inventory[:]...), label...)
 }
 
-func convertFixture(v *vault, p custodyPlan, stop func(string)) error {
+func convertFixture(v *vault, p custodyPlan, stop func(string), verify func(string, []byte) error) error {
 	worker, err := custodyKEM.NewPublicKey(p.Worker)
 	if err != nil {
 		return err
@@ -127,6 +127,14 @@ func convertFixture(v *vault, p custodyPlan, stop func(string)) error {
 				return ErrPermission
 			}
 			stop("after-" + role)
+			var staged []byte
+			if err := tx.QueryRow(`SELECT ciphertext FROM versions WHERE secret=? AND version=1`, id).Scan(&staged); err != nil {
+				return err
+			}
+			if verify == nil || verify(role, staged) != nil {
+				return ErrPermission
+			}
+			stop("verified-" + role)
 		}
 		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version=%d", rehearsalVersion)); err != nil {
 			return err
@@ -150,7 +158,8 @@ func TestCustodyRehearsal(t *testing.T) {
 		t.Setenv("CLAVIGO_VAULT", filepath.Join(dir, "trial.db"))
 		t.Setenv("CLAVIGO_KEY_FILE", filepath.Join(dir, "trial.key"))
 		var p custodyPlan
-		check(json.NewDecoder(os.Stdin).Decode(&p))
+		in := json.NewDecoder(os.Stdin)
+		check(in.Decode(&p))
 		v, err := openVault()
 		check(err)
 		stop := func(at string) {
@@ -158,7 +167,17 @@ func TestCustodyRehearsal(t *testing.T) {
 				os.Exit(73)
 			}
 		}
-		check(convertFixture(v, p, stop))
+		verify := func(role string, sealed []byte) error {
+			if err := json.NewEncoder(os.Stdout).Encode(stagedIdentity{role, sealed}); err != nil {
+				return err
+			}
+			var receipt [32]byte
+			if in.Decode(&receipt) != nil || receipt != sha256.Sum256(sealed) {
+				return ErrPermission
+			}
+			return nil
+		}
+		check(convertFixture(v, p, stop, verify))
 		stop("after-commit")
 		t.Fatal("missed interruption")
 	}
@@ -181,6 +200,18 @@ func TestCustodyRehearsal(t *testing.T) {
 	check(err)
 	_, err = v.db.Exec(`INSERT INTO machine_tokens VALUES ('worker',randomblob(32))`)
 	check(err)
+	pub, priv, err = ed25519.GenerateKey(rand.Reader)
+	check(err)
+	der, err = x509.CreateCertificate(rand.Reader, cert, cert, pub, priv)
+	check(err)
+	clear(priv)
+	desk, err := x509.ParseCertificate(der)
+	check(err)
+	_, err = v.db.Exec(`INSERT INTO machines VALUES ('desk',?,'',0,0)`, der)
+	check(err)
+	_, err = v.db.Exec(`INSERT INTO operator_devices VALUES ('owner','desk')`)
+	check(err)
+	pins := map[string]pinnedSigner{}
 	for i, role := range []string{"targets", "snapshot", "timestamp"} {
 		policy := tufPolicy{Repository: "bakery/store", Role: role, Until: now.Add(time.Hour).Format(time.RFC3339)}
 		if i == 0 {
@@ -190,6 +221,9 @@ func TestCustodyRehearsal(t *testing.T) {
 		check(os.WriteFile(file, []byte(policy.encoded()), 0600))
 		check(v.manageKey("generate", []string{"bakery/" + role, "--type", "ed25519", "--tuf", file}))
 		check(v.bindSigner(role, "bakery/"+role, "1", true, "worker"))
+		pin := pinnedSigner{policy: policy}
+		check(v.db.QueryRow(`SELECT secret,public FROM managed_keys JOIN resources USING(secret) WHERE name=?`, role).Scan(&pin.id, &pin.public))
+		pins[role] = pin
 		_, err = v.db.Exec(`INSERT INTO tuf_versions VALUES(?,?,?)`, policy.Repository, role, i+7)
 		check(err)
 	}
@@ -203,18 +237,29 @@ func TestCustodyRehearsal(t *testing.T) {
 	// Refuse a stale independent inventory and identical participants.
 	bad := plan
 	bad.Inventory[0] ^= 1
-	if err := convertFixture(v, bad, func(string) {}); !errors.Is(err, ErrPermission) {
+	accept := func(string, []byte) error { return nil }
+	if err := convertFixture(v, bad, func(string) {}, accept); !errors.Is(err, ErrPermission) {
 		t.Fatal("accepted mismatched inventory")
 	}
 	bad = plan
 	bad.Broker = plan.Worker
-	if err := convertFixture(v, bad, func(string) {}); !errors.Is(err, ErrPermission) {
+	if err := convertFixture(v, bad, func(string) {}, accept); !errors.Is(err, ErrPermission) {
 		t.Fatal("accepted one party in both roles")
 	}
+	// A failed final check must roll back even the first two conversions.
+	verified := 0
+	refuseLast := func(role string, _ []byte) error {
+		verified++
+		if role == "timestamp" {
+			return ErrPermission
+		}
+		return nil
+	}
+	if err := convertFixture(v, plan, func(string) {}, refuseLast); !errors.Is(err, ErrPermission) || verified != 3 {
+		t.Fatal("conversion did not stop on the final refusal")
+	}
 	check(v.db.Close())
-	input, err := json.Marshal(plan)
-	check(err)
-	for _, stage := range []string{"validated", "before-targets", "after-targets", "before-snapshot", "after-snapshot", "before-timestamp", "after-timestamp", "before-commit", "after-commit"} {
+	for _, stage := range []string{"validated", "before-targets", "after-targets", "verified-targets", "before-snapshot", "after-snapshot", "verified-snapshot", "before-timestamp", "after-timestamp", "verified-timestamp", "before-commit", "after-commit"} {
 		t.Run(stage, func(t *testing.T) {
 			must := func(err error) {
 				t.Helper()
@@ -225,11 +270,11 @@ func TestCustodyRehearsal(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCustodyRehearsal$")
 			cmd.Dir = dir
 			cmd.Env = []string{"CLAVIGO_FIXTURE_CRASH=" + stage}
-			cmd.Stdin = bytes.NewReader(input)
-			out, err := cmd.CombinedOutput()
+			verifyStaged(t, cmd, plan, pins, worker, broker)
+			err := cmd.Wait()
 			var exit *exec.ExitError
 			if !errors.As(err, &exit) || exit.ExitCode() != 73 {
-				t.Fatalf("unexpected fixture exit %v: %s", err, out)
+				t.Fatalf("unexpected fixture exit %v", err)
 			}
 			committed := stage == "after-commit"
 			var db *vault
@@ -293,6 +338,9 @@ func TestCustodyRehearsal(t *testing.T) {
 				clear(seed)
 				if !match {
 					t.Fatal("signing identity changed")
+				}
+				if committed {
+					testConvertedSigner(t, db, plan, pins[role], sealed, worker, broker, desk)
 				}
 			}
 		})

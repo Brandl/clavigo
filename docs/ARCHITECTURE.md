@@ -18,9 +18,11 @@ The server must be able to restart and spend an existing grant **without** the o
 
 #### Signing identity preservation
 
-The [crash rehearsal](../internal/vault/custody_rehearsal_test.go) uses three disposable schema 9 TUF keys, a certificate-bound requester and nonzero role counters. A child process converts the encrypted seeds in one SQLite transaction using only the two recipients’ public keys and the fixture’s old vault key. The parent checks every derived public key and the pinned inventory after abrupt exits. Before commit the old keys must work; after commit the test removes the old key file and requires both participants. This is a test-only format, not a supported migration.
+The [crash rehearsal](../internal/vault/custody_rehearsal_test.go) uses three disposable schema 9 TUF keys, a certificate-bound requester and nonzero role counters. A child process converts the encrypted seeds in one SQLite transaction using only the two recipients’ public keys and the fixture’s old vault key. The parent checks each staged envelope against public identities pinned before conversion. Refusing the third check rolls back all three changes. Twelve process exits test recovery before and after each conversion, verification and commit. Before commit the old keys must work; after commit the test removes the old key file and requires both participants.
 
-A successful database commit alone cannot establish that the real endpoints hold the intended private keys. Production must verify the staged identities with both participants **before** retiring the original custody. The test does not cover power loss, real device loss, post-conversion signing authorization or rollback after a new signature. Ordinary backups omit signing seeds and cannot reverse this conversion.
+The [signing rehearsal](../internal/vault/custody_sign_test.go) then supplies the worker contribution to a test-only seed opener and exercises the existing signing decision, policy checks, version accounting and audit transaction for each role. Signatures must verify under the original public keys. Neither the fixture converter nor its opener is compiled into Clavigo.
+
+A successful database commit alone cannot establish that the real endpoints hold the intended private keys. Production must verify the staged identities with both participants **before** retiring the original custody. The fixture parent holds both test identities. Its pipe acknowledgments are not authenticated proofs from separate devices. The test does not cover power loss, real device loss or rollback after a new signature. Ordinary backups omit signing seeds and cannot reverse this conversion.
 
 ### Experimental envelopes
 
