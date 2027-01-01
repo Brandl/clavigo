@@ -175,17 +175,6 @@ func UpdateSchema(backupVault bool) (string, error) {
 	if err := verifyLayout(v.db, from); err != nil {
 		return "", err
 	}
-	// We cannot import a live machine's bearer from an old service environment.
-	// Never silently disconnect it or transfer its permissions to a new key.
-	if from >= 4 && from < 6 {
-		var active bool
-		if err := v.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM machines WHERE revoked=0)`).Scan(&active); err != nil {
-			return "", err
-		}
-		if active {
-			return "", errors.New("revoke enrolled machines with the original binary before updating; pair fresh names and review permissions afterward")
-		}
-	}
 	var backup string
 	if backupVault {
 		backup, err = v.recovery(path, from)

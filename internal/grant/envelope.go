@@ -1,5 +1,5 @@
 // Package grant binds recipient identities and stages cooperative execution.
-// Machine pairing uses these keys; schema 9 does not yet serve scoped records.
+// Machine pairing uses these keys; the vault does not yet serve scoped records.
 package grant
 
 import (

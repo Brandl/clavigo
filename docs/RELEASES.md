@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Changelog](CHANGELOG.md) · [Security review](CONFIDENTIALITY.md)
 
-**Distribution is on hold.** v0.3 remains source-only. Build from reviewed source and use disposable credentials. Never use official signing keys for a rehearsal. This build uses schema 9.
+**Distribution is on hold.** v0.3 remains source-only. Build from reviewed source and use disposable credentials. Never use official signing keys for a rehearsal. This build uses schema 10.
 
 ## Existing services
 
@@ -28,11 +28,9 @@ Protect `~/.local/state/clavigo/updates/` separately from the vault. Its public 
 
 For an older binary without self-update, install the new binary separately. Stop **all** processes using the vault, including any independently managed server.
 
-Schema 9 adds [purpose-restricted signing keys](VAULT.md#restrict-a-disposable-key-to-one-tuf-role) and per-repository metadata versions. Existing keys retain their original purpose. Schema 8 preserves paired machines and permissions. No machine automatically receives the `--operator` permission.
+**Schema 10 resets access.** Upgrades from schemas 3–9 retire every machine name, remove machine permissions and tokens, and clear all pending pairings, sessions and grants. The JSON plan reports `reset_authority`. A previously issued token cannot be used to reclaim an identity. [Pair fresh names](DIRECT.md) and authorize them explicitly. Start configured gateway and Unix brokers before pairing to reserve their names.
 
-Schema 7 keeps existing paired machines. When sharing a vault, start all configured gateway and Unix brokers before enabling pairing after upgrade. Their client names are permanently reserved on startup; the vault cannot discover offline configurations.
-
-Schema 6 replaces manual direct enrollment. If `clavigo machines list` on schema 4 or 5 shows active machines, plan their replacement before upgrading. The update refuses to import them. With the original executable, review existing access and explicitly revoke each with `clavigo machines revoke NAME`. This removes its sessions and personal grants. Retired names remain reserved. After upgrading, remove `CLAVIGO_CLIENTS` and `CLAVIGO_CONTEXTS` from the direct service, [pair fresh names](DIRECT.md) and review permissions anew. Do not remove these settings from unrelated gateway deployments.
+This migration preserves secrets, signing ciphertext, purpose restrictions, certificate pins, counters and audit history. A binding pinned to a retired requester stays unusable. It does not convert the vault to cooperative custody. Test only with disposable password-protected vaults.
 
 Use the new binary on the vault host:
 
@@ -41,9 +39,9 @@ clavigo update --database --check --json
 clavigo update --database
 ```
 
-This path works offline without release credentials. The local broker directory lock and SQLite exclusive lock protect the migration, but cannot detect an idle older service. The updater validates the old database and key, by default writes and verifies an encrypted `.schema3.backup`, `.schema4.backup`, `.schema5.backup`, `.schema6.backup`, `.schema7.backup` or `.schema8.backup` beside the database, then applies the schema change and integrity checks in one transaction. Normal opens never migrate. The live vault retains permissions; the recovery snapshot excludes grants and sessions.
+This path works offline without release credentials. The local broker directory lock and SQLite exclusive lock protect the migration, but cannot detect an idle older service. The updater validates the old database and key, by default writes and verifies an encrypted `.schemaN.backup` (where N is the original schema) beside the database, then applies the schema change and integrity checks in one transaction. Normal opens never migrate. The recovery snapshot excludes signing seeds, grants and sessions.
 
-If interrupted, keep both binaries and all recovery material. Check the schema before starting any service. Database commit and binary replacement are separate operations. If schema 9 committed, use the new binary. If still at 3 through 8, preserve any existing snapshot elsewhere before retrying. To recover an older snapshot, restore with the matching old binary and key into a fresh location, then upgrade and review before activation. Never reactivate an old live database to recover access.
+If interrupted, keep both binaries and all recovery material. Check the schema before starting any service. Database commit and binary replacement are separate operations. If schema 10 committed, use the new binary. If still at 3 through 9, preserve any existing snapshot elsewhere before retrying. To recover an older snapshot, restore with the matching old binary and key into a fresh location, then upgrade and review before activation. Never reactivate an old live database to recover access.
 
 ## Choose an archive
 

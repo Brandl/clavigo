@@ -146,6 +146,30 @@ func convertFixture(v *vault, p custodyPlan, stop func(string), verify func(stri
 	})
 }
 
+// The source is intentionally an old schema. Never relax the real opener.
+func openFixtureNine() (*vault, error) {
+	path, key, err := vaultPaths()
+	if err != nil {
+		return nil, err
+	}
+	box, err := unlockKey(key, fixturePassword)
+	if err != nil {
+		return nil, err
+	}
+	v, err := connectDB(path, box)
+	if err != nil {
+		return nil, err
+	}
+	if err = verifyLayout(v.db, 9); err == nil {
+		err = v.verifyKey()
+	}
+	if err != nil {
+		v.db.Close()
+		return nil, err
+	}
+	return v, nil
+}
+
 func TestCustodyRehearsal(t *testing.T) {
 	check := func(err error) {
 		t.Helper()
@@ -162,7 +186,7 @@ func TestCustodyRehearsal(t *testing.T) {
 		var p custodyPlan
 		in := json.NewDecoder(os.Stdin)
 		check(in.Decode(&p))
-		v, err := openForUnlock(fixturePassword)
+		v, err := openFixtureNine()
 		check(err)
 		stop := func(at string) {
 			if stage == at {
@@ -227,6 +251,9 @@ func TestCustodyRehearsal(t *testing.T) {
 		_, err = v.db.Exec(`INSERT INTO tuf_versions VALUES(?,?,?)`, policy.Repository, role, i+7)
 		check(err)
 	}
+	_, err = v.db.Exec(`PRAGMA user_version=9`)
+	check(err)
+	t.Run("reset-authority", func(t *testing.T) { testResetSigningVault(t, v, pins) })
 	inventory, err := custodyInventory(v.db)
 	check(err)
 	broker, err := custodyKEM.GenerateKey()
@@ -277,14 +304,14 @@ func TestCustodyRehearsal(t *testing.T) {
 			committed := stage == "after-commit"
 			var db *vault
 			if committed {
-				if old, err := openForUnlock(fixturePassword); err == nil {
+				if old, err := openFixtureNine(); err == nil {
 					old.db.Close()
 					t.Fatal("legacy reader opened migrated fixture")
 				}
 				must(os.Remove(key))
 				db, err = connectDB(path, nil)
 			} else {
-				db, err = openForUnlock(fixturePassword)
+				db, err = openFixtureNine()
 			}
 			must(err)
 			defer db.db.Close()

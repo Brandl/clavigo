@@ -22,6 +22,14 @@ func reportBackup(enabled bool) {
 	}
 }
 
+func resetsAuthority(from, to int) bool { return from > 0 && from < 10 && to >= 10 }
+
+func reportAuthority(from, to int) {
+	if resetsAuthority(from, to) {
+		fmt.Fprintln(os.Stderr, "Warning: migration retires all machine enrollments and clears grants, sessions and pending pairings. Pair new names and review permissions and pinned bindings before use.")
+	}
+}
+
 // Never dispatch a schema change to a connected broker.
 func updateDatabase(check, asJSON, yes, backupVault bool) error {
 	if _, ok := os.LookupEnv("CLAVIGO_BROKER"); ok {
@@ -35,13 +43,14 @@ func updateDatabase(check, asJSON, yes, backupVault bool) error {
 		return err
 	}
 	if asJSON {
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"schema": from, "required": to, "backup_vault": from != to && backupVault})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"schema": from, "required": to, "reset_authority": resetsAuthority(from, to), "backup_vault": from != to && backupVault})
 	}
 	if from == to {
 		fmt.Printf("Vault schema %d is current for this binary.\n", to)
 		return nil
 	}
 	fmt.Printf("Local vault schema %d -> %d. This updates the database, not the executable.\n", from, to)
+	reportAuthority(from, to)
 	reportBackup(backupVault)
 	if check {
 		return nil

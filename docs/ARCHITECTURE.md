@@ -1,6 +1,6 @@
 # Clavigo architecture
 
-> **v0.5 development:** `internal/grant` tests a new envelope format. The running vault still uses schema 9 and its existing unrestricted unlock key. Do not rely on scoped decryption in a deployment.
+> **v0.5 development:** `internal/grant` tests a new envelope format. Schema 10 retires old enrollments and grants but still uses one password-protected vault key. Do not rely on scoped decryption in a deployment.
 
 ### Delegation cutover audit
 

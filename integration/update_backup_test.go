@@ -44,7 +44,7 @@ func TestUpdateBackup(t *testing.T) {
 			run(false, "update", "--database", "--backup-vault=maybe", "--yes")
 			preview := run(true, append(args, "--check", "--json")...)
 			want := flag != "--backup-vault=false"
-			if bytes.Contains(preview, []byte(`"backup_vault":true`)) != want {
+			if !bytes.Contains(preview, []byte(`"reset_authority":true`)) || bytes.Contains(preview, []byte(`"backup_vault":true`)) != want {
 				t.Fatal("wrong backup plan")
 			}
 			dest := path + ".schema8.backup"
@@ -52,7 +52,7 @@ func TestUpdateBackup(t *testing.T) {
 				t.Fatal("check created backup")
 			}
 			out := run(true, append(args, "--yes")...)
-			if !want && !bytes.Contains(out, []byte("Warning:")) {
+			if !bytes.Contains(out, []byte("retires all machine enrollments")) || !want && !bytes.Contains(out, []byte("Warning: --backup-vault=false")) {
 				t.Fatal("missing warning")
 			}
 			st, err := os.Stat(dest)

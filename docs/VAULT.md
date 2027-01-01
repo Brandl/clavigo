@@ -8,7 +8,7 @@ Run these commands on the machine that holds the vault. You can manage secrets a
 
 Check [vault compatibility](RELEASES.md) before changing binaries. Never overwrite an existing vault.
 
-For a single trusted account, [standalone setup](README.md#standalone-setup) creates `~/.clavigo/vault.db` and `~/.clavigo/vault.key`. The master password protects a randomly generated 256-bit vault key. The same password derives a separate terminal review key. For new setups, `operator.json` also holds password-protected owner recovery and issuance keys plus a separate executor key. Preserve it securely alongside your recovery materials. These grant identities do not yet protect schema 9 credentials. Replacing the operator file cannot unlock the vault. If this account already has a vault or a connection, check `clavigo status` instead of initializing again.
+For a single trusted account, [standalone setup](README.md#standalone-setup) creates `~/.clavigo/vault.db` and `~/.clavigo/vault.key`. The master password protects a randomly generated 256-bit vault key. The same password derives a separate terminal review key. For new setups, `operator.json` also holds password-protected owner recovery and issuance keys plus a separate executor key. Preserve it securely alongside your recovery materials. These grant identities do not yet protect stored credentials. Replacing the operator file cannot unlock the vault. If this account already has a vault or a connection, check `clavigo status` instead of initializing again.
 
 Vault administration prompts on the controlling terminal, leaving stdin available for piped secret values. In standalone mode, `clavigo unlock` asks which resources to serve and starts a [time-limited broker](README.md#check-what-is-running). Administration still requires the master password. Client calls use their client or session token, never the master password.
 
@@ -28,7 +28,7 @@ If interrupted, keep the files together, including `operator.json.pending` if pr
 
 ### Broker startup
 
-A broker restart requires the password. Do not store it beside the service. Password protection limits exposure while stopped; a running schema 9 broker can still decrypt the entire vault.
+A broker restart requires the password. Do not store it beside the service. Password protection limits exposure while stopped; a running schema 10 broker can still decrypt the entire vault.
 
 ## Replace a dotenv file
 

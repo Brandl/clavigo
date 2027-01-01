@@ -69,11 +69,12 @@ func update(args []string) error {
 	}
 	migrate := schema != 0 && schema != m.Schema
 	if *asJSON {
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"current": current, "target": m.Version, "schema": schema, "required": m.Schema, "migration": migrate, "backup_vault": schema != 0 && *backup})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"current": current, "target": m.Version, "schema": schema, "required": m.Schema, "migration": migrate, "reset_authority": resetsAuthority(schema, m.Schema), "backup_vault": schema != 0 && *backup})
 	}
 	fmt.Printf("Clavigo %s -> %s\n", current, m.Version)
 	if migrate {
 		fmt.Printf("Local vault schema %d -> %d. Stop all vault users first.\n", schema, m.Schema)
+		reportAuthority(schema, m.Schema)
 	}
 	if schema != 0 {
 		reportBackup(*backup)

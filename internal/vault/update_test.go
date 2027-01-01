@@ -15,7 +15,7 @@ var fixturePassword = []byte(testutil.Password)
 const dropTUF = `DROP TABLE tuf_versions; DROP TABLE tuf_keys;`
 
 func TestUpgradePairedMachines(t *testing.T) {
-	for _, version := range []string{"6", "7", "8"} {
+	for _, version := range []string{"6", "7", "8", "9"} {
 		t.Run(version, func(t *testing.T) { upgradePairedMachines(t, version) })
 	}
 }
@@ -32,8 +32,11 @@ func upgradePairedMachines(t *testing.T, version string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	drop := dropTUF
-	if version != "8" {
+	drop := ""
+	if version != "9" {
+		drop = dropTUF
+	}
+	if version == "6" || version == "7" {
 		drop += `DROP TABLE operator_devices;`
 	}
 	if version == "6" {
@@ -45,12 +48,10 @@ func upgradePairedMachines(t *testing.T, version string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := 0
-	if version == "8" {
+	if version == "8" || version == "9" {
 		if _, err = v.db.Exec(`INSERT INTO operator_devices VALUES('owner','store')`); err != nil {
 			t.Fatal(err)
 		}
-		want = 1
 	}
 	v.db.Close()
 	testutil.Prompt(t)
@@ -64,11 +65,11 @@ func upgradePairedMachines(t *testing.T, version string) {
 	}
 	defer v.db.Close()
 	var n int
-	if err := v.db.QueryRow(`SELECT count(*) FROM machines JOIN machine_tokens USING(name) WHERE name='store' AND management='shipping' AND revoked=0`).Scan(&n); err != nil || n != 1 {
-		t.Fatal("lost paired machine", err)
+	if err := v.db.QueryRow(`SELECT count(*) FROM machines WHERE name='store' AND management='' AND auditor=0 AND revoked=1`).Scan(&n); err != nil || n != 1 {
+		t.Fatal("machine name not retired", err)
 	}
-	if err := v.db.QueryRow(`SELECT count(*) FROM operator_devices`).Scan(&n); err != nil || n != want {
-		t.Fatal("upgrade changed operator permission", err)
+	if err := v.db.QueryRow(`SELECT (SELECT count(*) FROM machine_tokens)+(SELECT count(*) FROM operator_devices)`).Scan(&n); err != nil || n != 0 {
+		t.Fatal("upgrade retained enrollment authority", err)
 	}
 }
 
@@ -90,14 +91,6 @@ func TestUpgradeFromFive(t *testing.T) {
 	}
 	if _, err := openForUnlock(fixturePassword); err == nil {
 		t.Fatal("opened old schema")
-	}
-	testutil.Prompt(t)
-	if snapshot, err := UpdateSchema(false); err == nil || snapshot != "" {
-		t.Fatal("migrated an active manual enrollment")
-	}
-	// The old host must revoke with its matching binary before migration.
-	if _, err := v.db.Exec(`UPDATE machines SET revoked=1 WHERE name='shop'`); err != nil {
-		t.Fatal(err)
 	}
 	v.db.Close()
 	testutil.Prompt(t)
