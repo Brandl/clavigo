@@ -103,7 +103,7 @@ func commandHelp(command string) error {
 	case "audit":
 		fmt.Println("\nCombine filters to investigate decisions and deliveries. --secret follows a current path across versions and moves. --project matches a recorded session project, not a directory. --exposures shows possible credential exposure in arguments. --summary groups deliveries and operations by identity and credential version without revealing commands.")
 	case "secrets consolidate":
-		fmt.Println("\nChoose a new shared path, then one prefix, dotenv file and variable per application. Preview only unless --apply is given.\nExample: clavigo secrets consolidate shared/shipping store store/.env SHIPPING_KEY inventory inventory/.env TOKEN")
+		fmt.Println("\nChoose a new shared path. Use --within DIRECTORY to pick matching assignments interactively, or supply one prefix, dotenv file and variable per application. Preview only unless --apply is given.\nExample: clavigo secrets consolidate shared/shipping store store/.env SHIPPING_KEY inventory inventory/.env TOKEN")
 	case "init":
 		fmt.Println("\nCreate a new vault and its operator with one password. Defaults to ~/.clavigo. For custom paths set CLAVIGO_VAULT, CLAVIGO_KEY_FILE and CLAVIGO_OPERATOR_FILE together. Never replaces existing files.")
 	case "passwd":

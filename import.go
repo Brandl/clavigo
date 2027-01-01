@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -18,7 +19,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const consolidateUsage = "clavigo secrets consolidate PATH PREFIX FILE VARIABLE PREFIX FILE VARIABLE [...] [--apply]"
+const consolidateUsage = `clavigo secrets consolidate PATH --within DIRECTORY [--apply]
+       clavigo secrets consolidate PATH PREFIX FILE VARIABLE PREFIX FILE VARIABLE [...] [--apply]`
 
 type manifestEdit struct {
 	path             string
@@ -102,6 +104,8 @@ func (e manifestEdit) publish() error {
 }
 
 func importProjects(action string, args []string) error {
+	var selection sourceSelection
+	var preview io.Writer = os.Stdout
 	apply := action == "import"
 	profile, shared := "", ""
 	if apply {
@@ -121,6 +125,25 @@ func importProjects(action string, args []string) error {
 		if len(args) > 0 && args[len(args)-1] == "--apply" {
 			apply = true
 			args = args[:len(args)-1]
+		}
+		if len(args) == 3 && args[1] == "--within" && vault.ValidPath(args[0]) {
+			r, err := discover(args[2], "", "")
+			defer r.clear()
+			if err != nil {
+				return err
+			}
+			tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+			if err != nil {
+				return errors.New("interactive selection requires a trusted terminal; supply explicit source files instead")
+			}
+			defer tty.Close()
+			selection.tty = tty
+			selection.input = bufio.NewScanner(tty)
+			if err = selection.choose(args[0], r); err != nil {
+				return err
+			}
+			args = selection.args
+			preview = tty
 		}
 		if len(args) < 7 || len(args)%3 != 1 || !vault.ValidPath(args[0]) {
 			return errors.New("usage: " + consolidateUsage)
@@ -166,6 +189,9 @@ func importProjects(action string, args []string) error {
 		if shared != "" && vars[key] == nil {
 			return fmt.Errorf("selected variable missing from %q", file)
 		}
+		if selection.expected != nil && !bytes.Equal(selection.expected, vars[key]) {
+			return errors.New("selected value changed; scan again")
+		}
 		refs := map[string]string{}
 		for _, name := range slices.Sorted(maps.Keys(vars)) {
 			path := prefix + "/" + name
@@ -186,7 +212,9 @@ func importProjects(action string, args []string) error {
 		}
 		edits = append(edits, edit)
 		if !apply || shared != "" {
-			fmt.Printf("%q -> %q\n%s\n", file, edit.path, edit.addition)
+			if _, err := fmt.Fprintf(preview, "%q -> %q\n%s\n", file, edit.path, edit.addition); err != nil {
+				return err
+			}
 		}
 	}
 	if !apply {
@@ -195,6 +223,11 @@ func importProjects(action string, args []string) error {
 	}
 	if _, ok := os.LookupEnv("CLAVIGO_PASSWORD_FD"); ok {
 		return errors.New("project commands require a trusted terminal, not CLAVIGO_PASSWORD_FD")
+	}
+	if selection.tty != nil {
+		if err := selection.confirm(); err != nil {
+			return err
+		}
 	}
 	unchanged := func() error {
 		for file, before := range sources {

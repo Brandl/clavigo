@@ -26,7 +26,8 @@ func TestConsolidation(t *testing.T) {
 		}
 		return string(data)
 	}
-	for _, name := range []string{"store", "inventory"} {
+	apps := []string{"store", "inventory", "delivery", "checkout", "tracking"}
+	for _, name := range apps {
 		if err := os.Mkdir(name, 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -58,6 +59,26 @@ func TestConsolidation(t *testing.T) {
 	if _, err := os.Stat("store/clavigo.toml"); !os.IsNotExist(err) {
 		t.Fatal("preview wrote a manifest")
 	}
+	for _, name := range apps[2:] {
+		write(name+"/.env", "TOKEN=fixture-one\nDATABASE=fixture-"+name+"\n")
+	}
+	for _, name := range apps {
+		write(name+"/verify", `test "${SHIPPING_KEY:-$TOKEN}" = "fixture-$1" && test "$DATABASE" = "fixture-$2" && echo verified`)
+	}
+	interactive := []string{"secrets", "consolidate", "shared/shipping", "--within", "."}
+	answers := "1\ncheckout\ndelivery\ninventory\nstore\ntracking"
+	preview, err := runTerminal(t, bin, env, "", answers, interactive...)
+	if err != nil || strings.Count(preview, "shared/shipping") != 5 || strings.Contains(preview, "fixture-") {
+		t.Fatal("wrong interactive preview", err)
+	}
+	if _, err := runTerminal(t, bin, env, "", answers+"\ndeny", append(interactive, "--apply")...); err == nil {
+		t.Fatal("accepted cancelled import")
+	}
+	for _, app := range apps {
+		if _, err := os.Stat(app + "/clavigo.toml"); !os.IsNotExist(err) {
+			t.Fatal("preview or denial wrote files")
+		}
+	}
 	mismatch := append([]string{}, group...)
 	mismatch[len(mismatch)-1] = "DATABASE"
 	offline(false, mismatch...)
@@ -78,15 +99,18 @@ func TestConsolidation(t *testing.T) {
 		}
 		return out
 	}
+	for _, name := range apps[2:] {
+		group = append(group, name, name+"/.env", "TOKEN")
+	}
 	admin("", "init")
 	terminal("", append(group, "--apply")...)
-	if report := terminal("", "scan", ".", "--compare", "--json"); strings.Count(report, "vault_matches") != 4 {
+	if report := terminal("", "scan", ".", "--compare", "--json"); strings.Count(report, "vault_matches") != 2*len(apps) {
 		t.Fatal("wrong vault matches")
 	}
-	if report := terminal("", "secrets", "inspect", "shared/shipping", "--within", "."); strings.Count(report, "-> \"shared/shipping\"") != 2 {
+	if report := terminal("", "secrets", "inspect", "shared/shipping", "--within", "."); strings.Count(report, "-> \"shared/shipping\"") != len(apps) {
 		t.Fatal("missing dependencies")
 	}
-	for _, app := range []string{"store", "inventory"} {
+	for _, app := range apps {
 		if err := os.Remove(app + "/.env"); err != nil {
 			t.Fatal(err)
 		}
@@ -95,9 +119,8 @@ func TestConsolidation(t *testing.T) {
 		if version == "two" {
 			admin("fixture-two", "secrets", "set", "shared/shipping")
 		}
-		for _, app := range []string{"store", "inventory"} {
+		for _, app := range apps {
 			t.Chdir(filepath.Join(root, app))
-			write("verify", `test "${SHIPPING_KEY:-$TOKEN}" = "fixture-$1" && test "$DATABASE" = "fixture-$2" && echo verified`)
 			if !strings.Contains(terminal("disclose", "run", "--", "/bin/sh", "verify", version, app), "verified") {
 				t.Fatal("application mismatch")
 			}

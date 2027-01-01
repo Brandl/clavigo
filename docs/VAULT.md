@@ -92,6 +92,10 @@ Move the original outside the checkout temporarily, unset any exported copies, t
 
 ## Consolidate existing projects
 
+Run `clavigo secrets consolidate shared/shipping --within .` from a trusted terminal to choose a group of identical dotenv values. For each file, enter a prefix for the other variables or press Enter to skip it. Select at least two different application directories. Equal values are candidates, not evidence that projects should share future rotations.
+
+This previews the mappings. Repeat with `--apply` to make a fresh selection, inspect **all** variables being imported and explicitly confirm. Original dotenv files remain untouched. Compare against the explicit form below if you already know the files and variables.
+
 `clavigo scan ~/projects` reads `.env`, `.env.*` and `clavigo.toml` files offline. It groups identical literal values and flags names with conflicting values. These are candidates, not proof of shared ownership. Group numbers apply only to this scan. `--json` includes filenames, variable names and mappings but no values or hashes. Treat the report as private.
 
 The scan skips symlinks, example files, `.git`, `.clavigo`, `.venv`, `node_modules` and `vendor` subdirectories. It reports skipped and malformed files. Select a smaller directory if the inventory limit is reached. Use trusted trees and avoid concurrent edits.
