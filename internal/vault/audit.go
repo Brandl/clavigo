@@ -13,13 +13,14 @@ import (
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/storage"
 	"github.com/pelletier/go-toml/v2"
 	"golang.org/x/sys/unix"
 )
 
 // CommandPolicy reads operator policy beside the vault, never from the checkout.
 func CommandPolicy() (string, error) {
-	db, _, err := vaultPaths()
+	db, _, err := storage.Paths()
 	if err != nil {
 		return "", err
 	}

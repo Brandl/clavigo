@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Brandl/clavigo/internal/scope"
+	"github.com/Brandl/clavigo/internal/storage"
 	"github.com/Brandl/clavigo/internal/testutil"
 )
 
@@ -38,7 +39,7 @@ func TestKeyRecovery(t *testing.T) {
 	must(v.backup(snapshot))
 	sealed, err := os.ReadFile(snapshot)
 	must(err)
-	data, err := v.box.Open(nil, nil, sealed, []byte(backupLabel))
+	data, err := v.box.Open(nil, nil, sealed, []byte(storage.BackupLabel))
 	must(err)
 	if bytes.Contains(data, first) || bytes.Contains(data, second) {
 		t.Fatal("snapshot retained sealed seed")
@@ -47,7 +48,7 @@ func TestKeyRecovery(t *testing.T) {
 	old := filepath.Join(dir, "old")
 	raw, err := os.ReadFile(db)
 	must(err)
-	must(os.WriteFile(old, v.box.Seal(nil, nil, raw, []byte(backupLabel)), 0600))
+	must(os.WriteFile(old, v.box.Seal(nil, nil, raw, []byte(storage.BackupLabel)), 0600))
 	must(v.manageKey("revoke", []string{path, "2"}))
 	for _, src := range []string{snapshot, old} {
 		t.Setenv("CLAVIGO_VAULT", src+".db")

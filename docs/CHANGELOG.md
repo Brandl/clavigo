@@ -26,6 +26,7 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 - New machine pairings require protocol v2. `connect` generates a separate recipient key and proves possession before approval. Existing enrollments receive no new decryption rights.
 
+- New vaults start with the current schema. Historical upgrades run only through `update` and refuse to run while a broker holds the service lock. Schema 11 records authority fingerprints for new pairings; it does not convert existing signing keys.
 - `update` backs up local vaults by default, even when the schema stays the same. `--backup-vault=false` explicitly skips the snapshot for installation or database migration.
 
 - Experimental: one owner-issued grant now supports two-party borrowing or HTTPS execution with a shared usage budget across selected fields. [Protocol and limitations](ARCHITECTURE.md#one-grant-two-participants). Not enabled in the CLI or serving vault.

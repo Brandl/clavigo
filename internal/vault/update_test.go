@@ -5,7 +5,11 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/Brandl/clavigo/internal/migration"
+	"github.com/Brandl/clavigo/internal/storage"
 
 	"github.com/Brandl/clavigo/internal/testutil"
 )
@@ -56,7 +60,7 @@ func upgradePairedMachines(t *testing.T, version string) {
 	}
 	v.db.Close()
 	testutil.Prompt(t)
-	file, err := UpdateSchema(true)
+	file, err := migration.UpdateSchema(true)
 	if err != nil || file != path+".schema"+version+".backup" {
 		t.Fatal("paired machine upgrade", err)
 	}
@@ -95,7 +99,7 @@ func TestUpgradeFromFive(t *testing.T) {
 	}
 	v.db.Close()
 	testutil.Prompt(t)
-	if snapshot, err := UpdateSchema(true); err != nil || snapshot != path+".schema5.backup" {
+	if snapshot, err := migration.UpdateSchema(true); err != nil || snapshot != path+".schema5.backup" {
 		t.Fatal("schema 5 migration", err)
 	}
 	testutil.Prompt(t)
@@ -108,6 +112,31 @@ func TestUpgradeFromFive(t *testing.T) {
 	if err := r.db.QueryRow(`SELECT revoked=1 AND NOT EXISTS(SELECT 1 FROM machine_tokens) FROM machines WHERE name='shop'`).Scan(&reserved); err != nil || !reserved {
 		t.Fatal("lost retired name or issued credentials", err)
 	}
+}
+
+// Force the real final audit insert to fail after all DDL and data changes.
+// This avoids mutable migration scripts or fault hooks in production code.
+func failedMigration(t *testing.T, path string, backup bool) string {
+	t.Helper()
+	exec := func(stmt string) {
+		t.Helper()
+		db, err := storage.Connect(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err = db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO events(seq,action,object,actor) VALUES(9223372036854775807,'fixture','overflow','operator')`)
+	defer exec(`DELETE FROM events WHERE seq=9223372036854775807 AND action='fixture'`)
+	testutil.Prompt(t)
+	snapshot, err := migration.UpdateSchema(backup)
+	if err == nil || !strings.Contains(err.Error(), "cannot append migration audit") {
+		t.Fatalf("expected final audit refusal: %v", err)
+	}
+	return snapshot
 }
 
 func TestSchemaUpdate(t *testing.T) {
@@ -137,19 +166,14 @@ func TestSchemaUpdate(t *testing.T) {
 	}
 	plan := func(want int) {
 		t.Helper()
-		from, to, err := SchemaPlan()
+		from, to, err := migration.SchemaPlan()
 		if err != nil || from != want || to != currentSchema {
 			t.Fatalf("unexpected plan %d -> %d: %v", from, to, err)
 		}
 	}
 	plan(3)
-	// A mid-migration SQL failure must roll back both DDL and user_version.
-	ddl := migration4
-	migration4 += "; SELECT * FROM absent_table;"
-	testutil.Prompt(t)
-	snapshot, err := UpdateSchema(true)
-	migration4 = ddl
-	if err == nil || snapshot == "" {
+	snapshot := failedMigration(t, path, true)
+	if snapshot == "" {
 		t.Fatal("failed update did not leave recovery material")
 	}
 	plan(3)
@@ -158,7 +182,7 @@ func TestSchemaUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	testutil.Prompt(t)
-	if _, err := UpdateSchema(true); err == nil {
+	if _, err := migration.UpdateSchema(true); err == nil {
 		t.Fatal("replaced an existing snapshot")
 	}
 	plan(3)
@@ -170,7 +194,7 @@ func TestSchemaUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	testutil.Prompt(t)
-	if got, err := UpdateSchema(false); err != nil || got != "" {
+	if got, err := migration.UpdateSchema(false); err != nil || got != "" {
 		t.Fatalf("migration without snapshot: %q, %v", got, err)
 	}
 	if _, err := os.Lstat(snapshot); !os.IsNotExist(err) {

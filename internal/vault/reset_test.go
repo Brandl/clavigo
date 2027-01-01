@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Brandl/clavigo/internal/migration"
 	"github.com/Brandl/clavigo/internal/testutil"
 )
 
@@ -37,15 +38,7 @@ func testResetSigningVault(t *testing.T, source *vault, pins map[string]pinnedSi
 		t.Fatal("ordinary open accepted schema 9")
 	}
 	// Fail after every reset statement. No partial retirement or audit append.
-	func() {
-		original := migration10
-		defer func() { migration10 = original }()
-		migration10 += ";SELECT * FROM missing_table;"
-		testutil.Prompt(t)
-		if _, err := UpdateSchema(false); err == nil {
-			t.Fatal("expected migration rollback")
-		}
-	}()
+	failedMigration(t, path, false)
 	old, err := openFixtureNine()
 	check(err)
 	after, err := custodyInventory(old.db)
@@ -61,7 +54,7 @@ func testResetSigningVault(t *testing.T, source *vault, pins map[string]pinnedSi
 	}
 	check(old.db.Close())
 	testutil.Prompt(t)
-	snapshot, err := UpdateSchema(true)
+	snapshot, err := migration.UpdateSchema(true)
 	check(err)
 	if snapshot != path+".schema9.backup" {
 		t.Fatal("missing schema 9 recovery snapshot")

@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/Brandl/clavigo/internal/grant"
+	"github.com/Brandl/clavigo/internal/migration"
+	"github.com/Brandl/clavigo/internal/storage"
 )
 
 // Disposable crash rehearsal only. No CLI entry point, importable key format,
@@ -84,7 +86,7 @@ func convertFixture(v *vault, p custodyPlan, stop func(string), verify func(stri
 		if got, err := custodyInventory(tx); err != nil || got != p.Inventory {
 			return ErrPermission
 		}
-		if err := verifyLayout(tx, 9); err != nil {
+		if err := migration.VerifySource(tx, 9); err != nil {
 			return err
 		}
 		stop("validated")
@@ -148,11 +150,11 @@ func convertFixture(v *vault, p custodyPlan, stop func(string), verify func(stri
 
 // The source is intentionally an old schema. Never relax the real opener.
 func openFixtureNine() (*vault, error) {
-	path, key, err := vaultPaths()
+	path, key, err := storage.Paths()
 	if err != nil {
 		return nil, err
 	}
-	box, err := unlockKey(key, fixturePassword)
+	box, err := storage.UnlockKey(key, fixturePassword)
 	if err != nil {
 		return nil, err
 	}
@@ -160,8 +162,8 @@ func openFixtureNine() (*vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = verifyLayout(v.db, 9); err == nil {
-		err = v.verifyKey()
+	if err = migration.VerifySource(v.db, 9); err == nil {
+		err = storage.VerifyKey(v.db, v.box)
 	}
 	if err != nil {
 		v.db.Close()

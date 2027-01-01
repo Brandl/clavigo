@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/storage"
 )
 
 // Refuse existing paths, including deleted secrets. The preflight avoids an
@@ -56,14 +57,14 @@ func (v *vault) createAPI(name, origin string) error {
 // Open only for this invocation. The detached broker independently opens the
 // vault and validates the selected names; no management capability is retained.
 func openForUnlock(password []byte) (*vault, error) {
-	path, key, err := vaultPaths()
+	path, key, err := storage.Paths()
 	if err != nil {
 		return nil, err
 	}
 	if len(password) == 0 {
 		return nil, errors.New("unlock requires a master password")
 	}
-	box, err := unlockKey(key, password)
+	box, err := storage.UnlockKey(key, password)
 	if err != nil {
 		return nil, err
 	}

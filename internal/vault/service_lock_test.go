@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Brandl/clavigo/internal/storage"
 )
 
 func TestServiceLock(t *testing.T) {
@@ -16,7 +18,7 @@ func TestServiceLock(t *testing.T) {
 	}
 	lock := func(exclusive, want bool) *os.File {
 		t.Helper()
-		f, err := ServiceLock(exclusive)
+		f, err := storage.ServiceLock(exclusive)
 		if (err == nil) != want {
 			t.Fatalf("exclusive=%t want success=%t: %v", exclusive, want, err)
 		}

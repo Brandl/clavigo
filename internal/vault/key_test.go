@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Brandl/clavigo/internal/storage"
 )
 
 func TestRejectUnwrappedKey(t *testing.T) {
@@ -27,7 +29,7 @@ func TestRejectUnwrappedKey(t *testing.T) {
 	}
 	t.Setenv("CLAVIGO_KEY_FILE", raw)
 	for _, password := range [][]byte{nil, fixturePassword} {
-		if _, err := unlockKey(raw, password); err == nil || !strings.Contains(err.Error(), "password-protected") {
+		if _, err := storage.UnlockKey(raw, password); err == nil || !strings.Contains(err.Error(), "password-protected") {
 			t.Fatal("expected format refusal", err)
 		}
 	}

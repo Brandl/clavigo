@@ -10,6 +10,7 @@ import (
 
 	"github.com/Brandl/clavigo/internal/broker"
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/storage"
 	"github.com/Brandl/clavigo/internal/vault"
 )
 
@@ -52,7 +53,7 @@ func changePassword(args []string) error {
 	if err := checkOwnerPaths(); err != nil {
 		return err
 	}
-	lock, err := vault.ServiceLock(true)
+	lock, err := storage.ServiceLock(true)
 	if err != nil {
 		return err
 	}

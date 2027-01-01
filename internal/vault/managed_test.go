@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Brandl/clavigo/internal/migration"
 	"github.com/Brandl/clavigo/internal/testutil"
 )
 
@@ -129,11 +130,11 @@ func TestUpgradeFromFour(t *testing.T) {
 	}
 	v.db.Close()
 	testutil.Prompt(t)
-	backup, err := UpdateSchema(true)
+	backup, err := migration.UpdateSchema(true)
 	if err != nil || backup != path+".schema4.backup" {
 		t.Fatal("schema 4 recovery", err)
 	}
-	if from, to, err := SchemaPlan(); err != nil || from != currentSchema || to != currentSchema {
+	if from, to, err := migration.SchemaPlan(); err != nil || from != currentSchema || to != currentSchema {
 		t.Fatal("current schema unavailable", err)
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Brandl/clavigo/internal/credential"
 	"github.com/Brandl/clavigo/internal/grant"
+	"github.com/Brandl/clavigo/internal/storage"
 
 	"golang.org/x/term"
 )
@@ -123,7 +124,7 @@ func (v *vault) command(group, action string, args []string) error {
 	case "vault":
 		switch {
 		case action == "check" && n == 0:
-			if err := verifyLayout(v.db, currentSchema); err != nil {
+			if err := storage.VerifyLayout(v.db, storage.Version, storage.Schema); err != nil {
 				return err
 			}
 			fmt.Println("Vault key, schema, SQLite integrity and foreign keys verified.")

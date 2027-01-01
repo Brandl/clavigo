@@ -7,25 +7,13 @@ import (
 	"path/filepath"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/storage"
 )
-
-const backupLabel = "clavigo/v1/backup"
-const snapshotLimit = 128 << 20
-
-const clearLegacyAuthority = `DELETE FROM sessions; DELETE FROM grants; DELETE FROM api_grants; DELETE FROM machines; UPDATE vault SET needs_review=1`
-const clearAuthority = `DELETE FROM pairings; ` + clearLegacyAuthority
-
-// Recovery never restores signing authority. Keep public history, but discard
-// sealed seeds and revoke even versions that were active at snapshot time.
-// Repeat on restore for snapshots made before seed removal was introduced.
-const clearSigningKeys = `
-UPDATE versions SET ciphertext=x'' WHERE (secret,version) IN (SELECT secret,version FROM managed_keys);
-UPDATE managed_keys SET state='revoked' WHERE state!='revoked';`
 
 // VACUUM INTO takes a consistent SQLite snapshot, including writes committed
 // while a broker is running. The temporary database still holds sealed values.
 func (v *vault) backup(dest string) error {
-	db, _, err := vaultPaths()
+	db, _, err := storage.Paths()
 	if err != nil {
 		return err
 	}
@@ -45,45 +33,34 @@ func (v *vault) backup(dest string) error {
 	if err != nil {
 		return err
 	}
-	_, err = copy.db.Exec(clearAuthority + ";" + clearSigningKeys + " VACUUM;")
+	_, err = copy.db.Exec(storage.ClearAuthority + ";" + storage.ClearSigningKeys + " VACUUM;")
 	if err = errors.Join(err, copy.db.Close()); err != nil {
 		return err
 	}
-	data, err := readSnapshot(path)
+	data, err := storage.ReadSnapshot(path)
 	if err != nil {
 		return err
 	}
-	if len(data)+v.box.Overhead() > snapshotLimit {
+	if len(data)+v.box.Overhead() > storage.SnapshotLimit {
 		return errors.New("encrypted snapshot would exceed 128 MiB")
 	}
-	return credential.WriteNew(dest, v.box.Seal(nil, nil, data, []byte(backupLabel)))
-}
-
-func readSnapshot(path string) ([]byte, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > snapshotLimit {
-		return nil, errors.New("expected a regular snapshot no larger than 128 MiB")
-	}
-	return os.ReadFile(path)
+	return credential.WriteNew(dest, v.box.Seal(nil, nil, data, []byte(storage.BackupLabel)))
 }
 
 func restoreVault(src string) error {
-	db, key, err := vaultPaths()
+	db, key, err := storage.Paths()
 	if err != nil {
 		return err
 	}
-	box, err := unlockKey(key, nil)
+	box, err := storage.UnlockKey(key, nil)
 	if err != nil {
 		return err
 	}
-	sealed, err := readSnapshot(src)
+	sealed, err := storage.ReadSnapshot(src)
 	if err != nil {
 		return err
 	}
-	data, err := box.Open(nil, nil, sealed, []byte(backupLabel))
+	data, err := box.Open(nil, nil, sealed, []byte(storage.BackupLabel))
 	if err != nil {
 		return errors.New("backup authentication failed")
 	}
@@ -101,7 +78,7 @@ func restoreVault(src string) error {
 		return err
 	}
 	err = v.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(clearAuthority + ";" + clearSigningKeys); err != nil {
+		if _, err := tx.Exec(storage.ClearAuthority + ";" + storage.ClearSigningKeys); err != nil {
 			return err
 		}
 		return event(tx, "restore", "vault", "operator")

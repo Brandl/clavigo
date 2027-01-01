@@ -1,4 +1,4 @@
-package vault
+package storage
 
 import (
 	"crypto/cipher"
@@ -7,12 +7,12 @@ import (
 	"github.com/Brandl/clavigo/internal/credential"
 )
 
-const keySize = 32
+const KeySize = 32
 
-var keyEnvelope = credential.Envelope{Domain: "clavigo/v1/argon2id-aes256gcm\x00", Size: keySize}
+var KeyEnvelope = credential.Envelope{Domain: "clavigo/v1/argon2id-aes256gcm\x00", Size: KeySize}
 
-func unlockKey(file string, password []byte) (cipher.AEAD, error) {
-	if err := privateFile(file); err != nil {
+func UnlockKey(file string, password []byte) (cipher.AEAD, error) {
+	if err := PrivateFile(file); err != nil {
 		return nil, err
 	}
 	data, err := credential.ReadFile(file)
@@ -20,7 +20,7 @@ func unlockKey(file string, password []byte) (cipher.AEAD, error) {
 		return nil, err
 	}
 	defer clear(data)
-	key, err := unwrapKey(data, password)
+	key, err := UnwrapKey(data, password)
 	if err != nil {
 		return nil, err
 	}
@@ -28,8 +28,8 @@ func unlockKey(file string, password []byte) (cipher.AEAD, error) {
 	return credential.AES256(key)
 }
 
-func unwrapKey(data, password []byte) ([]byte, error) {
-	if !keyEnvelope.Valid(data) {
+func UnwrapKey(data, password []byte) ([]byte, error) {
+	if !KeyEnvelope.Valid(data) {
 		return nil, errors.New("invalid vault key file; expected a password-protected key")
 	}
 	if password == nil {
@@ -40,7 +40,7 @@ func unwrapKey(data, password []byte) ([]byte, error) {
 		}
 		defer clear(password)
 	}
-	key, err := keyEnvelope.Unwrap(data, password)
+	key, err := KeyEnvelope.Unwrap(data, password)
 	if err != nil {
 		return nil, errors.New("cannot unlock vault key: incorrect master password or damaged key file")
 	}

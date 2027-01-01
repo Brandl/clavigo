@@ -97,23 +97,6 @@ func update(args []string) error {
 	return install(current, m, migrate, schema != 0 && *backup)
 }
 
-func installedSchema() (int, error) {
-	if _, connected := os.LookupEnv("CLAVIGO_BROKER"); connected {
-		return 0, nil
-	}
-	if explicitSetting() == "" {
-		_, exists, err := setupDir()
-		if err != nil || !exists {
-			return 0, err
-		}
-	}
-	if err := standalone("vault"); err != nil {
-		return 0, err
-	}
-	from, _, err := vault.SchemaPlan()
-	return from, err
-}
-
 func install(current string, m release.Manifest, migrate, backup bool) error {
 	exe, err := os.Executable()
 	if err != nil {

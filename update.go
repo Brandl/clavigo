@@ -8,11 +8,28 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Brandl/clavigo/internal/vault"
+	"github.com/Brandl/clavigo/internal/migration"
 	"golang.org/x/sys/unix"
 )
 
 const updateUsage = `clavigo update [--channel alpha|stable | --version TAG | --database] [--backup-vault=true|false] [--check [--json] | --yes]`
+
+func installedSchema() (int, error) {
+	if _, connected := os.LookupEnv("CLAVIGO_BROKER"); connected {
+		return 0, nil
+	}
+	if explicitSetting() == "" {
+		_, exists, err := setupDir()
+		if err != nil || !exists {
+			return 0, err
+		}
+	}
+	if err := standalone("vault"); err != nil {
+		return 0, err
+	}
+	from, _, err := migration.SchemaPlan()
+	return from, err
+}
 
 func reportBackup(enabled bool) {
 	if enabled {
@@ -38,7 +55,7 @@ func updateDatabase(check, asJSON, yes, backupVault bool) error {
 	if err := standalone("vault"); err != nil {
 		return err
 	}
-	from, to, err := vault.SchemaPlan()
+	from, to, err := migration.SchemaPlan()
 	if err != nil {
 		return err
 	}
@@ -72,7 +89,7 @@ func updateDatabase(check, asJSON, yes, backupVault bool) error {
 		return errors.New("cannot lock vault directory; stop the broker before updating")
 	}
 	defer guard.Close()
-	backup, err := vault.UpdateSchema(backupVault)
+	backup, err := migration.UpdateSchema(backupVault)
 	if backup != "" {
 		fmt.Printf("Recovery snapshot: %q. Keep the original binary and key.\n", backup)
 	}

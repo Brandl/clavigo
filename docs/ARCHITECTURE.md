@@ -356,7 +356,9 @@ The [vault](VAULT.md) encrypts each version’s values with AES-256-GCM. Authent
 
 Clavigo cannot tell whether two opaque bearer tokens represent the same account. Following rotation delegates that judgment to whoever writes future versions, including rollbacks. Change accounts by replacing the binding instead.
 
-Initialization applies the [base schema](../internal/vault/vault.sql), [machine enrollment](../internal/vault/004.sql), [managed keys](../internal/vault/005.sql) and [pairing](../internal/vault/006.sql) together. Only an [explicit update](RELEASES.md#update-policy) upgrades a live database. Opening or restoring a vault checks the schema version and key without installing tables or migrating data.
+Initialization creates the [current schema](../internal/storage/current.sql) directly. Only [update.go](../update.go) imports the [offline migration package](../internal/migration/update.go), which owns every historical schema and upgrade step. The [dependency test](../migration_boundary_test.go) checks this boundary across platforms. Both paths use the same file, locking and database primitives. This is code separation within one executable, not process isolation.
+
+An [explicit update](RELEASES.md#update-policy) takes the exclusive service lock and a SQLite exclusive lock before changing the database. It checks the resulting layout against fresh initialization and records the upgrade in the same transaction. Opening or restoring a vault does not install tables or migrate data.
 
 Recovery deliberately differs from restart. A backup can contain a disclosure binding removed yesterday. Even without its old grants, activating it would allow **new** requests for that disclosure. Review the destinations and delivery modes before activation. Copying an old live database bypasses the [recovery procedure](VAULT.md#recover-without-reviving-access) and can resurrect consumed authority.
 
@@ -400,6 +402,6 @@ Start with [CLI dispatch](../main.go). The following are the shortest audit path
 | Can a child switch projects or keep revoked access? | [Launcher](../internal/client/session.go), [broker context](../internal/broker/session.go), [session records](../internal/vault/sessions.go) | [Session access](../integration/session_test.go) |
 | Which grant and credential are selected? | [Subject matching](../internal/scope/context.go), [HTTP rules](../internal/scope/http.go), [routing](../internal/broker/api.go), [accounting](../internal/vault/access.go) | [Scoped API](../integration/access_test.go) |
 | What leaves the broker? | [Disclosure spend](../internal/vault/binding.go), [HTTPS relay](../internal/relay/https.go), [workload handoff](../internal/client/workload.go) | [Lost response](../integration/integration_test.go), [Linux delivery](../integration/workload_linux_test.go) |
-| What survives recovery? | [Base schema](../internal/vault/vault.sql), [vault](../internal/vault/vault.go), [versions](../internal/vault/secrets.go), [backup](../internal/vault/backup.go) | [Vault lifecycle](../integration/vault_test.go) |
+| What survives recovery? | [Current schema](../internal/storage/current.sql), [vault](../internal/vault/vault.go), [versions](../internal/vault/secrets.go), [backup](../internal/vault/backup.go) | [Vault lifecycle](../integration/vault_test.go) |
 
 The [integration suite](../integration) builds the binary and observes real clients, brokers and local services. Go package boundaries make the dependencies easier to inspect; OS accounts, process isolation and independent administration determine who can bypass them.
