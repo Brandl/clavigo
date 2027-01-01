@@ -238,6 +238,20 @@ func importProjects(action string, args []string) error {
 				return fmt.Errorf("%q changed or disappeared; preview again", file)
 			}
 		}
+		// Check the entire plan before the first link and before a remote
+		// commit. publish still checks each destination at write time.
+		for _, e := range edits {
+			if e.before == nil {
+				if _, err := os.Lstat(e.path); !os.IsNotExist(err) {
+					return fmt.Errorf("%q is no longer available; preview again", e.path)
+				}
+				continue
+			}
+			current, err := projectFile(e.path)
+			if err != nil || !bytes.Equal(current, e.before) {
+				return fmt.Errorf("%q changed or disappeared; preview again", e.path)
+			}
+		}
 		return nil
 	}
 	publish := func() error {

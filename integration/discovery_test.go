@@ -103,6 +103,22 @@ func TestConsolidation(t *testing.T) {
 		group = append(group, name, name+"/.env", "TOKEN")
 	}
 	admin("", "init")
+	// The final destination appears after preview but before authorization.
+	// Abort the entire plan, preserving the user's new file and the vault.
+	last := apps[len(apps)-1] + "/clavigo.toml"
+	const existing = "[env]\nLOCAL='keep/local'\n"
+	out, err := terminalAtPrompt(t, bin, env, password, func() { write(last, existing) }, func() string { return "deny" }, append(group, "--apply")...)
+	if err == nil || !strings.Contains(out, "preview again") || read(last) != existing || strings.Contains(out, "fixture-") {
+		t.Fatal("late destination conflict not handled safely")
+	}
+	if err := os.Remove(last); err != nil {
+		t.Fatal(err)
+	}
+	for _, app := range apps {
+		if _, err := os.Lstat(app + "/clavigo.toml"); !os.IsNotExist(err) {
+			t.Fatal("late conflict left a partial migration")
+		}
+	}
 	terminal("", append(group, "--apply")...)
 	if report := terminal("", "scan", ".", "--compare", "--json"); strings.Count(report, "vault_matches") != 2*len(apps) {
 		t.Fatal("wrong vault matches")

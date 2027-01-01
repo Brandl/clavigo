@@ -47,6 +47,11 @@ func runTerminal(t *testing.T, binary string, env []string, pass, input string, 
 
 func answerTerminal(t *testing.T, binary string, env []string, pass string, answer func() string, args ...string) (string, error) {
 	t.Helper()
+	return terminalAtPrompt(t, binary, env, pass, nil, answer, args...)
+}
+
+func terminalAtPrompt(t *testing.T, binary string, env []string, pass string, beforePassword func(), answer func() string, args ...string) (string, error) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, args...)
@@ -76,6 +81,9 @@ func answerTerminal(t *testing.T, binary string, env []string, pass string, answ
 		time.Sleep(time.Millisecond)
 	}
 	if pass != "" {
+		if beforePassword != nil {
+			beforePassword()
+		}
 		io.WriteString(master, pass+"\n")
 	}
 	var output strings.Builder
