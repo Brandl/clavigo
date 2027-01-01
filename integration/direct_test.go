@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -23,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Brandl/clavigo/internal/grant"
 	"github.com/creack/pty"
 )
 
@@ -89,7 +91,7 @@ func pairClient(t *testing.T, ctx context.Context, bin string, host []string, or
 	if err := cmd.Wait(); err != nil || !strings.Contains(out.String(), "as "+name+".") {
 		t.Fatalf("pair: %v: %v", err, diagnostics)
 	}
-	for _, file := range []string{"machine.pem", "server.crt", "client", "connection.toml"} {
+	for _, file := range []string{"machine.pem", "recipient.key", "server.crt", "client", "connection.toml"} {
 		info, err := os.Lstat(filepath.Join(home, ".clavigo", file))
 		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
 			t.Fatal("missing or exposed", file)
@@ -112,6 +114,19 @@ func pairClient(t *testing.T, ctx context.Context, bin string, host []string, or
 	db := read(strings.TrimPrefix(host[0], "CLAVIGO_VAULT="))
 	if public == nil || private == nil || !bytes.Contains(db, public.Bytes) || bytes.Contains(db, private.Bytes) || bytes.Contains(db, file("client")) {
 		t.Fatal("expected only the public leaf and bearer digest in the vault")
+	}
+	cert, err := x509.ParseCertificate(public.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, err := grant.MachineKey(cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := file("recipient.key")
+	key, err := ecdh.X25519().NewPrivateKey(secret)
+	if err != nil || !bytes.Equal(key.PublicKey().Bytes(), bound[:]) || bytes.Contains(db, secret) || bytes.Contains(private.Bytes, secret) {
+		t.Fatal("recipient key missing, not independent or not bound to approved certificate")
 	}
 	// A new shell needs neither the CA bundle nor environment credentials.
 	list := exec.CommandContext(ctx, bin, "access", "list", "--json")

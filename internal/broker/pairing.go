@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/grant"
 )
 
 // TLS proves possession, not enrollment. The self-signed leaf is trusted only
@@ -23,6 +24,9 @@ func verifyPairingPeer(state tls.ConnectionState) error {
 		return invalid
 	}
 	peer := state.PeerCertificates[0]
+	if _, err := grant.MachineKey(peer); err != nil {
+		return invalid
+	}
 	if _, ok := peer.PublicKey.(ed25519.PublicKey); !ok || len(peer.Raw) > 2048 || peer.IsCA ||
 		!bytes.Equal(peer.RawIssuer, peer.RawSubject) || !credential.ValidMachineName(peer.Subject.CommonName) ||
 		peer.NotAfter.Sub(peer.NotBefore) > 367*24*time.Hour || peer.KeyUsage != x509.KeyUsageDigitalSignature ||
@@ -43,7 +47,7 @@ func (b *broker) pair(_ *http.Server, conn *tls.Conn, _ http.Handler) {
 		return
 	}
 	defer b.binding.CancelPairing(p)
-	if conn.SetDeadline(p.Expires) != nil {
+	if conn.SetDeadline(time.Now().Add(10*time.Second)) != nil || grant.VerifyMachine(conn) != nil || conn.SetDeadline(p.Expires) != nil {
 		return
 	}
 	if _, err := fmt.Fprintln(conn, p.Code); err != nil {

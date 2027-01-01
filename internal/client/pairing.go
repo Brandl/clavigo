@@ -13,12 +13,14 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/grant"
 )
 
 func dialPairing(origin string, machine tls.Certificate) (*tls.Conn, error) {
@@ -47,7 +49,7 @@ func dialPairing(origin string, machine tls.Certificate) (*tls.Conn, error) {
 }
 
 type MachineFiles struct {
-	MachinePEM, ServerCert, Token []byte
+	MachinePEM, ServerCert, Token, RecipientKey []byte
 }
 
 // Pair authenticates the broker before presenting a newly generated public
@@ -61,9 +63,13 @@ func Pair(origin, name string) (*MachineFiles, error) {
 		return nil, err
 	}
 	defer clear(key)
+	recipient, err := grant.Generate()
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	leaf := &x509.Certificate{Subject: pkix.Name{CommonName: name}, NotBefore: now.Add(-time.Minute), NotAfter: now.AddDate(1, 0, 0),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+		URIs: []*url.URL{grant.Public(recipient).URI()}, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, leaf, leaf, pub, key)
 	if err != nil {
 		return nil, err
@@ -81,6 +87,9 @@ func Pair(origin, name string) (*MachineFiles, error) {
 	if err := conn.SetDeadline(time.Now().Add(credential.PairingWindow)); err != nil {
 		return nil, err
 	}
+	if err := grant.ProveMachine(conn, recipient); err != nil {
+		return nil, errors.New("machine recipient verification failed; check both pairing versions and broker availability")
+	}
 	in := bufio.NewScanner(io.LimitReader(conn, 64))
 	if !in.Scan() || !credential.ValidPairingCode(in.Text()) {
 		return nil, errors.New("pairing unavailable; check the machine name and broker capacity")
@@ -94,14 +103,19 @@ func Pair(origin, name string) (*MachineFiles, error) {
 		return nil, err
 	}
 	defer clear(encoded)
+	recipientKey, err := recipient.Bytes()
+	if err != nil {
+		return nil, err
+	}
 	token := []byte(rand.Text() + rand.Text())
 	digest := sha256.Sum256(token)
 	if _, err := conn.Write(digest[:]); err != nil || !in.Scan() || in.Text() != "paired" {
 		clear(token)
+		clear(recipientKey)
 		return nil, errors.New("pairing outcome unknown; check clavigo machines list before retrying")
 	}
 	machine := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 	machine = append(machine, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: encoded})...)
 	server := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: peer.Raw})
-	return &MachineFiles{MachinePEM: machine, ServerCert: server, Token: token}, nil
+	return &MachineFiles{MachinePEM: machine, ServerCert: server, Token: token, RecipientKey: recipientKey}, nil
 }

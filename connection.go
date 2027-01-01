@@ -107,6 +107,7 @@ func pairMachine(dir, origin, name string) (err error) {
 	}
 	defer clear(files.MachinePEM)
 	defer clear(files.Token)
+	defer clear(files.RecipientKey)
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("machine enrolled but setup failed; ask the administrator to revoke %s: %w", name, err)
@@ -118,7 +119,7 @@ func pairMachine(dir, origin, name string) (err error) {
 	defer os.Remove(dir) // Only if empty.
 	key, pin := filepath.Join(dir, "machine.pem"), filepath.Join(dir, "server.crt")
 	c := connection{Broker: origin, TokenFile: filepath.Join(dir, "client"), MachineFile: &key, ServerCert: &pin}
-	for path, value := range map[string][]byte{key: files.MachinePEM, pin: files.ServerCert, c.TokenFile: files.Token} {
+	for path, value := range map[string][]byte{key: files.MachinePEM, pin: files.ServerCert, c.TokenFile: files.Token, filepath.Join(dir, "recipient.key"): files.RecipientKey} {
 		if err := credential.WriteNew(path, value); err != nil {
 			return err
 		}

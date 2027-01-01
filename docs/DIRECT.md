@@ -48,7 +48,7 @@ clavigo status --json
 clavigo access list --json
 ```
 
-The client generated a one-year Ed25519 machine certificate, its private key and a random bearer locally. Under `~/.clavigo`, protect `machine.pem`, `client`, `server.crt` and `connection.toml` together. Future shells use the pinned server leaf and still verify the hostname. A changed leaf stops the connection. Coordinate renewal with the administrator; never remove a pin to get past a failure.
+The client generated a one-year Ed25519 machine certificate, its signing key, an independent X25519 recipient key and a random bearer locally. Under `~/.clavigo`, protect `machine.pem`, `recipient.key`, `client`, `server.crt` and `connection.toml` together. The fingerprint you checked covers both public keys. New pairings require protocol v2 on both ends. Existing certificates without a recipient key do not acquire one on upgrade; never invent a replacement or delete an enrollment to force migration. Future shells use the pinned server leaf and still verify the hostname. A changed leaf stops the connection. Coordinate renewal with the administrator; never remove a pin to get past a failure.
 
 Pairing grants no secret, management, audit or signing access. It does not authenticate a human operator or use an offline root. Global and contextual API grants do not apply to paired clients or their sessions. For an API operation, [request a separate grant](ARCHITECTURE.md#verify-access).
 
