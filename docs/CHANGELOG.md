@@ -21,7 +21,7 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 ### v0.5 in development
 
-- `secrets consolidate PATH --within DIRECTORY` lets you pick duplicate assignments and preview mappings before applying them.
+- `secrets consolidate PATH --within DIRECTORY` lets you pick duplicate assignments and preview mappings before applying them. Clavigo rechecks all destinations before writing the first manifest.
 - `scan DIRECTORY --field shipping.token` checks a named nested setting in JSON, TOML and YAML without printing values.
 - `audit --summary` distinguishes plaintext handoffs from brokered operations and signatures, without decrypting recorded commands.
 

@@ -110,7 +110,9 @@ clavigo secrets consolidate shared/shipping \
   inventory inventory/.env TOKEN
 ```
 
-This previews mappings only. Repeat with `--apply` to read the files again and import. The selected values must match exactly. Other variables stay separate, such as `store/DATABASE` and `inventory/DATABASE`. Each new manifest goes beside its source. All vault paths must be new and, on a direct connection, within the delegated prefix. The combined values must fit in 64 KiB. No original file is deleted. After interruption check all manifests and vault paths: publication across directories and the database cannot be atomic.
+This previews mappings only. Repeat with `--apply` to read the files again and import. The selected values must match exactly. Other variables stay separate, such as `store/DATABASE` and `inventory/DATABASE`. Each new manifest goes beside its source. All vault paths must be new and, on a direct connection, within the delegated prefix. The combined values must fit in 64 KiB. No original file is deleted. Clavigo rechecks every source and manifest destination before publishing the first file. If another application has created a manifest since preview, inspect it and preview again. Never delete an unexpected manifest to force an import.
+
+**If publication stops midway**, don’t rerun `--apply` immediately. The database and project directories cannot commit together. A local rollback can leave references without secrets; a remote commit can leave secrets without references. Compare each proposed manifest with `clavigo secrets list` before launching an application. Keep the original dotenv files until every application works.
 
 ### Share a credential already in the vault
 
@@ -329,6 +331,8 @@ For remote decisions, match the `review` event (`actor` is `owner`, `subject` is
 Audit metadata is readable and mutable. Commands are encrypted separately and decrypted by `audit`. Treat terminal output and JSON exports as sensitive. Sequence numbers are local to one database history; restoring a backup also restores its history.
 
 ### Investigate a suspicious launch
+
+Start with `clavigo audit --summary --since 1h`. It distinguishes plaintext handoffs from brokered operations and signatures without opening recorded commands. Narrow the [incident summary](SESSIONS.md) with `--secret shared/shipping` to see which versions were involved. A recorded handoff does not prove the application started or the upstream accepted a request.
 
 Look at `clavigo audit --action disclose --json` for personal launches or `clavigo audit --action spend --json` for broker handoffs. Check the actor, time, `object`, `detail.version` and `detail.command`. For a personal launch, check **all** entries with the same `detail.launch`. These credentials were authorized together.
 
