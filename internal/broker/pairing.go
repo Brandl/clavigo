@@ -81,8 +81,12 @@ func (b *broker) pair(_ *http.Server, conn *tls.Conn, _ http.Handler) {
 			if _, err := fmt.Fprintln(conn, "approved"); err != nil || <-read != nil {
 				return
 			}
-			if b.binding.FinishPairing(p, digest[:]) == nil {
-				fmt.Fprintln(conn, "paired")
+			var pin grant.Digest
+			if b.operator != nil {
+				pin = b.authority.Identity.Pin()
+			}
+			if b.binding.FinishPairing(p, digest[:], pin) == nil {
+				fmt.Fprintf(conn, "paired %x\n", pin)
 			}
 			return
 		}

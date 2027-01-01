@@ -5,25 +5,47 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"github.com/Brandl/clavigo/internal/grant"
 	"net"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
 )
 
+func AuthorityPin() (grant.Digest, error) {
+	file := os.Getenv("CLAVIGO_MACHINE_FILE")
+	if !filepath.IsAbs(file) || os.Getenv("CLAVIGO_SERVER_CERT") == "" {
+		return grant.Digest{}, errors.New("expected a paired machine")
+	}
+	raw, err := credential.ReadPrivate(filepath.Join(filepath.Dir(file), "authority.pin"))
+	if err != nil || len(raw) != 32 || grant.Digest(raw) == (grant.Digest{}) {
+		return grant.Digest{}, errors.New("machine not paired with an operator authority")
+	}
+	return grant.Digest(raw), nil
+}
+
+func machineCertificate(file string) (tls.Certificate, error) {
+	data, err := credential.ReadPrivate(file)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	defer clear(data)
+	pair, err := tls.X509KeyPair(data, data)
+	if err != nil || pair.Leaf == nil {
+		return tls.Certificate{}, errors.New("expected a machine certificate and matching private key in one PEM file")
+	}
+	return pair, nil
+}
+
 // A server can complete ordinary TLS without asking for the configured client
 // certificate. Refuse that connection before net/http writes the bearer.
 func machineTLS(file string) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
-		data, err := credential.ReadPrivate(file)
+		pair, err := machineCertificate(file)
 		if err != nil {
 			return nil, err
-		}
-		defer clear(data)
-		pair, err := tls.X509KeyPair(data, data)
-		if err != nil || pair.Leaf == nil {
-			return nil, errors.New("expected a machine certificate and matching private key in one PEM file")
 		}
 		now := time.Now()
 		if now.Before(pair.Leaf.NotBefore) || !now.Before(pair.Leaf.NotAfter) {

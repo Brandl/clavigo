@@ -73,6 +73,15 @@ func (v *vault) bindTx(tx *sql.Tx, name, path, field, target string, api bool) e
 func (v *vault) unbind(name string) error {
 	return v.write(func(tx *sql.Tx) error {
 		var id string
+		// A joint envelope authenticates the binding revision. Deleting it would
+		// destroy access to an active identity rather than merely stop serving it.
+		var active bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM resources r JOIN managed_keys k ON k.secret=r.secret WHERE r.name=? AND r.field LIKE 'tuf:%' AND r.target='ed25519:'||k.version AND k.state='active')`, name).Scan(&active); err != nil {
+			return err
+		}
+		if active {
+			return errors.New("cannot remove an active custody binding; stop serving the resource to suspend access")
+		}
 		if err := tx.QueryRow(`DELETE FROM resources WHERE name=? RETURNING secret`, name).Scan(&id); err != nil {
 			return err
 		}
@@ -130,6 +139,7 @@ func (r *Binding) Close() error                          { return r.db.Close() }
 func (r *Binding) Field() string                         { return r.field }
 func (r *Binding) Target() string                        { return strings.TrimPrefix(r.target, "api+") }
 func (r *Binding) Signing() bool                         { return r.signVersion > 0 }
+func (r *Binding) Keyless() bool                         { return r.box == nil }
 func (r *Binding) API() bool                             { return !r.Signing() && r.target != credential.Disclosure }
 func (r *Binding) FixedRule() string                     { return r.fixed }
 func (r *Binding) Accepts(p scope.Proposal) bool {

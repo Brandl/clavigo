@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -81,12 +82,12 @@ func (e Endpoint) Access(name string, args []string) error {
 	if err != nil {
 		return err
 	}
-	return e.exchange("/access/"+name, "/decision/", text, nil, func(body io.Reader) error { return showAccess(body, *asJSON, true) })
+	return e.exchange("/access/"+name, "/decision/", text, nil, nil, func(body io.Reader) error { return showAccess(body, *asJSON, true) })
 }
 
 const signatureRoute = "/signature/"
 
-func (e Endpoint) exchange(create, redeem, proposal string, args []string, consume func(io.Reader) error) error {
+func (e Endpoint) exchange(create, redeem, proposal string, args []string, contribute func(string, io.Reader) ([]byte, error), consume func(io.Reader) error) error {
 	token, err := clientToken()
 	if err != nil {
 		return err
@@ -135,6 +136,18 @@ func (e Endpoint) exchange(create, redeem, proposal string, args []string, consu
 	resp, err := post(redeem+id, command)
 	if err != nil {
 		return uncertain(err)
+	}
+	if resp.StatusCode == http.StatusAccepted && redeem == signatureRoute && contribute != nil {
+		inner, err := contribute(id, resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return err
+		}
+		defer clear(inner)
+		resp, err = e.send(ctx, token, http.MethodPost, redeem+id+"/complete", bytes.NewReader(inner))
+		if err != nil {
+			return uncertain(err)
+		}
 	}
 	defer resp.Body.Close()
 	if resp.Header.Get("Clavigo-Decision") == "rejected" {

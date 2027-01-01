@@ -91,7 +91,7 @@ func pairClient(t *testing.T, ctx context.Context, bin string, host []string, or
 	if err := cmd.Wait(); err != nil || !strings.Contains(out.String(), "as "+name+".") {
 		t.Fatalf("pair: %v: %v", err, diagnostics)
 	}
-	for _, file := range []string{"machine.pem", "recipient.key", "server.crt", "client", "connection.toml"} {
+	for _, file := range []string{"machine.pem", "recipient.key", "authority.pin", "server.crt", "client", "connection.toml"} {
 		info, err := os.Lstat(filepath.Join(home, ".clavigo", file))
 		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
 			t.Fatal("missing or exposed", file)
@@ -185,7 +185,9 @@ func startDirectAt(t *testing.T, ctx context.Context, bin string, host []string,
 	t.Helper()
 	srv := exec.CommandContext(ctx, bin, append([]string{"serve"}, names...)...)
 	srv.Env = append(host, "CLAVIGO_TLS_LISTEN="+addr, "CLAVIGO_TLS_FILE="+pair)
-	withPassword(t, srv, password)
+	if strings.Contains(strings.Join(host, "\n"), "CLAVIGO_KEY_FILE=") {
+		withPassword(t, srv, password)
+	}
 	stderr, _ := srv.StderrPipe()
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)

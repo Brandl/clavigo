@@ -2,9 +2,7 @@ package broker
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
 	"net/url"
 	"sort"
@@ -12,7 +10,6 @@ import (
 
 	"github.com/Brandl/clavigo/internal/credential"
 	"github.com/Brandl/clavigo/internal/grant"
-	"github.com/Brandl/clavigo/internal/scope"
 	"github.com/Brandl/clavigo/internal/vault"
 )
 
@@ -32,15 +29,7 @@ var (
 	errRecordApproval = errors.New("could not record decision")
 )
 
-type reviewDetails struct {
-	Actor                                              scope.Context
-	ReviewDevice                                       string `json:",omitempty"`
-	Proposal                                           *scope.Proposal
-	Signing                                            *vault.SignatureReview
-	ID, Proof, Client, Name, Endpoint, Expires, Reason string
-	Path, Field, DecideBy                              string
-	Version                                            int
-}
+type reviewDetails grant.Review
 
 type pendingReview struct {
 	ID, Client, Resource, FirstRule string
@@ -129,16 +118,7 @@ func selection(form url.Values) decision {
 }
 
 func (v reviewDetails) digest(d decision) grant.Digest {
-	data, err := json.Marshal(struct {
-		View                   reviewDetails
-		Action, Duration, Uses string
-		Rules                  []string
-		Follow                 bool
-	}{v, d.action, d.duration, d.uses, d.rules, d.follow})
-	if err != nil {
-		panic(err)
-	} // closed wire types only
-	return sha256.Sum256(data)
+	return grant.Review(v).Digest(d.action, d.duration, d.uses, d.rules, d.follow)
 }
 
 // Serialize proof validation, the vault write and notification of the waiting
@@ -182,6 +162,9 @@ func (b *broker) applyDecision(id string, d decision) error {
 				return errors.New("a signing decision cannot grant further access")
 			}
 			a.signGrant, err = a.signing.Decide(d.reviewer, id, d.action == "sign", a.reviewUntil)
+			if err == nil && a.signGrant != nil && b.keyless {
+				a.offer = &grant.SignOffer{Review: grant.Review(b.reviewView(id, a)), Identity: b.authority.Identity, Signature: d.signature, Envelope: a.signGrant.Envelope()}
+			}
 		} else {
 			err = a.binding.Deny(d.reviewer, id, a.actor.Recipient(), a.version)
 		}

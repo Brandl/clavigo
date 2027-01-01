@@ -39,7 +39,10 @@ var migration9 string
 //go:embed 010.sql
 var migration10 string
 
-const currentSchema = 10
+//go:embed 011.sql
+var migration11 string
+
+const currentSchema = 11
 
 func schemaSteps(from, to int) string {
 	var ddl string
@@ -66,6 +69,9 @@ func schemaSteps(from, to int) string {
 	}
 	if from < 10 && to >= 10 {
 		ddl += migration10
+	}
+	if from < 11 && to >= 11 {
+		ddl += migration11
 	}
 	return ddl
 }
@@ -171,20 +177,26 @@ func openDB(path string, box cipher.AEAD) (*vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	var version int
-	if err := v.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != currentSchema {
-		v.db.Close()
-		var dbErr *sqlite.Error
-		if errors.As(err, &dbErr) && (dbErr.Code()&255 == 5 || dbErr.Code()&255 == 6) {
-			return nil, errors.New("vault database busy; check for another process holding a lock")
-		}
-		return nil, errors.New("unsupported or unreadable vault schema")
+	if err = v.checkSchema(); err == nil {
+		err = v.verifyKey()
 	}
-	if err := v.verifyKey(); err != nil {
+	if err != nil {
 		v.db.Close()
 		return nil, err
 	}
 	return v, nil
+}
+
+func (v *vault) checkSchema() error {
+	var version int
+	if err := v.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != currentSchema {
+		var dbErr *sqlite.Error
+		if errors.As(err, &dbErr) && (dbErr.Code()&255 == 5 || dbErr.Code()&255 == 6) {
+			return errors.New("vault database busy; check for another process holding a lock")
+		}
+		return errors.New("unsupported or unreadable vault schema")
+	}
+	return nil
 }
 
 func (v *vault) verifyKey() error {

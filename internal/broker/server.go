@@ -37,7 +37,7 @@ func Serve(parent context.Context, socket string, args []string, ready func() er
 	if b.api() && len(b.routes.signers) > 0 && local == "" {
 		return errors.New("signing requires terminal review with CLAVIGO_OPERATOR_FILE")
 	}
-	if len(args) == 0 {
+	if len(args) == 0 && !b.keyless {
 		if local != "" || os.Getenv("CLAVIGO_OIDC_ISSUER") != "" {
 			return errors.New("project-only mode uses host grants, not an operator listener")
 		}

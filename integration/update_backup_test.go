@@ -31,7 +31,7 @@ func TestUpdateBackup(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = db.Exec(`DROP TABLE tuf_versions; DROP TABLE tuf_keys; PRAGMA user_version=8`); err != nil {
+			if _, err = db.Exec(`DROP TABLE machine_authorities; DROP TABLE tuf_versions; DROP TABLE tuf_keys; PRAGMA user_version=8`); err != nil {
 				t.Fatal(err)
 			}
 			if err = db.Close(); err != nil {

@@ -119,7 +119,7 @@ func pairMachine(dir, origin, name string) (err error) {
 	defer os.Remove(dir) // Only if empty.
 	key, pin := filepath.Join(dir, "machine.pem"), filepath.Join(dir, "server.crt")
 	c := connection{Broker: origin, TokenFile: filepath.Join(dir, "client"), MachineFile: &key, ServerCert: &pin}
-	for path, value := range map[string][]byte{key: files.MachinePEM, pin: files.ServerCert, c.TokenFile: files.Token, filepath.Join(dir, "recipient.key"): files.RecipientKey} {
+	for path, value := range map[string][]byte{key: files.MachinePEM, pin: files.ServerCert, c.TokenFile: files.Token, filepath.Join(dir, "recipient.key"): files.RecipientKey, filepath.Join(dir, "authority.pin"): files.AuthorityPin} {
 		if err := credential.WriteNew(path, value); err != nil {
 			return err
 		}

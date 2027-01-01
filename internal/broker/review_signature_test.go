@@ -50,7 +50,7 @@ func TestSignedReview(t *testing.T) {
 	if b.applyDecision(view.ID, d) != errInvalidReview || !a.reviewable() {
 		t.Fatal("reused signature with new proof")
 	}
-	view.Signing = &vault.SignatureReview{SHA256: "reviewed digest", Bytes: 512}
+	view.Signing = &grant.SignatureReview{SHA256: "reviewed digest", Bytes: 512}
 	sig, err := authority.SignReview(password, view.digest(d))
 	if err != nil {
 		t.Fatal(err)

@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
@@ -49,7 +51,7 @@ func dialPairing(origin string, machine tls.Certificate) (*tls.Conn, error) {
 }
 
 type MachineFiles struct {
-	MachinePEM, ServerCert, Token, RecipientKey []byte
+	MachinePEM, ServerCert, Token, RecipientKey, AuthorityPin []byte
 }
 
 // Pair authenticates the broker before presenting a newly generated public
@@ -90,7 +92,7 @@ func Pair(origin, name string) (*MachineFiles, error) {
 	if err := grant.ProveMachine(conn, recipient); err != nil {
 		return nil, errors.New("machine recipient verification failed; check both pairing versions and broker availability")
 	}
-	in := bufio.NewScanner(io.LimitReader(conn, 64))
+	in := bufio.NewScanner(io.LimitReader(conn, 128))
 	if !in.Scan() || !credential.ValidPairingCode(in.Text()) {
 		return nil, errors.New("pairing unavailable; check the machine name and broker capacity")
 	}
@@ -109,13 +111,19 @@ func Pair(origin, name string) (*MachineFiles, error) {
 	}
 	token := []byte(rand.Text() + rand.Text())
 	digest := sha256.Sum256(token)
-	if _, err := conn.Write(digest[:]); err != nil || !in.Scan() || in.Text() != "paired" {
+	if _, err := conn.Write(digest[:]); err != nil || !in.Scan() || !strings.HasPrefix(in.Text(), "paired ") {
 		clear(token)
 		clear(recipientKey)
 		return nil, errors.New("pairing outcome unknown; check clavigo machines list before retrying")
 	}
+	pin, err := hex.DecodeString(strings.TrimPrefix(in.Text(), "paired "))
+	if err != nil || len(pin) != sha256.Size {
+		clear(token)
+		clear(recipientKey)
+		return nil, errors.New("invalid pairing authority; check machine enrollment")
+	}
 	machine := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 	machine = append(machine, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: encoded})...)
 	server := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: peer.Raw})
-	return &MachineFiles{MachinePEM: machine, ServerCert: server, Token: token, RecipientKey: recipientKey}, nil
+	return &MachineFiles{MachinePEM: machine, ServerCert: server, Token: token, RecipientKey: recipientKey, AuthorityPin: pin}, nil
 }

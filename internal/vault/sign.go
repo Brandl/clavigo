@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/hpke"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/grant"
 	"github.com/Brandl/clavigo/internal/scope"
 )
 
@@ -40,9 +42,13 @@ func requesterField(db reader, name string) (string, error) {
 }
 
 func (v *vault) bindSigner(name, path, version string, restricted bool, requester string) error {
+	return v.registerSigner(name, path, version, restricted, requester, grant.Identity{})
+}
+
+func (v *vault) registerSigner(name, path, version string, restricted bool, requester string, identity grant.Identity) error {
 	n, err := strconv.Atoi(version)
 	if !credential.ValidName(name) || !validPath(path) || err != nil || n < 1 || strconv.Itoa(n) != version {
-		return errors.New("usage: clavigo resources add NAME --key PATH --version VERSION (--sign | --tuf [--requester MACHINE])")
+		return errors.New("usage: clavigo resources add NAME --key PATH --version VERSION (--sign | --tuf [--requester MACHINE --seal])")
 	}
 	return v.write(func(tx *sql.Tx) error {
 		var secret, field string
@@ -60,16 +66,23 @@ func (v *vault) bindSigner(name, path, version string, restricted bool, requeste
 			}
 			field = pin
 		}
+		revision := rand.Text()
 		err := tx.QueryRow(`INSERT INTO resources(name,revision,secret,field,target)
  SELECT ?,?,s.id,?,? FROM secrets s JOIN managed_keys k ON k.secret=s.id AND k.version=s.version, vault
  WHERE s.path=? AND s.deleted=0 AND s.version=? AND k.state='active' AND needs_review=0
  AND EXISTS(SELECT 1 FROM tuf_keys WHERE secret=s.id AND version=s.version)=?
- RETURNING secret`, name, rand.Text(), field, signTarget+version, path, n, restricted).Scan(&secret)
+ RETURNING secret`, name, revision, field, signTarget+version, path, n, restricted).Scan(&secret)
 		if err == sql.ErrNoRows {
 			return errors.New("expected an active managed Ed25519 key version in an activated vault; use --tuf for restricted keys only")
 		}
 		if err != nil {
 			return err
+		}
+		if requester != "" {
+			r := &Binding{vault: v, name: name, revision: revision, field: field, secret: secret, target: signTarget + version, signVersion: n}
+			if err := v.sealSigner(tx, r, requester, identity); err != nil {
+				return err
+			}
 		}
 		return (auditDetail{Mode: mode, SecretID: secret, Version: n, Subject: requester}).record(tx, "bind", name, "operator")
 	})
@@ -86,13 +99,8 @@ type SignatureRequest struct {
 	digest   string
 	policy   tufPolicy
 	document tufDocument
-}
-
-// SignatureReview is a copy. The public key is the body of the exported PEM.
-type SignatureReview struct {
-	PublicKey, SHA256 string
-	Purpose           string `json:",omitempty"`
-	Bytes             int
+	custody  *grant.SigningKey
+	outer    []byte
 }
 
 func (r *Binding) RequestSignature(c scope.Context, public, message []byte) (*SignatureRequest, error) {
@@ -138,13 +146,13 @@ func (q *SignatureRequest) requesterAllowed(db reader) bool {
 
 func (q *SignatureRequest) Key() (string, int) { return q.path, q.binding.signVersion }
 
-func (q *SignatureRequest) Review() SignatureReview {
+func (q *SignatureRequest) Review() grant.SignatureReview {
 	der, _ := x509.MarshalPKIXPublicKey(q.public)
 	var purpose string
 	if q.policy.Role != "" {
 		purpose = fmt.Sprintf("TUF %s · %s · metadata v%d · expires %s · signing deadline %s", q.policy.Repository, q.policy.Role, q.document.Version, q.document.Expires, q.policy.Until)
 	}
-	return SignatureReview{Purpose: purpose, PublicKey: base64.StdEncoding.EncodeToString(der), SHA256: q.digest, Bytes: len(q.message)}
+	return grant.SignatureReview{Custody: q.custody, Envelope: sha256.Sum256(q.outer), Purpose: purpose, PublicKey: base64.StdEncoding.EncodeToString(der), SHA256: q.digest, Bytes: len(q.message)}
 }
 
 func (q *SignatureRequest) current(db reader) (string, error) {
@@ -152,8 +160,8 @@ func (q *SignatureRequest) current(db reader) (string, error) {
 	var path string
 	err := db.QueryRow(`SELECT s.path FROM resources r JOIN secrets s ON s.id=r.secret
  JOIN managed_keys k ON k.secret=s.id AND k.version=s.version, vault
- WHERE r.revision=? AND r.secret=? AND r.target=? AND r.field=? AND s.deleted=0 AND s.version=?
- AND k.state='active' AND k.public=? AND needs_review=0`, r.revision, r.secret, r.target, r.field, r.signVersion, []byte(q.public)).Scan(&path)
+ WHERE r.name=? AND r.revision=? AND r.secret=? AND r.target=? AND r.field=? AND s.deleted=0 AND s.version=?
+ AND k.state='active' AND k.public=? AND needs_review=0`, r.name, r.revision, r.secret, r.target, r.field, r.signVersion, []byte(q.public)).Scan(&path)
 	return path, err
 }
 
@@ -175,16 +183,23 @@ func (q *SignatureRequest) check(tx *sql.Tx, until time.Time) error {
 	if err != nil || policy != q.policy || !q.requesterAllowed(tx) {
 		return ErrPermission
 	}
+	if k := q.custody; k != nil {
+		var found int
+		if tx.QueryRow(`SELECT 1 FROM machine_authorities WHERE name=? AND pin=?`, k.Machine, k.Authority[:]).Scan(&found) != nil {
+			return ErrPermission
+		}
+	}
 	return q.checkPolicy(tx)
 }
 
 // A grant exists only in the broker's pending queue. A restore or restart
 // cannot reissue it from the audit trail.
 type SignatureGrant struct {
-	request *SignatureRequest
-	id      string
-	until   time.Time
-	used    atomic.Bool
+	request  *SignatureRequest
+	id       string
+	until    time.Time
+	used     atomic.Bool
+	reviewer *Reviewer
 }
 
 func (q *SignatureRequest) Decide(reviewer *Reviewer, id string, allow bool, until time.Time) (*SignatureGrant, error) {
@@ -208,11 +223,15 @@ func (q *SignatureRequest) Decide(reviewer *Reviewer, id string, allow bool, unt
 	if err != nil || !allow {
 		return nil, err
 	}
-	return &SignatureGrant{request: q, id: id, until: until}, nil
+	return &SignatureGrant{request: q, id: id, until: until, reviewer: reviewer}, nil
 }
 
 // Do not return even a valid signature if recording its use or committing fails.
 func (g *SignatureGrant) Sign(ctx context.Context, actor scope.Context) ([]byte, error) {
+	return g.SignWith(ctx, actor, nil, nil)
+}
+
+func (g *SignatureGrant) SignWith(ctx context.Context, actor scope.Context, executor hpke.PrivateKey, inner []byte) ([]byte, error) {
 	if g == nil || g.request == nil || actor != g.request.actor || g.used.Swap(true) {
 		return nil, ErrPermission
 	}
@@ -227,20 +246,37 @@ func (g *SignatureGrant) Sign(ctx context.Context, actor scope.Context) ([]byte,
 		if err := tx.QueryRow(`SELECT ciphertext FROM versions WHERE secret=? AND version=?`, r.secret, r.signVersion).Scan(&sealed); err != nil {
 			return err
 		}
-		seed, err := r.box.Open(nil, nil, sealed, q.policy.label(r.secret, r.signVersion, q.public))
-		defer clear(seed)
-		if err != nil || len(seed) != ed25519.SeedSize {
-			return errors.New("managed key unavailable")
-		}
-		private := ed25519.NewKeyFromSeed(seed)
-		defer clear(private)
 		if err := q.advance(tx); err != nil {
 			return err
 		}
-		if !bytes.Equal(private[ed25519.SeedSize:], q.public) || ctx.Err() != nil || !time.Now().Before(until) || !q.withinPolicy(time.Now()) {
+		if q.custody != nil {
+			if r.box != nil || !bytes.Equal(q.outer, sealed) || !g.reviewer.eligible(tx) {
+				return ErrPermission
+			}
+			var err error
+			signature, err = q.custody.Sign(executor, inner, q.message)
+			if err != nil {
+				return ErrPermission
+			}
+		} else {
+			if r.box == nil || executor != nil || inner != nil {
+				return ErrPermission
+			}
+			seed, err := r.box.Open(nil, nil, sealed, q.policy.label(r.secret, r.signVersion, q.public))
+			defer clear(seed)
+			if err != nil || len(seed) != ed25519.SeedSize {
+				return errors.New("managed key unavailable")
+			}
+			private := ed25519.NewKeyFromSeed(seed)
+			defer clear(private)
+			if !bytes.Equal(private[ed25519.SeedSize:], q.public) {
+				return ErrPermission
+			}
+			signature = ed25519.Sign(private, q.message)
+		}
+		if ctx.Err() != nil || !time.Now().Before(until) || !q.withinPolicy(time.Now()) {
 			return ErrPermission
 		}
-		signature = ed25519.Sign(private, q.message)
 		return q.record(tx, g.id, "sign", until)
 	})
 	if err != nil {

@@ -30,13 +30,13 @@ func Review(endpoint client.Endpoint, path, id string) error {
 	if (path == "") == (endpoint.Broker == "") || id != "" && !credential.ValidName(id) {
 		return errors.New("use clavigo access review [ID] with either a local operator file or a paired operator machine")
 	}
-	var user operatorFile
+	var user grant.Operator
 	var remote *client.ReviewTransport
 	var err error
 	if endpoint.Broker != "" {
 		remote, user.Salt, err = endpoint.Operator()
 	} else {
-		user, err = readOperator(path)
+		user, err = grant.ReadOperator(path)
 		clear(user.ServerKey)
 		clear(user.Executor)
 	}
@@ -77,11 +77,11 @@ func Review(endpoint client.Endpoint, path, id string) error {
 }
 
 func reviewTerminal(tty io.ReadWriter, transport http.RoundTripper, origin, id string, password []byte) error {
-	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	httpClient := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	var err error
 	if id == "" {
 		var pending []pendingReview
-		if err := getReview(client, origin+"/review", &pending); err != nil {
+		if err := getReview(httpClient, origin+"/review", &pending); err != nil {
 			return err
 		}
 		if len(pending) == 0 {
@@ -94,7 +94,7 @@ func reviewTerminal(tty io.ReadWriter, transport http.RoundTripper, origin, id s
 		}
 	}
 	var view reviewDetails
-	if err := getReview(client, origin+"/review/"+id, &view); err != nil {
+	if err := getReview(httpClient, origin+"/review/"+id, &view); err != nil {
 		return err
 	}
 	if view.ID != id || view.Proof == "" {
@@ -105,8 +105,18 @@ func reviewTerminal(tty io.ReadWriter, transport http.RoundTripper, origin, id s
 		if view.ReviewDevice == "" {
 			return errors.New("missing paired review device")
 		}
-		if err := getReview(client, origin+"/authority", &authority); err != nil {
+		if err := getReview(httpClient, origin+"/authority", &authority); err != nil {
 			return err
+		}
+		pin, err := client.AuthorityPin()
+		if err != nil || pin != authority.Identity.Pin() {
+			return errors.New("operator authority differs from pairing; decision not submitted")
+		}
+		if view.Signing != nil && view.Signing.Custody != nil {
+			k := view.Signing.Custody
+			if k.Authority != pin || k.Server != authority.Identity.Executor || k.Machine != view.Client || k.Resource != view.Name || view.ReviewDevice == view.Client {
+				return errors.New("invalid signing participants")
+			}
 		}
 	}
 	fields, err := terminalDecision(tty, view)
@@ -120,7 +130,7 @@ func reviewTerminal(tty io.ReadWriter, transport http.RoundTripper, origin, id s
 		}
 		fields.Set("signature", hex.EncodeToString(sig))
 	}
-	return submitDecision(client, tty, origin+"/decide/"+id, fields)
+	return submitDecision(httpClient, tty, origin+"/decide/"+id, fields)
 }
 
 func chooseReview(tty io.ReadWriter, pending []pendingReview) (string, error) {

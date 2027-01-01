@@ -4,10 +4,12 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"github.com/Brandl/clavigo/internal/testutil"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Brandl/clavigo/internal/grant"
+	"github.com/Brandl/clavigo/internal/testutil"
 )
 
 func TestPairingDecision(t *testing.T) {
@@ -50,7 +52,7 @@ func TestPairingDecision(t *testing.T) {
 	if err := r.ReserveGatewayNames(map[string]string{"register": "fixture"}); err != nil {
 		t.Fatal(err)
 	}
-	if r.FinishPairing(race, digest[:]) == nil {
+	if r.FinishPairing(race, digest[:], grant.Digest{}) == nil {
 		t.Fatal("pairing took a gateway name during review")
 	}
 	r.CancelPairing(race)
@@ -61,20 +63,20 @@ func TestPairingDecision(t *testing.T) {
 	if _, err := r.BeginPairing(first.peer); err == nil {
 		t.Fatal("issued a second code for a pending name")
 	}
-	if r.FinishPairing(first, digest[:]) == nil || approve(first.Code) != nil {
+	if r.FinishPairing(first, digest[:], grant.Digest{}) == nil || approve(first.Code) != nil {
 		t.Fatal("enrollment before approval or lost request")
 	}
-	if r.FinishPairing(other, digest[:]) == nil {
+	if r.FinishPairing(other, digest[:], grant.Digest{}) == nil {
 		t.Fatal("approval transferred to another request")
 	}
 	replaced := *first
 	replaced.peer = other.peer
-	if r.FinishPairing(&replaced, digest[:]) == nil {
+	if r.FinishPairing(&replaced, digest[:], grant.Digest{}) == nil {
 		t.Fatal("certificate substitution")
 	}
 	expire(first)
 	expire(other)
-	if r.FinishPairing(first, digest[:]) == nil || approve(other.Code) == nil {
+	if r.FinishPairing(first, digest[:], grant.Digest{}) == nil || approve(other.Code) == nil {
 		t.Fatal("expired approval accepted")
 	}
 	p := begin("inventory")
@@ -86,7 +88,7 @@ func TestPairingDecision(t *testing.T) {
 	if err := approve(p.Code); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.FinishPairing(p, digest[:]); err != nil {
+	if err := r.FinishPairing(p, digest[:], grant.Digest{}); err != nil {
 		t.Fatal(err)
 	}
 	if r.ReserveGatewayNames(map[string]string{"store": "fixture"}) == nil {

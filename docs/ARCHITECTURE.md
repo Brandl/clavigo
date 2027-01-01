@@ -1,6 +1,14 @@
 # Clavigo architecture
 
-> **v0.5 development:** `internal/grant` tests a new envelope format. Schema 10 retires old enrollments and grants but still uses one password-protected vault key. Do not rely on scoped decryption in a deployment.
+> **v0.5 development:** Only newly bound, certificate-restricted TUF signers have a cooperative serving path. Ordinary borrowing and API execution still require an unlocked vault. Do not deploy this build or bind existing signing keys.
+
+### Disposable signing tests
+
+Schema 11 records the operator authority fingerprint at pairing. The client saves the same fingerprint in `authority.pin`. This trusts the pinned TLS endpoint at enrollment, not an independent check of the initial authority. No old pairing acquires a fingerprint automatically.
+
+Binding a requester seals the seed to the executor and then to the requester, replacing the vault ciphertext. The authenticated context includes the original policy, public key, version and resource revision. **This is irreversible.** Losing either private key can strand that identity. There is no staged migration, recovery or rebinding workflow yet.
+
+The signing-only listener starts without the vault key or password. It exposes neither project management nor a host review socket. Before contributing, the requester verifies the paired authority’s signed approval against the exact local bytes, public key, request, resource and deadlines. The executor checks both devices, policy, ciphertext and role counter again before releasing a signature. A captured inner envelope can be reused by an executor that bypasses these checks. This is not threshold signing.
 
 ### Delegation cutover audit
 
@@ -114,7 +122,7 @@ After [verifying access](#verify-access), press Ctrl-C in the broker terminal. T
 
 For [one vault across machines](DIRECT.md), the broker listens on a private address instead of the client socket. It terminates TLS itself. Do not share the broker private key with a gateway.
 
-`clavigo connect HTTPS_ORIGIN` negotiates the pairing protocol (`clavigo-pair/2` via ALPN) on that port. The client verifies the broker certificate and hostname. The broker checks a new self-signed Ed25519 client leaf and TLS proof of possession. Its single URI SAN binds the independently generated X25519 recipient public key. Before displaying a code, the client must open a random HPKE challenge bound to this TLS 1.3 connection via an exporter. A challenge from another connection is invalid. The private recipient key stays in `recipient.key` on the client. This proves possession at enrollment, not workload isolation, grant issuance or owner approval of a catalog. There is no pairing v1 fallback. This connection cannot carry HTTP requests. A server-generated code selects the pending request for a local vault administrator. Approval is single-use, bound to the certificate fingerprint and valid only within the original five-minute window. Only the initiating connection can submit its bearer digest to finish. A restart loses that connection, not a completed enrollment.
+`clavigo connect HTTPS_ORIGIN` negotiates the pairing protocol (`clavigo-pair/3` via ALPN) on that port. The client verifies the broker certificate and hostname. The broker checks a new self-signed Ed25519 client leaf and TLS proof of possession. Its single URI SAN binds the independently generated X25519 recipient public key. Before displaying a code, the client must open a random HPKE challenge bound to this TLS 1.3 connection via an exporter. A challenge from another connection is invalid. The private recipient key stays in `recipient.key` on the client. This proves possession at enrollment, not workload isolation, grant issuance or owner approval of a catalog. There is no pairing v1 fallback. This connection cannot carry HTTP requests. A server-generated code selects the pending request for a local vault administrator. Approval is single-use, bound to the certificate fingerprint and valid only within the original five-minute window. Only the initiating connection can submit its bearer digest to finish. A restart loses that connection, not a completed enrollment.
 
 The client pins the verified server leaf and checks `/status` on a new connection before saving the connection settings. All HTTP operations require an enrolled TLS certificate and the corresponding bearer or child session. The broker rechecks enrollment on each request. Only this listener serves remote vault operations. A host operator approves project disclosures; a requesting machine cannot issue grants.
 

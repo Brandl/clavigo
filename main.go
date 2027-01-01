@@ -84,7 +84,7 @@ func commandHelp(command string) error {
 	case "keys public":
 		fmt.Println("\nPrint a public key in PEM format on the vault host. Check the version state with secrets history.")
 	case "resources add":
-		fmt.Println("\nRegister a new token with an origin, or select an existing --secret or --key. --borrow delivers plaintext. --sign binds a general-purpose Ed25519 version. Direct --tuf requests require --requester and a separate paired operator. Registration grants no access.")
+		fmt.Println("\nRegister a new token with an origin, or select an existing --secret or --key. --borrow delivers plaintext. --sign binds a general-purpose Ed25519 version. Direct --tuf requests require --requester and a separate paired operator. --seal irreversibly replaces signing key custody; disposable tests only. Registration grants no access.")
 	case "serve":
 		fmt.Println("\nRun in the foreground with explicit vault and transport settings. Use unlock for a temporary local broker. For persistent setup see docs/README.md#broker-settings.")
 	case "sessions":

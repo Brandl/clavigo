@@ -17,6 +17,16 @@ import (
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 )
 
+// Construct historical certificate-bound rows without invoking current custody transfer.
+func legacyBinding(v *vault, name, path string) error {
+	field, err := requesterField(v.db, "worker")
+	if err != nil {
+		return err
+	}
+	_, err = v.db.Exec(`INSERT INTO resources(name,revision,secret,field,target) SELECT ?,?,id,?,'ed25519:1' FROM secrets WHERE path=?`, name, rand.Text(), field, path)
+	return err
+}
+
 func TestTUFSigning(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLAVIGO_VAULT", filepath.Join(dir, "vault.db"))
@@ -83,7 +93,7 @@ func TestTUFSigning(t *testing.T) {
 		check(err)
 		_, err = v.db.Exec(`INSERT INTO operator_devices VALUES ('owner','desk'),('owner','worker')`)
 		check(err)
-		check(v.bindSigner("paired", path, "1", true, "worker"))
+		check(legacyBinding(v, "paired", path))
 		binding, err := v.binding("paired")
 		check(err)
 		if _, err = binding.RequestSignature(actor, public, message); err == nil {
@@ -112,7 +122,9 @@ func TestTUFSigning(t *testing.T) {
 		if sig, err := g.Sign(t.Context(), paired); err == nil || sig != nil {
 			t.Fatal("signed after replacement")
 		}
-		check(v.unbind("paired"))
+		if v.unbind("paired") == nil {
+			t.Fatal("removed an active requester binding")
+		}
 	}
 	reject([]byte("arbitrary bytes"))
 	reject(append(bytes.Clone(message), '\n'))

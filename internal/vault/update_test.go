@@ -12,7 +12,8 @@ import (
 
 var fixturePassword = []byte(testutil.Password)
 
-const dropTUF = `DROP TABLE tuf_versions; DROP TABLE tuf_keys;`
+const dropPins = `DROP TABLE machine_authorities;`
+const dropTUF = dropPins + `DROP TABLE tuf_versions; DROP TABLE tuf_keys;`
 
 func TestUpgradePairedMachines(t *testing.T) {
 	for _, version := range []string{"6", "7", "8", "9"} {
@@ -32,7 +33,7 @@ func upgradePairedMachines(t *testing.T, version string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	drop := ""
+	drop := dropPins
 	if version != "9" {
 		drop = dropTUF
 	}

@@ -41,7 +41,9 @@ func TestPairedTUF(t *testing.T) {
 	host := []string{"CLAVIGO_VAULT=" + dir + "/vault.db", "CLAVIGO_KEY_FILE=" + dir + "/key"}
 	admin := func(args ...string) { t.Helper(); vaultCommand(t, bin, host, "", args...) }
 	initService(t, bin, host)
-	serviceOperator(t, host, dir)
+	op := "CLAVIGO_OPERATOR_FILE=" + serviceOperator(t, host, dir)
+	host = append(host, op)
+	executor := []string{host[0], op}
 	expires := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
 	root := metadata.Root(expires)
 	pub, private, err := ed25519.GenerateKey(rand.Reader)
@@ -50,7 +52,7 @@ func TestPairedTUF(t *testing.T) {
 	check(err)
 	check(root.Signed.AddKey(offline, "root"))
 	pair, ca := directTLS(t)
-	origin, stop := startDirectAt(t, ctx, bin, host, pair, "127.0.0.1:0")
+	origin, stop := startDirectAt(t, ctx, bin, executor, pair, "127.0.0.1:0")
 	worker := pairClient(t, ctx, bin, host, origin, ca, "worker")
 	desk := pairClient(t, ctx, bin, host, origin, ca, "desk")
 	stop()
@@ -65,7 +67,7 @@ func TestPairedTUF(t *testing.T) {
 		policy := fmt.Sprintf(`{"repository":"bakery/store","role":%q,"until":%q%s}`, role, expires.Format(time.RFC3339), prefix)
 		check(os.WriteFile(file, []byte(policy), 0600))
 		admin("keys", "generate", path, "--type", "ed25519", "--tuf", file)
-		admin("resources", "add", role, "--key", path, "--version", "1", "--tuf", "--requester", "worker")
+		admin("resources", "add", role, "--key", path, "--version", "1", "--tuf", "--requester", "worker", "--seal")
 		cmd := exec.CommandContext(ctx, bin, "keys", "public", path, "1")
 		cmd.Env = host
 		withPassword(t, cmd, password)
@@ -88,8 +90,13 @@ func TestPairedTUF(t *testing.T) {
 	check(err)
 	anchor, err := root.ToBytes(false)
 	check(err)
-	startDirectAt(t, ctx, bin, append(host, "CLAVIGO_OPERATOR_FILE="+dir+"/operator.json"), pair, strings.TrimPrefix(origin, "https://"), roles...)
 	admin("machines", "permissions", "desk", "--operator")
+	if err := os.Remove(filepath.Join(dir, "key")); err != nil {
+		t.Fatal(err)
+	}
+	_, restart := startDirectAt(t, ctx, bin, executor, pair, strings.TrimPrefix(origin, "https://"), roles...)
+	restart()
+	startDirectAt(t, ctx, bin, executor, pair, strings.TrimPrefix(origin, "https://"), roles...)
 	d := deployment{binary: bin, key: bearer}
 	sign := func(role string, doc any) []metadata.Signature {
 		t.Helper()

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/grant"
 )
 
 // ReserveGatewayNames serializes gateway startup with pairing completion.
@@ -139,7 +140,7 @@ func (r *Binding) CancelPairing(p *Pairing) {
 	_, _ = r.db.Exec(`UPDATE pairings SET state='closed' WHERE id=? AND state!='closed'`, p.id)
 }
 
-func (r *Binding) FinishPairing(p *Pairing, digest []byte) error {
+func (r *Binding) FinishPairing(p *Pairing, digest []byte, pin grant.Digest) error {
 	return r.write(func(tx *sql.Tx) error {
 		now := time.Now()
 		if now.Before(p.peer.NotBefore) || !now.Before(p.peer.NotAfter) {
@@ -157,6 +158,14 @@ func (r *Binding) FinishPairing(p *Pairing, digest []byte) error {
 		}
 		if _, err := tx.Exec(`INSERT INTO machine_tokens(name,digest) VALUES(?,?)`, name, digest); err != nil {
 			return err
+		}
+		if pin != (grant.Digest{}) {
+			if _, err := grant.MachineKey(p.peer); err != nil {
+				return ErrPermission
+			}
+			if _, err := tx.Exec(`INSERT INTO machine_authorities(name,pin) VALUES(?,?)`, name, pin[:]); err != nil {
+				return err
+			}
 		}
 		return event(tx, "enroll", name, "operator")
 	})

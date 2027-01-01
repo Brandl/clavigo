@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Brandl/clavigo/internal/grant"
 	"time"
 )
 
@@ -14,12 +16,12 @@ func TestReviewIdentities(t *testing.T) {
 	// Use the same test password in two installations. The independent identities
 	// must not be interchangeable, even with access to the other review socket.
 	pass := []byte("disposable review password")
-	setup := func() (string, operatorFile) {
+	setup := func() (string, grant.Operator) {
 		path := filepath.Join(t.TempDir(), "review")
 		if err := WriteOperator(path, pass); err != nil {
 			t.Fatal(err)
 		}
-		op, err := readOperator(path)
+		op, err := grant.ReadOperator(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -37,7 +39,7 @@ func TestReviewIdentities(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name           string
-		client, server operatorFile
+		client, server grant.Operator
 		ok             bool
 	}{
 		{"paired", a, a, true}, {"untrusted broker", a, b, false}, {"untrusted operator", b, a, false}, {"no operator", a, a, false},

@@ -6,7 +6,7 @@ import (
 )
 
 // A separate TLS protocol on the direct port, never an unauthenticated HTTP route.
-const PairingProtocol = "clavigo-pair/2"
+const PairingProtocol = "clavigo-pair/3"
 const PairingWindow = 5 * time.Minute
 
 var pairingCode = regexp.MustCompile(`^[0-9]{3}-[0-9]{3}$`)

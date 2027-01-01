@@ -3,6 +3,7 @@ package vault
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"syscall"
 
 	"github.com/Brandl/clavigo/internal/credential"
@@ -12,9 +13,9 @@ import (
 // Keep an administrative credential change exclusive with serving, even if the
 // service uses a different key file for the same database.
 func ServiceLock(exclusive bool) (*os.File, error) {
-	path, _, err := vaultPaths()
-	if err != nil {
-		return nil, err
+	path := os.Getenv("CLAVIGO_VAULT")
+	if !filepath.IsAbs(path) {
+		return nil, errors.New("set CLAVIGO_VAULT to an absolute database path")
 	}
 	// Darwin's flock conflicts with SQLite's fcntl locks on the same inode.
 	// Keep the sidecar in place: unlinking it would split concurrent lockers.

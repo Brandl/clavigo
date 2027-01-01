@@ -18,17 +18,6 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// The broker holds its own TLS identity and trusts one operator certificate.
-// The corresponding operator private key is never written to disk.
-type operatorFile struct {
-	Salt      []byte             `json:"salt"`
-	Operator  []byte             `json:"operator_certificate"`
-	Server    []byte             `json:"broker_certificate"`
-	ServerKey ed25519.PrivateKey `json:"broker_private_key"`
-	Executor  []byte             `json:"executor_key"`
-	Authority grant.Authority    `json:"authority"`
-}
-
 const reviewHost = "review.clavigo.invalid"
 
 func operatorKey(password, salt []byte) ed25519.PrivateKey {
@@ -42,7 +31,7 @@ func operatorKey(password, salt []byte) ed25519.PrivateKey {
 func CheckTransition(path, pending string) error {
 	var pin grant.Digest
 	for n, file := range []string{path, pending} {
-		user, err := loadOperator(file)
+		user, err := grant.LoadOperator(file)
 		if err != nil {
 			return err
 		}
@@ -62,7 +51,7 @@ func CheckTransition(path, pending string) error {
 
 // CheckOperator proves the password controls this identity before replacing it.
 func CheckOperator(path string, password []byte) error {
-	user, err := loadOperator(path)
+	user, err := grant.LoadOperator(path)
 	if err != nil {
 		return err
 	}
@@ -109,7 +98,7 @@ func WriteOperator(path string, password []byte) error {
 // A password change replaces the login proof, not either participant's
 // long-lived grant identity. Publish the entire bundle via the pending file.
 func RewrapOperator(path, dest string, old, next []byte) error {
-	user, err := readOperator(path)
+	user, err := grant.ReadOperator(path)
 	if err != nil {
 		return err
 	}
@@ -123,7 +112,7 @@ func RewrapOperator(path, dest string, old, next []byte) error {
 }
 
 func writeOwner(path string, password, executor []byte, authority grant.Authority) error {
-	user := operatorFile{Salt: make([]byte, 16), Executor: executor, Authority: authority}
+	user := grant.Operator{Salt: make([]byte, 16), Executor: executor, Authority: authority}
 	rand.Read(user.Salt)
 	client := operatorKey(password, user.Salt)
 	defer clear(client)
@@ -136,7 +125,7 @@ func writeOwner(path string, password, executor []byte, authority grant.Authorit
 }
 
 // The review listener's private TLS key is generated only on its own host.
-func installOperator(path string, user operatorFile) error {
+func installOperator(path string, user grant.Operator) error {
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return err
@@ -150,8 +139,8 @@ func installOperator(path string, user operatorFile) error {
 	return saveOperator(path, user)
 }
 
-func saveOperator(path string, user operatorFile) error {
-	if !user.validAuthority() {
+func saveOperator(path string, user grant.Operator) error {
+	if !user.ValidAuthority() {
 		return errors.New("invalid owner or executor identity")
 	}
 	data, err := json.Marshal(user)
@@ -160,34 +149,6 @@ func saveOperator(path string, user operatorFile) error {
 	}
 	defer clear(data)
 	return credential.WriteNew(path, data)
-}
-
-func readOperator(path string) (operatorFile, error) {
-	if _, err := os.Lstat(path + ".pending"); !os.IsNotExist(err) {
-		return operatorFile{}, errors.New("password change interrupted; run clavigo passwd on the vault host")
-	}
-	return loadOperator(path)
-}
-
-func (u operatorFile) validAuthority() bool {
-	expected := u.Authority.Identity.Executor
-	_, err := grant.Private(u.Executor, expected)
-	return err == nil && u.Authority.Valid(expected)
-}
-
-func loadOperator(path string) (operatorFile, error) {
-	var user operatorFile
-	data, err := credential.ReadPrivate(path)
-	if err != nil {
-		return user, err
-	}
-	defer clear(data)
-	if json.Unmarshal(data, &user) != nil || len(user.Salt) != 16 || len(user.ServerKey) != ed25519.PrivateKeySize || !user.validAuthority() {
-		clear(user.ServerKey)
-		clear(user.Executor)
-		return operatorFile{}, errors.New("invalid or unprovisioned operator file; preserve the original installation")
-	}
-	return user, nil
 }
 
 // Only the two locally provisioned leaf certificates are trusted. No system
@@ -219,7 +180,7 @@ func reviewTLS(cert []byte, key ed25519.PrivateKey, peer []byte, server bool) (*
 }
 
 func (b *broker) localListener(path string) (net.Listener, error) {
-	user, err := readOperator(path)
+	user, err := grant.ReadOperator(path)
 	if err != nil {
 		return nil, err
 	}
@@ -235,6 +196,13 @@ func (b *broker) localListener(path string) (net.Listener, error) {
 		}
 		b.operatorSalt = user.Salt
 		b.authority = user.Authority
+		if b.keyless {
+			// These bindings require an independent paired reviewer. Do not
+			// expose a second, host-only review path or create its socket.
+			clear(user.ServerKey)
+			b.executor, err = grant.Private(user.Executor, b.authority.Identity.Executor)
+			return nil, err
+		}
 	}
 	socket := path + ".sock"
 	listener, err := net.Listen("unix", socket)

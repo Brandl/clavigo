@@ -244,14 +244,14 @@ func TestCustodyRehearsal(t *testing.T) {
 		file := filepath.Join(dir, role+".json")
 		check(os.WriteFile(file, []byte(policy.encoded()), 0600))
 		check(v.manageKey("generate", []string{"bakery/" + role, "--type", "ed25519", "--tuf", file}))
-		check(v.bindSigner(role, "bakery/"+role, "1", true, "worker"))
+		check(legacyBinding(v, role, "bakery/"+role))
 		pin := pinnedSigner{policy: policy}
 		check(v.db.QueryRow(`SELECT secret,public FROM managed_keys JOIN resources USING(secret) WHERE name=?`, role).Scan(&pin.id, &pin.public))
 		pins[role] = pin
 		_, err = v.db.Exec(`INSERT INTO tuf_versions VALUES(?,?,?)`, policy.Repository, role, i+7)
 		check(err)
 	}
-	_, err = v.db.Exec(`PRAGMA user_version=9`)
+	_, err = v.db.Exec(dropPins + `PRAGMA user_version=9`)
 	check(err)
 	t.Run("reset-authority", func(t *testing.T) { testResetSigningVault(t, v, pins) })
 	inventory, err := custodyInventory(v.db)

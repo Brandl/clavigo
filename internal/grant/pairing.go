@@ -48,7 +48,7 @@ func pairingContext(state tls.ConnectionState) ([]byte, error) {
 	if state.Version != tls.VersionTLS13 || state.NegotiatedProtocol != credential.PairingProtocol || state.DidResume || !state.HandshakeComplete {
 		return nil, errDenied
 	}
-	return state.ExportKeyingMaterial("EXPORTER-Clavigo-recipient-pairing-v2", nil, 32)
+	return state.ExportKeyingMaterial("EXPORTER-Clavigo-recipient-pairing-v3", nil, 32)
 }
 
 func VerifyMachine(conn *tls.Conn) error {

@@ -5,13 +5,17 @@ import (
 	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/grant"
 	"golang.org/x/term"
 )
 
@@ -51,7 +55,42 @@ func (e Endpoint) Sign(name, path string) error {
 		return err
 	}
 	defer clear(message)
-	return e.exchange("/sign/"+name+"/"+hex.EncodeToString(key), signatureRoute, string(message), nil, func(r io.Reader) error {
+	contribute := func(id string, body io.Reader) ([]byte, error) {
+		denied := errors.New("cannot verify signing grant against the paired authority, recipient and exact input; no contribution sent")
+		var offer grant.SignOffer
+		data, err := io.ReadAll(io.LimitReader(body, 16385))
+		if err != nil || len(data) > 16384 || json.Unmarshal(data, &offer) != nil {
+			return nil, denied
+		}
+		file := os.Getenv("CLAVIGO_MACHINE_FILE")
+		pin, err := AuthorityPin()
+		if err != nil {
+			return nil, denied
+		}
+		pair, err := machineCertificate(file)
+		if err != nil {
+			return nil, denied
+		}
+		bound, err := grant.MachineKey(pair.Leaf)
+		if err != nil {
+			return nil, denied
+		}
+		raw, err := credential.ReadPrivate(filepath.Join(filepath.Dir(file), "recipient.key"))
+		if err != nil {
+			return nil, denied
+		}
+		defer clear(raw)
+		recipient, err := grant.Private(raw, bound)
+		if err != nil {
+			return nil, denied
+		}
+		inner, err := offer.Contribute(pin, recipient, pair.Leaf.Subject.CommonName, id, name, key, message, time.Now())
+		if err != nil {
+			return nil, denied
+		}
+		return inner, nil
+	}
+	return e.exchange("/sign/"+name+"/"+hex.EncodeToString(key), signatureRoute, string(message), nil, contribute, func(r io.Reader) error {
 		sig, err := io.ReadAll(io.LimitReader(r, ed25519.SignatureSize+1))
 		if err != nil || !ed25519.Verify(key, message, sig) {
 			return errors.New("invalid detached signature from broker")

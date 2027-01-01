@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"crypto/hpke"
 	"crypto/rand"
 	"crypto/x509"
 	"database/sql"
@@ -26,6 +27,8 @@ import (
 // HTTP and signing resources can share a broker. Serve plaintext disclosure alone.
 type broker struct {
 	direct        bool
+	keyless       bool
+	executor      hpke.PrivateKey
 	operator      *x509.Certificate
 	operatorSalt  []byte
 	authority     grant.Authority
@@ -50,6 +53,8 @@ type approval struct {
 	granted      scope.Permission
 	signing      *vault.SignatureRequest
 	signGrant    *vault.SignatureGrant
+	offer        *grant.SignOffer
+	offered      bool
 	path         string
 	version      int
 	expires      time.Time
@@ -95,6 +100,30 @@ func newBroker(names []string) (*broker, error) {
 		if err != nil || b.ttl <= 0 || b.ttl > 15*time.Minute {
 			return nil, errors.New("approval lifetime must be positive and at most 15m")
 		}
+	}
+	if _, hasKey := os.LookupEnv("CLAVIGO_KEY_FILE"); direct && !hasKey {
+		if _, supplied := os.LookupEnv("CLAVIGO_PASSWORD_FD"); supplied || os.Getenv("CLAVIGO_OPERATOR_FILE") == "" {
+			return nil, errors.New("scoped serving requires an operator file and no vault password")
+		}
+		base, err := vault.OpenExecutor()
+		if err != nil {
+			return nil, err
+		}
+		b.keyless, b.binding, b.routes = true, base, &apiRoutes{}
+		if len(names) != 0 {
+			first, err := base.Sibling(names[0])
+			if err == nil {
+				b.routes, err = registerResources(first, names[1:])
+			}
+			if err == nil && len(b.routes.signers) != len(names) {
+				err = errors.New("scoped serving requires certificate-bound signing resources")
+			}
+			if err != nil {
+				base.Close()
+				return nil, err
+			}
+		}
+		return b, nil
 	}
 	if len(names) == 0 {
 		var err error
@@ -173,21 +202,28 @@ func (b *broker) clientAPI() http.Handler {
 		json.NewEncoder(w).Encode(c)
 	}))
 	if b.direct {
-		mux.HandleFunc("POST /vault", auth(b.vaultOperation))
+		if !b.keyless {
+			mux.HandleFunc("POST /vault", auth(b.vaultOperation))
+		}
 		if b.operator != nil && b.api() {
 			b.operatorRoutes(mux)
 		}
 	}
 	if b.api() {
-		mux.HandleFunc("POST /sessions", auth(b.startSession))
-		mux.HandleFunc("DELETE /sessions/current", auth(b.endSession))
 		mux.HandleFunc("GET /access", auth(b.accessList))
-		mux.HandleFunc("POST /access/{resource}", auth(b.create))
-		mux.HandleFunc("POST /decision/{id}", auth(b.redeem))
 		if len(b.routes.signers) > 0 {
 			mux.HandleFunc("POST /sign/{resource}/{public}", auth(b.requestSignature))
 			mux.HandleFunc("POST /signature/{signature}", auth(b.redeem))
 		}
+		if b.keyless {
+			mux.HandleFunc("POST /signature/{signature}/complete", auth(b.redeem))
+			mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) })
+			return mux
+		}
+		mux.HandleFunc("POST /sessions", auth(b.startSession))
+		mux.HandleFunc("DELETE /sessions/current", auth(b.endSession))
+		mux.HandleFunc("POST /access/{resource}", auth(b.create))
+		mux.HandleFunc("POST /decision/{id}", auth(b.redeem))
 		call := auth(b.call)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Inspect the original target before ServeMux can normalize or redirect it.
@@ -268,6 +304,9 @@ func (b *broker) requestSignature(w http.ResponseWriter, r *http.Request, actor 
 		return
 	}
 	signing, err := binding.RequestSignature(actor, public, message)
+	if err == nil && b.keyless {
+		err = signing.Prepare(b.authority.Identity)
+	}
 	if err != nil {
 		w.WriteHeader(http.StatusForbidden)
 		return
@@ -315,8 +354,21 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Cont
 	client := actor.Client
 	id := r.PathValue("id")
 	signing := r.PathValue("signature") != ""
+	complete := r.Pattern == "POST /signature/{signature}/complete"
+	var inner []byte
 	if signing {
-		if r.ContentLength != 0 {
+		if complete {
+			if r.ContentLength != grant.SigningContributionSize {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			inner = make([]byte, grant.SigningContributionSize)
+			defer clear(inner)
+			if _, err := io.ReadFull(r.Body, inner); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+		} else if r.ContentLength != 0 {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -363,8 +415,16 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Cont
 	case a.decision != a.action():
 		delete(b.pending, id)
 		status = http.StatusForbidden
-	case b.pending[id] != a:
+	case b.pending[id] != a || complete != a.offered:
 		status = http.StatusConflict
+	case signing && b.keyless && !complete:
+		a.offered = true
+		b.mu.Unlock()
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		json.NewEncoder(w).Encode(a.offer)
+		return
 	default:
 		delete(b.pending, id)
 	}
@@ -375,7 +435,7 @@ func (b *broker) redeem(w http.ResponseWriter, r *http.Request, actor scope.Cont
 		return
 	}
 	if signing {
-		sig, err := a.signGrant.Sign(r.Context(), actor)
+		sig, err := a.signGrant.SignWith(r.Context(), actor, b.executor, inner)
 		if errors.Is(err, vault.ErrPermission) {
 			w.Header().Set("Clavigo-Decision", "rejected")
 			w.WriteHeader(http.StatusGone)
