@@ -75,12 +75,15 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
 ## v0.5 — Scoped delegation and credential exposure
 
 - [ ] Replace unrestricted unattended decryption with operator-authorized grants.
-  - [ ] Authenticate the inventory, enrolled keys and issuing operator independently of mutable server records.
+  - [x] ~~Rehearse field-specific borrowing and brokering against an independently pinned test catalog, including ordinary schema 9 values.~~ (167cafe)
+  - [ ] Provision and update trusted catalog pins, enrolled keys and issuing operator independently of mutable server records.
   - [ ] Bind each grant to exact versions, a machine and workload, operation, limits and execution endpoint. Keep subtree selection separate from key custody.
   - [ ] Support unattended restart, revocation and expiry without operator participation on each use. Never persist both contributions at the broker.
   - [ ] Rehearse explicit migration, interrupted conversion, rotation and recovery without restoring authority. Review the protocol before deploying.
 - [ ] Simplify migration across five existing applications without source changes.
-  - [ ] Discover structured configuration, preview duplicate consolidation and support reversible edits.
+  - [x] ~~Compare explicitly selected JSON, YAML and TOML settings with dotenv values.~~ (de61284)
+  - [x] ~~Preview duplicate consolidation interactively and verify shared rotation across five applications.~~ (c1f7610)
+  - [ ] Revert generated mappings without overwriting subsequent edits.
   - [ ] Report plaintext remnants, broken references and replacement impact.
 - [ ] Explain effective permissions and changed project mappings.
   - [x] ~~Check a named HTTP operation without spending access or dispatching a request.~~ (7038d72)
