@@ -28,7 +28,7 @@ If interrupted, keep the files together, including `operator.json.pending` if pr
 
 ### Broker startup
 
-Ordinary broker restarts require the password. Do not store it beside the service. A running unlocked broker can decrypt all ordinary credentials. The [disposable signing tests](ARCHITECTURE.md#disposable-signing-tests) use a separate startup path. Do not bind a real key to a requester: this replaces the seed ciphertext irreversibly.
+Ordinary broker restarts require the password. Do not store it beside the service. A running unlocked broker can decrypt all ordinary credentials. The [disposable signing tests](ARCHITECTURE.md#disposable-signing-tests) use a separate startup path. Use disposable keys only. Joint signer recovery is not available.
 
 ## Replace a dotenv file
 
@@ -234,7 +234,7 @@ clavigo resources add packages --key bakery/targets --version 1 --tuf
 clavigo keys public bakery/targets 1 > targets.pem
 ```
 
-The example above is local only. Direct signing is under development. The [disposable integration test](../integration/tuf_sign_test.go) uses `--requester` with `--seal` to replace the original seed ciphertext irreversibly. **Never use this for an existing identity.** Only the paired requester’s parent connection can request review, and a different paired machine must authenticate the operator. Revocation blocks pending requests. Replacing either participant is not supported yet.
+The example above is local only. Direct signing is under development. The [disposable integration test](../integration/tuf_sign_test.go) adds `--resource NAME --requester MACHINE` to `keys generate` after the TUF policy. This creates a fresh joint key and its binding together. It cannot convert an existing key. Only the paired requester’s parent connection can request review, and a different paired machine must authenticate the operator. Revocation blocks pending requests. Replacing either participant is not supported yet.
 
 `--sign` cannot bind this key. Use separate policy files and keys for `snapshot` and `timestamp`, omitting `prefix`. There is no online `root` role. Rotation requires `keys rotate PATH --tuf POLICY` with the same repository, role and prefix, plus a new binding and independent authorization of the new public key. The deadline stops new signatures; it does not invalidate existing metadata or remove a key from the trusted root.
 

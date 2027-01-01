@@ -41,14 +41,10 @@ func requesterField(db reader, name string) (string, error) {
 	return fmt.Sprintf("tuf:%s:%x", name, sha256.Sum256(der)), nil
 }
 
-func (v *vault) bindSigner(name, path, version string, restricted bool, requester string) error {
-	return v.registerSigner(name, path, version, restricted, requester, grant.Identity{})
-}
-
-func (v *vault) registerSigner(name, path, version string, restricted bool, requester string, identity grant.Identity) error {
+func (v *vault) bindSigner(name, path, version string, restricted bool) error {
 	n, err := strconv.Atoi(version)
 	if !credential.ValidName(name) || !validPath(path) || err != nil || n < 1 || strconv.Itoa(n) != version {
-		return errors.New("usage: clavigo resources add NAME --key PATH --version VERSION (--sign | --tuf [--requester MACHINE --seal])")
+		return errors.New("usage: clavigo resources add NAME --key PATH --version VERSION (--sign | --tuf)")
 	}
 	return v.write(func(tx *sql.Tx) error {
 		var secret, field string
@@ -56,21 +52,12 @@ func (v *vault) registerSigner(name, path, version string, restricted bool, requ
 		if restricted {
 			field, mode = "tuf", "tuf"
 		}
-		if requester != "" {
-			if !restricted {
-				return ErrPermission
-			}
-			pin, err := requesterField(tx, requester)
-			if err != nil {
-				return errors.New("expected an active paired requester")
-			}
-			field = pin
-		}
 		revision := rand.Text()
 		err := tx.QueryRow(`INSERT INTO resources(name,revision,secret,field,target)
  SELECT ?,?,s.id,?,? FROM secrets s JOIN managed_keys k ON k.secret=s.id AND k.version=s.version, vault
  WHERE s.path=? AND s.deleted=0 AND s.version=? AND k.state='active' AND needs_review=0
  AND EXISTS(SELECT 1 FROM tuf_keys WHERE secret=s.id AND version=s.version)=?
+ AND NOT EXISTS(SELECT 1 FROM resources r WHERE r.secret=s.id AND r.target='ed25519:'||s.version AND r.field LIKE 'tuf:%')
  RETURNING secret`, name, revision, field, signTarget+version, path, n, restricted).Scan(&secret)
 		if err == sql.ErrNoRows {
 			return errors.New("expected an active managed Ed25519 key version in an activated vault; use --tuf for restricted keys only")
@@ -78,13 +65,7 @@ func (v *vault) registerSigner(name, path, version string, restricted bool, requ
 		if err != nil {
 			return err
 		}
-		if requester != "" {
-			r := &Binding{vault: v, name: name, revision: revision, field: field, secret: secret, target: signTarget + version, signVersion: n}
-			if err := v.sealSigner(tx, r, requester, identity); err != nil {
-				return err
-			}
-		}
-		return (auditDetail{Mode: mode, SecretID: secret, Version: n, Subject: requester}).record(tx, "bind", name, "operator")
+		return (auditDetail{Mode: mode, SecretID: secret, Version: n}).record(tx, "bind", name, "operator")
 	})
 }
 

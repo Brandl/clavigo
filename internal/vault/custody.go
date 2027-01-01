@@ -3,6 +3,7 @@ package vault
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"database/sql"
@@ -57,43 +58,27 @@ func (r *Binding) custody(db reader, identity grant.Identity, worker string, pol
 	return grant.SigningKey{Authority: pin, Label: sha256.Sum256(policy.label(r.secret, r.signVersion, public)), Resource: r.name, Revision: r.revision, Machine: worker, Client: client, Server: identity.Executor, Public: public}, nil
 }
 
-// Move a newly bound version into joint custody in the binding transaction.
-// A second binding would make the recovery and revocation boundary ambiguous.
-func (v *vault) sealSigner(tx *sql.Tx, r *Binding, worker string, authority grant.Identity) error {
-	var sealed, public []byte
-	err := tx.QueryRow(`SELECT ciphertext,public FROM versions JOIN managed_keys USING(secret,version) WHERE secret=? AND version=? AND state='active' AND NOT EXISTS(SELECT 1 FROM resources WHERE secret=? AND target=? AND revision!=?)`, r.secret, r.signVersion, r.secret, r.target, r.revision).Scan(&sealed, &public)
+// A new joint signer is born in its final envelope. Registration never
+// opens a stored seed or rewrites an existing version.
+type signerSetup struct {
+	resource, worker string
+	identity         grant.Identity
+}
+
+func (s signerSetup) bindNew(tx *sql.Tx, id string, policy tufPolicy, public ed25519.PublicKey) (grant.SigningKey, error) {
+	field, err := requesterField(tx, s.worker)
 	if err != nil {
-		return errors.New("expected one exclusive signing binding for the active version")
+		return grant.SigningKey{}, errors.New("expected an active paired requester")
 	}
-	policy, err := policyFor(tx, r.secret, r.signVersion)
+	r := Binding{name: s.resource, revision: rand.Text(), secret: id, field: field, target: signTarget + "1", signVersion: 1}
+	k, err := r.custody(tx, s.identity, s.worker, policy, public)
 	if err != nil {
-		return err
+		return grant.SigningKey{}, errors.New("requester not enrolled with this grant authority")
 	}
-	k, err := r.custody(tx, authority, worker, policy, public)
-	if err != nil {
-		return errors.New("requester not enrolled with this grant authority")
+	if _, err = tx.Exec(`INSERT INTO resources(name,revision,secret,field,target) VALUES(?,?,?,?,?)`, r.name, r.revision, id, field, r.target); err != nil {
+		return grant.SigningKey{}, err
 	}
-	seed, err := v.box.Open(nil, nil, sealed, policy.label(r.secret, r.signVersion, public))
-	defer clear(seed)
-	if err != nil {
-		return errors.New("cannot change custody of this key version")
-	}
-	outer, err := k.Seal(seed)
-	if err != nil {
-		return err
-	}
-	res, err := tx.Exec(`UPDATE versions SET ciphertext=? WHERE secret=? AND version=?`, outer, r.secret, r.signVersion)
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
-		return ErrPermission
-	}
-	var stored []byte
-	if tx.QueryRow(`SELECT ciphertext FROM versions WHERE secret=? AND version=?`, r.secret, r.signVersion).Scan(&stored) != nil || !bytes.Equal(outer, stored) {
-		return ErrPermission
-	}
-	return nil
+	return k, nil
 }
 
 // Prepare pins the requester envelope before review. Signing rechecks the

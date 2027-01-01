@@ -84,7 +84,7 @@ func commandHelp(command string) error {
 	case "keys public":
 		fmt.Println("\nPrint a public key in PEM format on the vault host. Check the version state with secrets history.")
 	case "resources add":
-		fmt.Println("\nRegister a new token with an origin, or select an existing --secret or --key. --borrow delivers plaintext. --sign binds a general-purpose Ed25519 version. Direct --tuf requests require --requester and a separate paired operator. --seal irreversibly replaces signing key custody; disposable tests only. Registration grants no access.")
+		fmt.Println("\nRegister a new token with an origin, or select an existing --secret or --key. --borrow delivers plaintext. --sign binds a general-purpose Ed25519 version. Registering a resource never converts key custody. Direct TUF signing requires a newly generated joint key. Registration grants no access.")
 	case "serve":
 		fmt.Println("\nRun in the foreground with explicit vault and transport settings. Use unlock for a temporary local broker. For persistent setup see docs/README.md#broker-settings.")
 	case "sessions":
@@ -94,7 +94,7 @@ func commandHelp(command string) error {
 	case "access review":
 		fmt.Println("\nAuthenticate on the host or a paired terminal with --operator permission. For a signature, compare the key and supply the absolute path of an independently reviewed file before typing sign.")
 	case "keys generate", "keys rotate", "keys retire", "keys revoke":
-		fmt.Println("\nHost administration only. Rotation generates a new key and retires the previous version. Retirement and revocation cannot be undone. Private keys cannot be borrowed. For a restricted TUF role use --tuf POLICY on generation and rotation; see docs/VAULT.md.")
+		fmt.Println("\nHost administration only. Rotation generates a new key and retires the previous version. Retirement and revocation cannot be undone. Private keys cannot be borrowed. For a restricted TUF role use --tuf POLICY. Generate a new joint signer with --resource NAME --requester MACHINE after the policy (disposable tests only). See docs/VAULT.md.")
 	case "scan":
 		fmt.Println("\nReport duplicate values, conflicting names and skipped files offline without showing values. --field shipping.token also checks that exact string field in JSON, YAML and TOML. --compare additionally reads your local vault with your master password.")
 	case "borrow":

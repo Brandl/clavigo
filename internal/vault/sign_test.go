@@ -27,7 +27,7 @@ func TestSignatureAuthority(t *testing.T) {
 	defer v.db.Close()
 	const path = "bakery/demo"
 	must(v.manageKey("generate", []string{path, "--type", "ed25519"}))
-	must(v.bindSigner("receipts", path, "1", false, ""))
+	must(v.bindSigner("receipts", path, "1", false))
 	r, err := v.binding("receipts")
 	must(err)
 	if r.API() || r.AuthorizeDisclosure("grant", "worker", "test", 1, time.Now().Add(time.Hour)) == nil ||
@@ -101,7 +101,7 @@ func TestSignatureAuthority(t *testing.T) {
 	must(err)
 	g = grant(request(r, actor), "rebound")
 	must(v.unbind("receipts"))
-	must(v.bindSigner("receipts", path, "1", false, ""))
+	must(v.bindSigner("receipts", path, "1", false))
 	denied(g, t.Context(), actor)
 	r, err = v.binding("receipts")
 	must(err)

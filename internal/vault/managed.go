@@ -19,6 +19,10 @@ func managedLabel(id string, version int, public []byte) []byte {
 }
 
 func (v *vault) manageKey(action string, args []string) error {
+	return v.writeKey(action, args, nil)
+}
+
+func (v *vault) writeKey(action string, args []string, setup *signerSetup) error {
 	if len(args) == 0 || !validPath(args[0]) {
 		return errors.New(Usage)
 	}
@@ -32,6 +36,9 @@ func (v *vault) manageKey(action string, args []string) error {
 			return err
 		}
 		args = args[:len(args)-2]
+	}
+	if setup != nil && (action != "generate" || policy.Role == "") {
+		return ErrPermission
 	}
 	switch action {
 	case "generate":
@@ -83,6 +90,15 @@ func (v *vault) manageKey(action string, args []string) error {
 				}
 				return event(tx, action, fmt.Sprintf("%s@%d", id, version), "operator")
 			}
+			// Local rotation must not silently replace a joint signer with a
+			// version whose seed is protected only by the vault key.
+			var joint bool
+			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM resources WHERE secret=? AND target=? AND field LIKE 'tuf:%')`, id, signTarget+strconv.Itoa(current)).Scan(&joint); err != nil {
+				return err
+			}
+			if joint {
+				return errors.New("cannot rotate a requester-bound signer into local custody")
+			}
 			previous, err := policyFor(tx, id, current)
 			if err != nil {
 				return err
@@ -101,7 +117,19 @@ func (v *vault) manageKey(action string, args []string) error {
 		}
 		defer clear(private)
 		next := current + 1
-		sealed := v.box.Seal(nil, nil, private[:ed25519.SeedSize], policy.label(id, next, public))
+		var sealed []byte
+		if setup != nil {
+			k, err := setup.bindNew(tx, id, policy, public)
+			if err != nil {
+				return err
+			}
+			sealed, err = k.Seal(private[:ed25519.SeedSize])
+			if err != nil {
+				return err
+			}
+		} else {
+			sealed = v.box.Seal(nil, nil, private[:ed25519.SeedSize], policy.label(id, next, public))
+		}
 		if _, err := tx.Exec(`INSERT INTO versions(secret,version,fields,ciphertext) VALUES(?,?,'[]',?)`, id, next, sealed); err != nil {
 			return err
 		}
@@ -116,7 +144,13 @@ func (v *vault) manageKey(action string, args []string) error {
 		if _, err := tx.Exec(`UPDATE secrets SET version=? WHERE id=?`, next, id); err != nil {
 			return err
 		}
-		return event(tx, action, fmt.Sprintf("%s@%d", id, next), "operator")
+		if err := event(tx, action, fmt.Sprintf("%s@%d", id, next), "operator"); err != nil {
+			return err
+		}
+		if setup != nil {
+			return (auditDetail{Mode: "tuf", SecretID: id, Version: next, Subject: setup.worker}).record(tx, "bind", setup.resource, "operator")
+		}
+		return nil
 	})
 }
 

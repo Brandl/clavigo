@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
+	"database/sql"
 	"encoding/pem"
 	"fmt"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Brandl/clavigo/internal/grant"
 	"github.com/secure-systems-lab/go-securesystemslib/cjson"
 	"github.com/sigstore/sigstore/pkg/signature"
 	"github.com/theupdateframework/go-tuf/v2/metadata"
@@ -56,6 +58,16 @@ func TestPairedTUF(t *testing.T) {
 	worker := pairClient(t, ctx, bin, host, origin, ca, "worker")
 	desk := pairClient(t, ctx, bin, host, origin, ca, "desk")
 	stop()
+	// Catch a transient vault-encrypted seed even if a later statement in
+	// the same transaction would replace it with a joint envelope.
+	db, err := sql.Open("sqlite", filepath.Join(dir, "vault.db"))
+	check(err)
+	defer db.Close()
+	_, err = db.Exec(fmt.Sprintf(`CREATE TRIGGER joint_insert BEFORE INSERT ON versions
+ WHEN length(NEW.ciphertext) != %d BEGIN SELECT RAISE(ABORT,'unexpected initial ciphertext'); END;
+ CREATE TRIGGER joint_update BEFORE UPDATE OF ciphertext ON versions
+ BEGIN SELECT RAISE(ABORT,'unexpected custody conversion'); END;`, grant.SigningEnvelopeSize))
+	check(err)
 	roles := []string{"targets", "snapshot", "timestamp"}
 	for _, role := range roles {
 		path := "bakery/" + role
@@ -66,8 +78,7 @@ func TestPairedTUF(t *testing.T) {
 		}
 		policy := fmt.Sprintf(`{"repository":"bakery/store","role":%q,"until":%q%s}`, role, expires.Format(time.RFC3339), prefix)
 		check(os.WriteFile(file, []byte(policy), 0600))
-		admin("keys", "generate", path, "--type", "ed25519", "--tuf", file)
-		admin("resources", "add", role, "--key", path, "--version", "1", "--tuf", "--requester", "worker", "--seal")
+		admin("keys", "generate", path, "--type", "ed25519", "--tuf", file, "--resource", role, "--requester", "worker")
 		cmd := exec.CommandContext(ctx, bin, "keys", "public", path, "1")
 		cmd.Env = host
 		withPassword(t, cmd, password)
@@ -87,6 +98,8 @@ func TestPairedTUF(t *testing.T) {
 	signer, err := signature.LoadED25519Signer(private)
 	check(err)
 	_, err = root.Sign(signer)
+	check(err)
+	_, err = db.Exec(`DROP TRIGGER joint_insert; DROP TRIGGER joint_update`)
 	check(err)
 	anchor, err := root.ToBytes(false)
 	check(err)

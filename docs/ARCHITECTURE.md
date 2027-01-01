@@ -1,12 +1,12 @@
 # Clavigo architecture
 
-> **v0.5 development:** Only newly bound, certificate-restricted TUF signers have a cooperative serving path. Ordinary borrowing and API execution still require an unlocked vault. Do not deploy this build or bind existing signing keys.
+> **v0.5 development:** Only newly generated, certificate-restricted TUF signers have a cooperative serving path. Ordinary borrowing and API execution still require an unlocked vault. Do not deploy this build or bind existing signing keys.
 
 ### Disposable signing tests
 
 Schema 11 records the operator authority fingerprint at pairing. The client saves the same fingerprint in `authority.pin`. This trusts the pinned TLS endpoint at enrollment, not an independent check of the initial authority. No old pairing acquires a fingerprint automatically.
 
-Binding a requester seals the seed to the executor and then to the requester, replacing the vault ciphertext. The authenticated context includes the original policy, public key, version and resource revision. **This is irreversible.** Losing either private key can strand that identity. There is no staged migration, recovery or rebinding workflow yet.
+Joint generation seals a fresh seed to the executor and then to the requester. Only the joint envelope is written, in the same transaction as the resource and its audit history. The authenticated context includes the policy, public key, version and resource revision. Registration cannot convert an existing key. Losing either private key can strand that identity. There is no staged migration, recovery or rebinding workflow yet.
 
 The signing-only listener starts without the vault key or password. It exposes neither project management nor a host review socket. Before contributing, the requester verifies the paired authority’s signed approval against the exact local bytes, public key, request, resource and deadlines. The executor checks both devices, policy, ciphertext and role counter again before releasing a signature. A captured inner envelope can be reused by an executor that bypasses these checks. This is not threshold signing.
 

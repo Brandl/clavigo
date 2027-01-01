@@ -26,7 +26,7 @@ const Usage = `usage: clavigo vault backup FILE
        clavigo secrets list [PREFIX] [--json]
        clavigo secrets inspect PATH [--json | --within DIRECTORY]
        clavigo secrets history PATH [--json]
-       clavigo keys generate PATH --type ed25519 [--tuf POLICY]
+       clavigo keys generate PATH --type ed25519 [--tuf POLICY [--resource NAME --requester MACHINE]]
        clavigo keys rotate PATH [--tuf POLICY]
        clavigo keys retire PATH VERSION
        clavigo keys revoke PATH VERSION
@@ -38,7 +38,7 @@ const Usage = `usage: clavigo vault backup FILE
        clavigo secrets restore PATH
        clavigo resources add NAME HTTPS_ORIGIN [--unlock]   (create a new secret named NAME)
        clavigo resources add NAME --secret PATH [--field FIELD] (--https ORIGIN | --get URL | --borrow)
-       clavigo resources add NAME --key PATH --version VERSION (--sign | --tuf [--requester MACHINE --seal])
+       clavigo resources add NAME --key PATH --version VERSION (--sign | --tuf)
        clavigo resources list
        clavigo resources inspect NAME
        clavigo resources remove NAME
@@ -61,7 +61,10 @@ func Manage(args []string) error {
 	if group == "vault" && action == "restore" && len(rest) == 1 {
 		return restoreVault(rest[0])
 	}
-	if group == "resources" && action == "add" {
+	if group == "keys" && action == "generate" && len(rest) == 9 && rest[3] == "--tuf" && rest[5] == "--resource" && rest[7] == "--requester" {
+		if !credential.ValidName(rest[6]) || !credential.ValidMachineName(rest[8]) {
+			return errors.New(Usage)
+		}
 		password, err := credential.ReadMaster(false)
 		if err != nil {
 			return err
@@ -72,7 +75,16 @@ func Manage(args []string) error {
 			return err
 		}
 		defer v.db.Close()
-		return v.addResource(rest, password)
+		op, err := grant.ReadOperator(os.Getenv("CLAVIGO_OPERATOR_FILE"))
+		if err != nil {
+			return err
+		}
+		defer clear(op.Executor)
+		defer clear(op.ServerKey)
+		if op.Authority.Check(password) != nil {
+			return errors.New("cannot authenticate grant authority")
+		}
+		return v.writeKey(action, rest[:5], &signerSetup{rest[6], rest[8], op.Authority.Identity})
 	}
 	var q Request
 	if group == "secrets" {
@@ -170,6 +182,8 @@ func (v *vault) command(group, action string, args []string) error {
 			}
 			_, err := fmt.Println(line)
 			return err
+		case action == "add":
+			return v.addResource(args)
 		case action == "remove" && n == 1:
 			return v.unbind(args[0])
 		}
@@ -178,7 +192,7 @@ func (v *vault) command(group, action string, args []string) error {
 	return errors.New(Usage)
 }
 
-func (v *vault) addResource(args []string, password []byte) error {
+func (v *vault) addResource(args []string) error {
 	invalid := errors.New("choose one resource type; see clavigo resources add --help")
 	if len(args) < 2 || !credential.ValidName(args[0]) {
 		return invalid
@@ -197,22 +211,7 @@ func (v *vault) addResource(args []string, password []byte) error {
 			return invalid
 		}
 		if len(opts) == 3 && (opts[2] == "--sign" || opts[2] == "--tuf") {
-			return v.bindSigner(name, path, opts[1], opts[2] == "--tuf", "")
-		}
-		if len(opts) == 5 && opts[2] == "--tuf" && opts[3] == "--requester" {
-			return errors.New("requester binding irreversibly replaces key custody; --seal is for disposable tests only, never existing signing identities")
-		}
-		if len(opts) == 6 && opts[2] == "--tuf" && opts[3] == "--requester" && opts[4] != "" && opts[5] == "--seal" {
-			op, err := grant.ReadOperator(os.Getenv("CLAVIGO_OPERATOR_FILE"))
-			if err != nil {
-				return err
-			}
-			defer clear(op.Executor)
-			defer clear(op.ServerKey)
-			if op.Authority.Check(password) != nil {
-				return errors.New("cannot authenticate grant authority")
-			}
-			return v.registerSigner(name, path, opts[1], true, opts[4], op.Authority.Identity)
+			return v.bindSigner(name, path, opts[1], opts[2] == "--tuf")
 		}
 	case "--secret":
 		field := "value"

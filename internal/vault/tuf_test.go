@@ -46,12 +46,24 @@ func TestTUFSigning(t *testing.T) {
 	until := time.Now().UTC().Add(2 * time.Hour).Format(time.RFC3339)
 	policy := tufPolicy{Repository: "bakery/store", Role: "targets", Prefix: "store_", Until: until}
 	check(os.WriteFile(policyFile, []byte(policy.encoded()), 0600))
-	check(v.manageKey("generate", []string{path, "--type", "ed25519", "--tuf", policyFile}))
-	if v.bindSigner("raw", path, "1", false, "") == nil || v.manageKey("rotate", []string{path}) == nil {
+	args := []string{path, "--type", "ed25519", "--tuf", policyFile}
+	setup := &signerSetup{resource: "updates", worker: "absent"}
+	if v.writeKey("generate", args, setup) == nil {
+		t.Fatal("created a signer for an absent requester")
+	}
+	// Failed joint generation must not reserve the path or retain a local key.
+	check(v.manageKey("generate", args))
+	if v.writeKey("generate", args, setup) == nil || v.writeKey("rotate", []string{path, "--tuf", policyFile}, setup) == nil {
+		t.Fatal("changed custody of an existing key")
+	}
+	if v.addResource([]string{"updates", "--key", path, "--version", "1", "--tuf", "--requester", "worker", "--seal"}) == nil {
+		t.Fatal("registration accepted custody conversion")
+	}
+	if v.bindSigner("raw", path, "1", false) == nil || v.manageKey("rotate", []string{path}) == nil {
 		t.Fatal("removed policy")
 	}
 	bind := func(version string) (*Binding, ed25519.PublicKey) {
-		check(v.bindSigner("packages", path, version, true, ""))
+		check(v.bindSigner("packages", path, version, true))
 		r, err := v.binding("packages")
 		check(err)
 		var public []byte
@@ -67,7 +79,7 @@ func TestTUFSigning(t *testing.T) {
 	if _, err := r.RequestSignature(scope.Context{Client: "worker", Machine: "worker", Enrolled: true}, public, message); err == nil {
 		t.Fatal("unscoped binding accepted a remote requester")
 	}
-	if v.bindSigner("unknown", path, "1", true, "absent") == nil {
+	if _, err := requesterField(v.db, "absent"); err == nil {
 		t.Fatal("bound a nonexistent machine")
 	}
 	reject := func(b []byte) {
@@ -125,6 +137,12 @@ func TestTUFSigning(t *testing.T) {
 		if v.unbind("paired") == nil {
 			t.Fatal("removed an active requester binding")
 		}
+		if err := v.manageKey("rotate", []string{path, "--tuf", policyFile}); err == nil || !strings.Contains(err.Error(), "local custody") {
+			t.Fatal("allowed local rotation of a requester-bound signer", err)
+		}
+		// Remove only the synthetic historical row before testing local rotation.
+		_, err = v.db.Exec(`DELETE FROM resources WHERE name='paired'`)
+		check(err)
 	}
 	reject([]byte("arbitrary bytes"))
 	reject(append(bytes.Clone(message), '\n'))
@@ -172,7 +190,7 @@ func TestTUFSigning(t *testing.T) {
 	check(v.unbind("packages"))
 	_, err = v.db.Exec(`DELETE FROM tuf_keys`)
 	check(err)
-	check(v.bindSigner("raw", path, "2", false, ""))
+	check(v.bindSigner("raw", path, "2", false))
 	r, err = v.binding("raw")
 	check(err)
 	q, err := r.RequestSignature(actor, public, []byte("raw"))
