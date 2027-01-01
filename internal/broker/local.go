@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/grant"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -24,6 +25,8 @@ type operatorFile struct {
 	Operator  []byte             `json:"operator_certificate"`
 	Server    []byte             `json:"broker_certificate"`
 	ServerKey ed25519.PrivateKey `json:"broker_private_key"`
+	Executor  []byte             `json:"executor_key"`
+	Authority grant.Authority    `json:"authority"`
 }
 
 const reviewHost = "review.clavigo.invalid"
@@ -34,16 +37,27 @@ func operatorKey(password, salt []byte) ed25519.PrivateKey {
 	return ed25519.NewKeyFromSeed(seed)
 }
 
-// ValidateOperator checks the two certificates and host key before recovering
-// an interrupted password change. It does not authenticate the operator.
-func ValidateOperator(path string) error {
-	user, err := loadOperator(path)
-	if err != nil {
-		return err
+// CheckTransition rejects a valid but unrelated pending operator bundle.
+// A password change must preserve the stable issuer, recovery and executor keys.
+func CheckTransition(path, pending string) error {
+	var pin grant.Digest
+	for n, file := range []string{path, pending} {
+		user, err := loadOperator(file)
+		if err != nil {
+			return err
+		}
+		defer clear(user.ServerKey)
+		defer clear(user.Executor)
+		if _, err = reviewTLS(user.Server, user.ServerKey, user.Operator, true); err != nil {
+			return err
+		}
+		current := user.Authority.Identity.Pin()
+		if n != 0 && current != pin {
+			return errors.New("pending owner authority does not match")
+		}
+		pin = current
 	}
-	defer clear(user.ServerKey)
-	_, err = reviewTLS(user.Server, user.ServerKey, user.Operator, true)
-	return err
+	return nil
 }
 
 // CheckOperator proves the password controls this identity before replacing it.
@@ -53,13 +67,16 @@ func CheckOperator(path string, password []byte) error {
 		return err
 	}
 	defer clear(user.ServerKey)
+	defer clear(user.Executor)
 	key := operatorKey(password, user.Salt)
 	defer clear(key)
 	if _, err = reviewTLS(user.Server, user.ServerKey, user.Operator, true); err != nil {
 		return err
 	}
-	_, err = reviewTLS(user.Operator, key, user.Server, false)
-	return err
+	if _, err = reviewTLS(user.Operator, key, user.Server, false); err != nil {
+		return err
+	}
+	return user.Authority.Check(password)
 }
 
 func certificate(key ed25519.PrivateKey, usage x509.ExtKeyUsage) ([]byte, error) {
@@ -73,10 +90,40 @@ func certificate(key ed25519.PrivateKey, usage x509.ExtKeyUsage) ([]byte, error)
 }
 
 func WriteOperator(path string, password []byte) error {
-	if len(password) < 12 || len(password) > 1024 {
-		return errors.New("use an operator password of 12 to 1024 bytes")
+	executor, err := grant.Generate()
+	if err != nil {
+		return err
 	}
-	user := operatorFile{Salt: make([]byte, 16)}
+	raw, err := executor.Bytes()
+	if err != nil {
+		return err
+	}
+	defer clear(raw)
+	authority, err := grant.NewAuthority(grant.Public(executor), password)
+	if err != nil {
+		return err
+	}
+	return writeOwner(path, password, raw, authority)
+}
+
+// A password change replaces the login proof, not either participant's
+// long-lived grant identity. Publish the entire bundle via the pending file.
+func RewrapOperator(path, dest string, old, next []byte) error {
+	user, err := readOperator(path)
+	if err != nil {
+		return err
+	}
+	defer clear(user.ServerKey)
+	defer clear(user.Executor)
+	authority, err := user.Authority.Rewrap(old, next)
+	if err != nil {
+		return errors.New("cannot rewrap owner keys; original files unchanged")
+	}
+	return writeOwner(dest, next, user.Executor, authority)
+}
+
+func writeOwner(path string, password, executor []byte, authority grant.Authority) error {
+	user := operatorFile{Salt: make([]byte, 16), Executor: executor, Authority: authority}
 	rand.Read(user.Salt)
 	client := operatorKey(password, user.Salt)
 	defer clear(client)
@@ -100,6 +147,13 @@ func installOperator(path string, user operatorFile) error {
 	if err != nil {
 		return err
 	}
+	return saveOperator(path, user)
+}
+
+func saveOperator(path string, user operatorFile) error {
+	if !user.validAuthority() {
+		return errors.New("invalid owner or executor identity")
+	}
 	data, err := json.Marshal(user)
 	if err != nil {
 		return err
@@ -115,6 +169,12 @@ func readOperator(path string) (operatorFile, error) {
 	return loadOperator(path)
 }
 
+func (u operatorFile) validAuthority() bool {
+	expected := u.Authority.Identity.Executor
+	_, err := grant.Private(u.Executor, expected)
+	return err == nil && u.Authority.Valid(expected)
+}
+
 func loadOperator(path string) (operatorFile, error) {
 	var user operatorFile
 	data, err := credential.ReadPrivate(path)
@@ -122,8 +182,10 @@ func loadOperator(path string) (operatorFile, error) {
 		return user, err
 	}
 	defer clear(data)
-	if json.Unmarshal(data, &user) != nil || len(user.Salt) != 16 || len(user.ServerKey) != ed25519.PrivateKeySize {
-		return user, errors.New("invalid operator file")
+	if json.Unmarshal(data, &user) != nil || len(user.Salt) != 16 || len(user.ServerKey) != ed25519.PrivateKeySize || !user.validAuthority() {
+		clear(user.ServerKey)
+		clear(user.Executor)
+		return operatorFile{}, errors.New("invalid or unprovisioned operator file; preserve the original installation")
 	}
 	return user, nil
 }
@@ -161,6 +223,7 @@ func (b *broker) localListener(path string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer clear(user.Executor)
 	cfg, err := reviewTLS(user.Server, user.ServerKey, user.Operator, true)
 	if err != nil {
 		return nil, err

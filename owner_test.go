@@ -32,12 +32,17 @@ func TestPasswordCommitPoint(t *testing.T) {
 		t.Fatal("accepted foreign pending file")
 	}
 	must(os.Remove(pending))
-	// A power loss just before the wrapped key rename leaves the old password valid.
 	must(broker.WriteOperator(pending, next))
+	if finishPassword(op, next) == nil {
+		t.Fatal("accepted replacement issuer during interrupted change")
+	}
+	must(os.Remove(pending))
+	// A power loss just before the wrapped key rename leaves the old password valid.
+	must(broker.RewrapOperator(op, pending, old, next))
 	must(finishPassword(op, old))
 	must(broker.CheckOperator(op, old))
 	// A power loss just after the rename requires completion with the new password.
-	must(broker.WriteOperator(pending, next))
+	must(broker.RewrapOperator(op, pending, old, next))
 	must(owner.Stage(key+".stage", next))
 	must(os.Rename(key+".stage", key))
 	if _, err = vault.AuthenticateOwner(old); err == nil {

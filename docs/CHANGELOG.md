@@ -21,6 +21,8 @@ Linux AMD64 source rebuilds, Go 1.26.12, same two-CPU VM. Medians of three runs.
 
 ### v0.5 in development
 
+- New operator files separate the grant issuer, recovery and broker execution identities. Password changes retain them. [Existing paired operators](RELEASES.md#stage-grant-identities-for-an-existing-paired-operator) can rehearse one-time provisioning without changing their login. This is not a full vault migration.
+
 - New machine pairings require protocol v2. `connect` generates a separate recipient key and proves possession before approval. Existing enrollments receive no new decryption rights.
 
 - `update` backs up local vaults by default, even when the schema stays the same. `--backup-vault=false` explicitly skips the snapshot for installation or database migration.

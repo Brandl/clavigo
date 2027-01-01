@@ -71,7 +71,7 @@ func commandHelp(command string) error {
 	fmt.Println(strings.Join(lines, "\n"))
 	switch command {
 	case "update":
-		fmt.Println("\nCheck or install a signed release. --database applies only the installed binary's local vault migrations. Stop the broker before migration. --backup-vault defaults to true for local installs and migrations. --backup-vault=false skips the recovery snapshot. --check never backs up, installs or migrates, but retains verified update metadata.")
+		fmt.Println("\nCheck or install a signed release. --database applies only the installed binary's local vault migrations. Stop the broker before migration. --database --owner MACHINE opens a temporary listener for first registration or one-time grant key provisioning by the original paired operator. --backup-vault defaults to true for local installs and migrations. --backup-vault=false skips the recovery snapshot. --check never backs up, installs or migrates, but retains verified update metadata.")
 	case "connect":
 		fmt.Println("\nPair with a trusted direct broker. Show the code to a vault administrator for clavigo machines approve CODE. Defaults to the short hostname. Generates a private machine key and bearer locally; pairing grants no permissions. Never replaces an existing setup.\nFor a separate API gateway, supply absolute paths to existing owner-only credentials instead.")
 	case "machines", "machines approve":
@@ -107,7 +107,7 @@ func commandHelp(command string) error {
 	case "init":
 		fmt.Println("\nCreate a new vault and its operator with one password. Defaults to ~/.clavigo. For custom paths set CLAVIGO_VAULT, CLAVIGO_KEY_FILE and CLAVIGO_OPERATOR_FILE together. Never replaces existing files.")
 	case "passwd":
-		fmt.Println("\nStop the broker. Enter the current password and confirm a new one on the vault host. This rewraps the same vault key and replaces the operator identity. Old key copies and unattended keys are not revoked. On a paired device, this can only propose the first operator during an explicit legacy migration, never reset an existing password.")
+		fmt.Println("\nStop the broker. Enter the current password and confirm a new one on the vault host. This rewraps the same vault key and replaces the operator identity. Old key copies and unattended keys are not revoked. During explicit paired migration, propose the first operator or authenticate the existing owner to stage grant keys. This never resets a remote password.")
 	case "vault unattended":
 		fmt.Println("\nLegacy full-vault access, not scoped delegation. Enable writes an unwrapped key. Anyone with that file and the database can read every credential. Prefer foreground password entry. Disable removes only that matching file. Stop the service first. Both operations require the protected key and master password.")
 	case "access":

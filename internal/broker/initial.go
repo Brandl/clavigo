@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,31 +19,59 @@ import (
 
 	"github.com/Brandl/clavigo/internal/client"
 	"github.com/Brandl/clavigo/internal/credential"
+	"github.com/Brandl/clavigo/internal/grant"
 	"github.com/Brandl/clavigo/internal/scope"
 	"github.com/Brandl/clavigo/internal/vault"
 	"golang.org/x/sys/unix"
 )
 
+type ownerProposal struct {
+	Certificate []byte
+	Authority   grant.Authority
+}
+
 // ProposeOwner is available only against the temporary migration listener.
 // A normal broker never offers this route, even to an existing operator.
 func ProposeOwner(e client.Endpoint) error {
-	transport, salt, err := e.InitialOperator()
+	transport, challenge, err := e.InitialOperator()
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "Initial operator for", e.Broker, "— confirm this migration with the administrator first.")
-	password, err := credential.NewPassword()
+	cert := challenge[48:]
+	var password []byte
+	if len(cert) == 0 {
+		fmt.Fprintln(os.Stderr, "Initial operator for", e.Broker, "— confirm this migration with the administrator first.")
+		password, err = credential.NewPassword()
+	} else {
+		fmt.Fprintln(os.Stderr, "Provision grant keys for the existing operator on", e.Broker, "without changing the password.")
+		password, err = credential.ReadMaster(false)
+	}
 	if err != nil {
 		return err
 	}
-	transport.Key = operatorKey(password, salt)
-	clear(password)
+	defer clear(password)
+	transport.Key = operatorKey(password, challenge[:16])
 	defer clear(transport.Key)
-	cert, err := certificate(transport.Key, x509.ExtKeyUsageClientAuth)
+	if len(cert) == 0 {
+		cert, err = certificate(transport.Key, x509.ExtKeyUsageClientAuth)
+		if err != nil {
+			return err
+		}
+	} else {
+		old, err := x509.ParseCertificate(cert)
+		if err != nil || !transport.Key.Public().(ed25519.PublicKey).Equal(old.PublicKey) {
+			return errors.New("existing operator authentication failed")
+		}
+	}
+	authority, err := grant.NewAuthority(grant.Key(challenge[16:48]), password)
 	if err != nil {
 		return err
 	}
-	proposal := append(bytes.Clone(salt), cert...)
+	payload, err := json.Marshal(ownerProposal{cert, authority})
+	if err != nil {
+		return err
+	}
+	proposal := append(bytes.Clone(challenge), payload...)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "POST", e.Broker+"/operator/initial", bytes.NewReader(proposal))
@@ -68,9 +98,15 @@ type initialOwner struct {
 
 // This listener serves only a single public enrollment proposal. It cannot
 // pair clients, serve resources or activate an identity over the network.
-func (b *broker) initialHandler(name string, offers chan<- initialOwner) http.Handler {
-	salt := make([]byte, 16)
-	rand.Read(salt)
+func (b *broker) initialHandler(name string, offers chan<- initialOwner, executor grant.Key, salt, prior []byte) http.Handler {
+	challenge := make([]byte, 16+len(executor))
+	if len(prior) == 0 {
+		rand.Read(challenge[:16])
+	} else {
+		copy(challenge, salt)
+	}
+	copy(challenge[16:], executor[:])
+	challenge = append(challenge, prior...)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/operator/initial", b.authenticated(func(w http.ResponseWriter, r *http.Request, c scope.Context) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -81,7 +117,7 @@ func (b *broker) initialHandler(name string, offers chan<- initialOwner) http.Ha
 			return
 		}
 		if r.Method == "GET" {
-			w.Write(salt)
+			w.Write(challenge)
 			return
 		}
 		if r.Method != "POST" {
@@ -89,17 +125,32 @@ func (b *broker) initialHandler(name string, offers chan<- initialOwner) http.Ha
 			return
 		}
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2048))
-		if err != nil || !bytes.HasPrefix(data, salt) {
+		if err != nil || !bytes.HasPrefix(data, challenge) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		der := data[len(salt):]
+		var proposal ownerProposal
+		payload := data[len(challenge):]
+		if json.Unmarshal(payload, &proposal) != nil || !proposal.Authority.Valid(executor) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		canonical, err := json.Marshal(proposal)
+		if err != nil || !bytes.Equal(canonical, payload) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		der := proposal.Certificate
+		if len(prior) != 0 && !bytes.Equal(der, prior) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		cert, err := x509.ParseCertificate(der)
 		if err != nil || cert.IsCA || cert.KeyUsage != x509.KeyUsageDigitalSignature || len(cert.ExtKeyUsage) != 1 || cert.ExtKeyUsage[0] != x509.ExtKeyUsageClientAuth || cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature) != nil || !validOperatorProof(r, cert) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		offer := initialOwner{reviewer, operatorFile{Salt: salt, Operator: der}, fmt.Sprintf("%x", sha256.Sum256(data))}
+		offer := initialOwner{reviewer, operatorFile{Salt: challenge[:16], Operator: der, Authority: proposal.Authority}, fmt.Sprintf("%x", sha256.Sum256(data))}
 		select {
 		case offers <- offer:
 			w.WriteHeader(http.StatusAccepted)
@@ -114,7 +165,16 @@ func MigrateOwner(name, path string) error {
 	if !credential.ValidMachineName(name) || os.Getenv("CLAVIGO_TLS_LISTEN") == "" {
 		return errors.New("initial enrollment requires a named paired operator device and direct TLS settings")
 	}
-	for _, file := range []string{path, path + ".pending", path + ".sock"} {
+	old, err := priorOperator(path)
+	if err != nil {
+		return err
+	}
+	defer clear(old.ServerKey)
+	dest := path
+	if old.digest() != "" {
+		dest = path + ".scoped"
+	}
+	for _, file := range []string{dest, path + ".pending", path + ".sock", dest + ".pending", dest + ".sock"} {
 		if _, err := os.Lstat(file); !os.IsNotExist(err) {
 			return errors.New("operator path in use; never replace an existing identity")
 		}
@@ -139,15 +199,19 @@ func MigrateOwner(name, path string) error {
 		return err
 	}
 	defer b.binding.Close()
-	if !b.binding.CanMigrateOwner(name) {
+	if !b.binding.CanMigrateOwner(name, old.digest()) {
 		return errors.New("expected a legacy vault without an owner and an eligible paired --operator machine")
+	}
+	executor, err := grant.Generate()
+	if err != nil {
+		return err
 	}
 	listener, err := b.directListener(false)
 	if err != nil {
 		return err
 	}
 	offers := make(chan initialOwner)
-	srv := http.Server{Handler: b.initialHandler(name, offers), ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
+	srv := http.Server{Handler: b.initialHandler(name, offers, grant.Public(executor), old.Salt, old.Operator), ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -187,13 +251,25 @@ func MigrateOwner(name, path string) error {
 	if err != nil || line != proposal.digest+"\n" || ctx.Err() != nil {
 		return errors.New("operator fingerprint missing, expired or mismatched; nothing installed")
 	}
+	proposal.user.Executor, err = executor.Bytes()
+	if err != nil {
+		return err
+	}
+	defer clear(proposal.user.Executor)
 	installed := false
-	err = b.binding.InitialOwner(proposal.reviewer, proposal.digest, func() error {
+	err = b.binding.ProvisionOwner(proposal.reviewer, old.digest(), proposal.digest, func() error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err := installOperator(path, proposal.user); err != nil {
-			return err
+		if old.digest() == "" {
+			if err := installOperator(dest, proposal.user); err != nil {
+				return err
+			}
+		} else {
+			proposal.user.Server, proposal.user.ServerKey = old.Server, old.ServerKey
+			if err := saveOperator(dest, proposal.user); err != nil {
+				return err
+			}
 		}
 		installed = true
 		parent, err := os.Open(filepath.Dir(path))
@@ -204,10 +280,10 @@ func MigrateOwner(name, path string) error {
 		return parent.Sync()
 	})
 	if err != nil && installed {
-		return errors.Join(err, os.Remove(path))
+		return errors.Join(err, os.Remove(dest))
 	}
 	if err == nil {
-		fmt.Fprintln(tty, "Operator registered. Restart the broker with the reviewed configuration.")
+		fmt.Fprintf(tty, "Operator provisioned at %q. Preserve the original configuration and verify before activation.\n", dest)
 	}
 	return err
 }

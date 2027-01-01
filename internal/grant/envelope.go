@@ -1,10 +1,8 @@
-// Package grant stages the scoped-key format for review. Not wired to the
-// serving vault: neither ledger state nor device trust comes from this package.
+// Package grant binds recipient identities and stages cooperative execution.
+// Machine pairing uses these keys; schema 9 does not yet serve scoped records.
 package grant
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/hpke"
@@ -59,16 +57,6 @@ func open(k hpke.PrivateKey, info, data []byte) ([]byte, error) {
 	}
 	return hpke.Open(k, hpke.HKDFSHA256(), hpke.AES256GCM(), info, data)
 }
-func box(key []byte) (cipher.AEAD, error) {
-	if len(key) != 32 {
-		return nil, errDenied
-	}
-	b, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCMWithRandomNonce(b)
-}
 
 // Encrypt fields separately: authority over a token is not authority over a
 // second field on the same version. Paths belong to the reviewed catalog, not
@@ -90,7 +78,7 @@ func Encrypt(owner Key, ref Ref, value []byte) (Record, error) {
 	key := make([]byte, 32)
 	rand.Read(key)
 	defer clear(key)
-	a, err := box(key)
+	a, err := credential.AES256(key)
 	if err != nil {
 		return Record{}, err
 	}
@@ -101,7 +89,7 @@ func Encrypt(owner Key, ref Ref, value []byte) (Record, error) {
 	return Record{ref, a.Seal(nil, nil, value, message("value", ref)), wrapped}, nil
 }
 func (r Record) decrypt(key []byte) ([]byte, error) {
-	a, err := box(key)
+	a, err := credential.AES256(key)
 	if err != nil {
 		return nil, err
 	}

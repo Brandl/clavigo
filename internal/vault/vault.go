@@ -118,13 +118,13 @@ func initVault(password []byte) error {
 	material := make([]byte, keySize)
 	defer clear(material)
 	rand.Read(material)
-	box, err := aesBox(material)
+	box, err := credential.AES256(material)
 	if err != nil {
 		return err
 	}
 	encoded := material
 	if password != nil {
-		encoded, err = wrapKey(password, material)
+		encoded, err = keyEnvelope.Wrap(password, material)
 		if err != nil {
 			return err
 		}

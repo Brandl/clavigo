@@ -8,7 +8,7 @@ Run these commands on the machine that holds the vault. You can manage secrets a
 
 Check [vault compatibility](RELEASES.md) before changing binaries. Never overwrite an existing vault.
 
-For a single trusted account, [standalone setup](README.md#standalone-setup) creates `~/.clavigo/vault.db` and `~/.clavigo/vault.key`. The master password protects a randomly generated 256-bit vault key. The same password derives a separate terminal review key. Replacing the operator file cannot unlock the vault. If this account already has a vault or a connection, check `clavigo status` instead of initializing again.
+For a single trusted account, [standalone setup](README.md#standalone-setup) creates `~/.clavigo/vault.db` and `~/.clavigo/vault.key`. The master password protects a randomly generated 256-bit vault key. The same password derives a separate terminal review key. For new setups, `operator.json` also holds password-protected owner recovery and issuance keys plus a separate executor key. Preserve it securely alongside your recovery materials. These grant identities do not yet protect schema 9 credentials. Replacing the operator file cannot unlock the vault. If this account already has a vault or a connection, check `clavigo status` instead of initializing again.
 
 Vault administration prompts on the controlling terminal, leaving stdin available for piped secret values. In standalone mode, `clavigo unlock` asks which resources to serve and starts a [time-limited broker](README.md#check-what-is-running). Administration still requires the master password. Client calls use their client or session token, never the master password.
 
@@ -22,7 +22,7 @@ For a managed installation, use the same `clavigo init` with [explicit paths](RE
 
 On the vault host, stop all brokers. For standalone use, run `clavigo lock`. For explicit administration, use the original vault, protected key and operator paths in a clean shell without client settings. Run `clavigo passwd` at a trusted terminal. Enter the current password, then enter the new one twice. This is not a remote password reset. The command checks both the database and operator identity before changing either credential.
 
-The vault key is rewrapped, not rotated. Existing values, versions, managed keys, enrollments and grants stay in place. The operator and local review certificates change. Start the broker with the updated files and test a review. Back up the new protected key. Old copies still unlock the vault with their old password. A leaked key requires a separate incident response.
+The vault key is rewrapped, not rotated. Existing values, versions, managed keys, enrollments and grants stay in place. The operator and local review certificates change. The grant issuer, owner recovery identity and executor key stay the same. A pending file with different grant identities cannot complete a password change. Start the broker with the updated files and test a review. Back up the new protected key. Old copies still unlock the vault with their old password. A leaked key requires a separate incident response.
 
 If interrupted, keep the files together, including `operator.json.pending` if present. With the broker stopped, run `clavigo passwd` again using the password that unlocks the protected key. It completes the matching identity change or cancels an uncommitted change. Never delete the pending file to force review.
 

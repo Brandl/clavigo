@@ -16,7 +16,7 @@ import (
 
 const updateUsage = `clavigo update [--channel alpha|stable | --version TAG | --database] [--backup-vault=true|false] [--check [--json] | --yes]
        clavigo update --database --protect NEW_PROTECTED_KEY_FILE
-       clavigo update --database --owner MACHINE   (one-time legacy operator enrollment)`
+       clavigo update --database --owner MACHINE   (one-time legacy operator provisioning)`
 
 // A pre-password service retains its original key and enrollments. This is
 // deliberately not part of unattended schema migration or ordinary open.
@@ -59,7 +59,7 @@ func protectLegacyVault(dest string) error {
 			return err
 		}
 		defer service.Close()
-		if err = service.InitialOwner(nil, "", func() error { return broker.WriteOperator(op, password) }); err != nil {
+		if err = service.ProvisionOwner(nil, "", "", func() error { return broker.WriteOperator(op, password) }); err != nil {
 			return fmt.Errorf("initial owner not installed; verify existing identity before retrying: %w", err)
 		}
 		if err = syncParent(op); err != nil {

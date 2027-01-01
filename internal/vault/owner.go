@@ -92,7 +92,7 @@ func LegacyOwnerKey() (OwnerKey, error) {
 }
 
 func verifiedKey(path string, raw []byte) (OwnerKey, error) {
-	box, err := aesBox(raw)
+	box, err := credential.AES256(raw)
 	if err == nil {
 		var v *vault
 		v, err = openDB(path, box)
@@ -111,7 +111,7 @@ func (k OwnerKey) Stage(path string, password []byte) error {
 	if len(k.material) != keySize || len(password) < 12 || len(password) > 1024 {
 		return errors.New("invalid key or password")
 	}
-	data, err := wrapKey(password, k.material)
+	data, err := keyEnvelope.Wrap(password, k.material)
 	if err != nil {
 		return err
 	}

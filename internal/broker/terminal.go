@@ -36,6 +36,7 @@ func Review(endpoint client.Endpoint, path, id string) error {
 	} else {
 		user, err = readOperator(path)
 		clear(user.ServerKey)
+		clear(user.Executor)
 	}
 	if err != nil {
 		return err

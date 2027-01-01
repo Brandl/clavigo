@@ -6,7 +6,7 @@
 
 ## Protect an existing service
 
-An existing password-protected vault needs no credential conversion. For a service created with an unwrapped key, stop every broker and [update the schema](#upgrade-a-vault) first. Take and verify an encrypted backup. Keep the existing service key and any operator file. Use the actual paths, not copies from another installation.
+**Development build:** the operator file format has changed. Do not install over an existing deployment. The paired upgrade below stages identities only; there is no complete schema 9 cutover yet. In particular, keep the previous binary and operator file for older standalone installations. For a service created with an unwrapped key, stop every broker and [update the schema](#upgrade-a-vault) first. Take and verify an encrypted backup. Keep the existing service key and any operator file. Use the actual paths, not copies from another installation.
 
 On the trusted vault host, with no client settings:
 
@@ -17,19 +17,25 @@ export CLAVIGO_OPERATOR_FILE=/private/review/operator.json
 clavigo update --database --protect /private/owner/vault.key
 ```
 
-Choose a new protected key path in a private directory. If the deployment already has an operator, use its existing file and password. **Only for a service that never had an operator**, choose a new operator file and confirm a password. Do not select an empty path to bypass an existing operator. The host administrator is trusted. This procedure does not enroll an owner from a remote machine.
+Choose a new protected key path in a private directory. If the deployment already has a current-format operator, use its existing file and password. Never use this procedure to replace a legacy operator file. **Only for a service that never had an operator**, choose a new operator file and confirm a password. Do not select an empty path to bypass an existing operator. The host administrator is trusted. This procedure does not enroll an owner from a remote machine.
 
 Use the new protected file as `CLAVIGO_KEY_FILE` for administration and run `clavigo vault check`. The original service key still works. No key, machine, permission or database row is replaced by this conversion. To retire the service key, follow [unattended unlocking](VAULT.md#unattended-unlocking).
 
 ### First operator from a paired machine
 
-This alternative is only for a legacy direct service with an unwrapped key that **never had an operator**. It registers a reviewer, not a password wrapper for the vault key. The host still needs the service key and an independent recovery copy. Do not use this for password recovery. Older installations may lack a record of prior ownership, so the administrator must check the actual deployment and its history first.
+The following first-registration procedure is only for a legacy direct service with an unwrapped key that **never had an operator**. It registers a reviewer, not a password wrapper for the vault key. The host still needs the service key and an independent recovery copy. Do not use this for password recovery. Older installations may lack a record of prior ownership, so the administrator must check the actual deployment and its history first.
 
 1. Verify the backup, update the schema and confirm the paired machine’s full certificate fingerprint independently. Check `clavigo machines list`. The chosen machine needs `--operator`. For a device with no other permissions, use `clavigo machines permissions desk --operator`. This replaces the entire permission set. Include any management and audit permissions you intend to retain.
 2. Stop the broker. Keep its original direct TLS settings, vault and service key. Set `CLAVIGO_OPERATOR_FILE` to a new file in a private directory. On the host terminal, run `clavigo update --database --owner desk` **instead of** the `--protect` command above. The five-minute listener accepts only an enrollment proposal, not normal vault requests or new pairings.
 3. On the named paired machine, with a matching client, run `clavigo passwd`. Confirm the broker address and choose the password locally. Send the displayed **operator SHA-256** to the administrator over a separate authenticated channel. Never send the password. A submitted proposal is not an activated identity.
 4. On the host, verify the displayed machine certificate again and enter the independently received operator fingerprint. A mismatch, expiry or withdrawn permission blocks enrollment. If interrupted, inspect the operator file and audit before retrying. Never delete an identity to repeat registration.
 5. Restart with the enrolled operator file and the intended resources. Verify `clavigo access review` from the paired terminal on a broker configured for terminal review. Registration does not grant management, activate resources or authorize signing.
+
+### Stage grant identities for an existing paired operator
+
+For an isolated upgrade rehearsal, keep `CLAVIGO_OPERATOR_FILE` pointed at the **original** four-field operator file. Stop the service and use `clavigo update --database --owner desk` with the original enrolled operator machine name. Both the temporary listener and the paired client must use the new build. The host checks the original registration digest and device against the vault. On that machine `clavigo passwd` must request the **existing** password once. If asked to create a password, stop. Compare the migration fingerprint independently as above.
+
+The host creates `CLAVIGO_OPERATOR_FILE`’s sibling with suffix `.scoped` exclusively, preserving the original operator and review TLS identities. The one-time audit marker prevents reissuing authority by renaming the file. On interruption preserve both files and inspect the audit before proceeding. This step does not migrate secrets, replace signing keys, enable scoped execution or remove the old service key. Never delete or overwrite the original installation to retry.
 
 ## Update policy
 

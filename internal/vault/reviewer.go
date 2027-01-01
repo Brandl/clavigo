@@ -31,19 +31,30 @@ func noPriorOwner(db reader) bool {
 	return db.QueryRow(`SELECT EXISTS(SELECT 1 FROM events WHERE action='owner' OR (action='review' AND actor='owner'))`).Scan(&prior) == nil && !prior
 }
 
-func (b *Binding) CanMigrateOwner(name string) bool {
-	var found int
-	return noPriorOwner(b.db) && b.db.QueryRow(`SELECT 1 FROM machines m JOIN machine_tokens USING(name) JOIN operator_devices d ON d.machine=m.name WHERE d.operator='owner' AND m.name=? AND m.revoked=0`, name).Scan(&found) == nil
+// A legacy paired owner can add grant identities exactly once, with the
+// original enrolled device, original certificate and a fresh login proof.
+func ownerSource(db reader, name, prior string) bool {
+	if prior == "" {
+		return noPriorOwner(db)
+	}
+	if name == "" || len(prior) != 64 {
+		return false
+	}
+	var matches bool
+	return db.QueryRow(`SELECT count(*)=1 AND coalesce(sum(object='initial' AND actor='operator'
+ AND json_extract(detail,'$.subject')=? AND json_extract(detail,'$.sha256')=?),0)=1
+ FROM events WHERE action='owner'`, name, prior).Scan(&matches) == nil && matches
 }
 
-// InitialOwner is a host-approved migration, never a permission granted by
-// pairing. The exclusive file creation guards the configured identity; also
-// reject a repeated ceremony after moving the operator file or restoring it.
-func (b *Binding) InitialOwner(r *Reviewer, digest string, publish func() error) error {
+func (b *Binding) CanMigrateOwner(name, prior string) bool {
+	var found int
+	return ownerSource(b.db, name, prior) && b.db.QueryRow(`SELECT 1 FROM machines m JOIN machine_tokens USING(name) JOIN operator_devices d ON d.machine=m.name WHERE d.operator='owner' AND m.name=? AND m.revoked=0`, name).Scan(&found) == nil
+}
+
+// ProvisionOwner only publishes to a new file. Recheck the source under the
+// same write lock as reviewer eligibility and the one-time audit marker.
+func (b *Binding) ProvisionOwner(r *Reviewer, prior, digest string, publish func() error) error {
 	return b.write(func(tx *sql.Tx) error {
-		if !noPriorOwner(tx) {
-			return ErrPermission
-		}
 		d := auditDetail{Mode: "operator", SHA256: digest}
 		if r != nil {
 			if !r.eligible(tx) {
@@ -51,7 +62,14 @@ func (b *Binding) InitialOwner(r *Reviewer, digest string, publish func() error)
 			}
 			d.Subject = r.Device
 		}
-		if err := d.record(tx, "owner", "initial", "operator"); err != nil {
+		if !ownerSource(tx, d.Subject, prior) {
+			return ErrPermission
+		}
+		object := "initial"
+		if prior != "" {
+			object = "provision"
+		}
+		if err := d.record(tx, "owner", object, "operator"); err != nil {
 			return err
 		}
 		return publish()

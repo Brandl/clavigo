@@ -106,7 +106,7 @@ func ownerCommand(cmd string, args []string) error {
 	if bytes.Equal(next, old) {
 		return errors.New("choose a different password")
 	}
-	if err = replacePassword(owner, key, op, next); err != nil {
+	if err = replacePassword(owner, key, op, old, next); err != nil {
 		return err
 	}
 	fmt.Println("Password changed. Back up the new protected key. Old copies and unattended keys still work.")
@@ -124,14 +124,14 @@ func syncParent(path string) error {
 
 // The wrapped key rename is the commit point. Until the matching identity is
 // installed, the durable pending marker blocks review under either password.
-func replacePassword(owner vault.OwnerKey, key, op string, next []byte) error {
+func replacePassword(owner vault.OwnerKey, key, op string, old, next []byte) error {
 	stage := key + "." + rand.Text()
 	if err := owner.Stage(stage, next); err != nil {
 		return err
 	}
 	defer os.Remove(stage)
 	tmp := op + "." + rand.Text()
-	if err := broker.WriteOperator(tmp, next); err != nil {
+	if err := broker.RewrapOperator(op, tmp, old, next); err != nil {
 		return err
 	}
 	defer os.Remove(tmp)
@@ -158,10 +158,8 @@ func replacePassword(owner vault.OwnerKey, key, op string, next []byte) error {
 // the caller has already unlocked the live vault with the current wrapper.
 func finishPassword(op string, password []byte) error {
 	pending := op + ".pending"
-	for _, p := range []string{op, pending} {
-		if err := broker.ValidateOperator(p); err != nil {
-			return errors.New("damaged or unexpected operator files; nothing replaced")
-		}
+	if err := broker.CheckTransition(op, pending); err != nil {
+		return errors.New("damaged or unexpected operator files; nothing replaced")
 	}
 	if err := broker.CheckOperator(pending, password); err == nil {
 		if err = os.Rename(pending, op); err != nil {
