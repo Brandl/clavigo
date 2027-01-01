@@ -4,6 +4,8 @@ import (
 	"crypto/hpke"
 	"crypto/sha256"
 	"crypto/x509"
+	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
@@ -12,6 +14,10 @@ import (
 )
 
 func (p SigningPlan) approved(i grant.Identity, anchor, signature []byte) bool {
+	return p.valid(i, anchor) && i.VerifyReview(p.Digest(), signature)
+}
+
+func (p SigningPlan) valid(i grant.Identity, anchor []byte) bool {
 	now := time.Now()
 	if p.Expires <= now.Unix() || p.Expires > now.Add(10*time.Minute).Unix() {
 		return false
@@ -22,10 +28,18 @@ func (p SigningPlan) approved(i grant.Identity, anchor, signature []byte) bool {
 	if p.WorkerCertificate == p.ReviewerCertificate || p.WorkerCertificate == (grant.Digest{}) || p.ReviewerCertificate == (grant.Digest{}) {
 		return false
 	}
-	if p.Authority != i.Pin() || !i.VerifyReview(p.Digest(), signature) || !p.matchesRoot(anchor) {
+	if p.Authority != i.Pin() || !p.matchesRoot(anchor) {
 		return false
 	}
 	for j, r := range p.Roles {
+		policy, err := credential.ParseTUFPolicy([]byte(r.Policy))
+		if err != nil || policy.Repository != p.Repository || policy.Role != r.Name {
+			return false
+		}
+		encoded, err := json.Marshal(policy)
+		if err != nil || string(encoded) != r.Policy {
+			return false
+		}
 		if r.Secret == "" || r.Version < 1 || !credential.ValidName(r.Resource) || !credential.ValidName(r.Revision) {
 			return false
 		}
@@ -36,6 +50,52 @@ func (p SigningPlan) approved(i grant.Identity, anchor, signature []byte) bool {
 		}
 	}
 	return true
+}
+
+// ApproveSigning runs only on the owner terminal. The file hash transfers
+// the result of local key verification, not the key, to the converter.
+func (p SigningPlan) ApproveSigning(a grant.Authority, password, anchor []byte, confirm func() bool) ([]byte, error) {
+	db, key, err := storage.Paths()
+	if err != nil {
+		return nil, err
+	}
+	if len(password) == 0 || confirm == nil || !p.valid(a.Identity, anchor) {
+		return nil, errCustody
+	}
+	box, err := storage.UnlockKey(key, password)
+	if err != nil {
+		return nil, err
+	}
+	var signature []byte
+	err = stopped(db, p.Destination, func(dst *sql.DB) error {
+		if err := storage.VerifyLayout(dst, storage.Version, storage.Schema); err != nil {
+			return err
+		}
+		if err := storage.VerifyKey(dst, box); err != nil {
+			return err
+		}
+		tx, err := dst.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err = emptyDestination(tx); err != nil {
+			return err
+		}
+		if _, _, err = p.participants(tx); err != nil {
+			return err
+		}
+		digest := p.Digest()
+		if !confirm() || p.Digest() != digest || !p.valid(a.Identity, anchor) {
+			return errCustody
+		}
+		signature, err = a.SignReview(password, digest)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return signature, nil
 }
 
 func (p SigningPlan) binding(r Role, client, server grant.Key) grant.SigningKey {

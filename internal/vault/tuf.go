@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -20,35 +18,11 @@ import (
 // A deliberately narrow profile: flat target names, no delegations, SHA-256,
 // and an explicit repository field inside the canonical signed bytes. These
 // checks do not attest a build or authorize a release without operator review.
-type tufPolicy struct {
-	Repository string `json:"repository"`
-	Role       string `json:"role"`
-	Prefix     string `json:"prefix,omitempty"`
-	Until      string `json:"until"`
-}
+type tufPolicy credential.TUFPolicy
 
-var targetName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
 var digest256 = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
-func (p tufPolicy) lifetime() time.Duration {
-	switch p.Role {
-	case "targets":
-		return 90 * 24 * time.Hour
-	case "snapshot":
-		return 14 * 24 * time.Hour
-	case "timestamp":
-		return 48 * time.Hour
-	}
-	return 0
-}
-
-func deadline(text string) time.Time {
-	t, err := time.Parse(time.RFC3339, text)
-	if err != nil || t.UTC().Format(time.RFC3339) != text {
-		return time.Time{}
-	}
-	return t
-}
+func (p tufPolicy) lifetime() time.Duration { return credential.TUFPolicy(p).Lifetime() }
 
 func readPolicy(file string) (tufPolicy, error) {
 	var p tufPolicy
@@ -56,20 +30,8 @@ func readPolicy(file string) (tufPolicy, error) {
 	if err != nil {
 		return p, err
 	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF {
-		return p, errors.New("expected one TUF policy object")
-	}
-	owner, repo, ok := strings.Cut(p.Repository, "/")
-	if !ok || !targetName.MatchString(owner) || !targetName.MatchString(repo) || p.lifetime() == 0 || p.Role == "targets" && !targetName.MatchString(p.Prefix) || p.Role != "targets" && p.Prefix != "" {
-		return p, errors.New("expected repository OWNER/NAME and role targets (with prefix), snapshot or timestamp")
-	}
-	until, now := deadline(p.Until), time.Now()
-	if !until.After(now) || until.After(now.Add(90*24*time.Hour)) {
-		return p, errors.New("TUF signing deadline must be UTC, within the next 90 days")
-	}
-	return p, nil
+	policy, err := credential.ParseTUFPolicy(data)
+	return tufPolicy(policy), err
 }
 
 func (p tufPolicy) encoded() string {
@@ -140,7 +102,7 @@ func (p tufPolicy) validate(message []byte) (tufDocument, error) {
 			return doc, ErrPermission
 		}
 		if p.Role == "targets" {
-			if f.Version != 0 || !targetName.MatchString(name) || !strings.HasPrefix(name, p.Prefix) {
+			if f.Version != 0 || !credential.ValidTargetName(name) || !strings.HasPrefix(name, p.Prefix) {
 				return doc, ErrPermission
 			}
 		} else {
@@ -175,8 +137,8 @@ func (q *SignatureRequest) withinPolicy(now time.Time) bool {
 	if q.policy.Role == "" {
 		return true
 	}
-	expires := deadline(q.document.Expires)
-	return now.Before(deadline(q.policy.Until)) && expires.After(now) && !expires.After(now.Add(q.policy.lifetime()))
+	expires := credential.Deadline(q.document.Expires)
+	return now.Before(credential.Deadline(q.policy.Until)) && expires.After(now) && !expires.After(now.Add(q.policy.lifetime()))
 }
 
 func (q *SignatureRequest) advance(tx *sql.Tx) error {

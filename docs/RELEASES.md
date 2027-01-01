@@ -6,9 +6,20 @@
 
 ## Existing services
 
-**Do not install this development build over an existing service.** It rejects unwrapped vault keys and old operator files. The schema 9 custody conversion is not available yet. Keep the working binary, database and original keys intact. Do not initialize a replacement vault. Ordinary snapshots omit managed signing seeds and cannot preserve signing authority.
+**Do not install this development build over an existing service.** It rejects unwrapped vault keys and old operator files. Schema 9 signing custody conversion is for disposable rehearsals only. Keep the working binary, database and original keys intact. Do not initialize a replacement vault. Ordinary snapshots omit managed signing seeds and cannot preserve signing authority.
 
 The cutover requires fresh machine enrollment and explicit authorization. A certificate-pinned signing resource must not silently transfer to a machine with the same name.
+
+### Signing custody rehearsal
+
+Run `go test -count=1 -run '^TestConvertedTUF$' ./integration` with disposable fixtures. This is separate from the ordinary schema upgrade. The broker never offers migration. Both databases must be stopped and the original installation retained intact. The four `update --database` operations are:
+
+1. `--plan-signing` reads public inventory and proposes three new role bindings. The plan expires after ten minutes. It cannot authorize itself.
+2. `--approve-signing` checks the owner’s local copy of the exact paired destination against the protected key and independently trusted root. Compare both machine fingerprints, role keys, policies and database digests before confirming on the terminal. The approval authorizes custody transfer, not metadata signing.
+3. `--convert-signing` waits on the explicitly configured private TLS address for one authenticated participant. Only the converter reads the original raw key. It refuses a destination key or password descriptor.
+4. `--join-signing` checks the server pin from the pairing directory, the local trust root and the signed plan before contributing. Successful participation does not prove commit. Check the converter outcome and destination history; never automatically retry an interrupted run.
+
+The fixture prepares both sides locally. It does not establish a secure cross-host provisioning procedure, off-host recovery or retirement of old authority. Do not copy the operator file, protected key or database into a chat, repository or shared exchange directory.
 
 ## Update policy
 

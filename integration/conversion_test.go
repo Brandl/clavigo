@@ -1,9 +1,10 @@
 package integration
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -169,17 +170,12 @@ func TestConversionProcess(t *testing.T) {
 		if count != 0 || err == nil {
 			t.Fatal("expected refusal before any offer", count, err)
 		}
-	case "committed":
-		if err == nil && count == 3 {
-			os.Exit(73)
-		}
-		t.Fatal("missing committed conversion", count, err)
 	default:
 		t.Fatal("missed interruption", count, err)
 	}
 }
 
-func convertSigningFixture(t *testing.T, dir, pair string, worker []string, roles []string, anchor []byte) {
+func convertSigningFixture(t *testing.T, bin, dir, pair string, worker []string, roles []string, anchor []byte) {
 	t.Helper()
 	check := func(err error) {
 		t.Helper()
@@ -225,7 +221,7 @@ func convertSigningFixture(t *testing.T, dir, pair string, worker []string, role
 		block, _ := pem.Decode(read(role + ".pem"))
 		pub, err := x509.ParsePKIXPublicKey(block.Bytes)
 		check(err)
-		plan.Roles = append(plan.Roles, migration.Role{Secret: id, Version: 1, Revision: "r" + rand.Text(), Name: role, Resource: role, Public: pub.(ed25519.PublicKey), Policy: string(read(role + ".json"))})
+		plan.Roles = append(plan.Roles, migration.Role{Secret: id, Version: 1, Name: role, Resource: role, Public: pub.(ed25519.PublicKey), Policy: string(read(role + ".json"))})
 	}
 	check(src.Close())
 	raw, err := storage.UnwrapKey(read("old.key"), []byte(password))
@@ -240,8 +236,57 @@ func convertSigningFixture(t *testing.T, dir, pair string, worker []string, role
 	plan.Authority = op.Authority.Identity.Pin()
 	plan.Source = sha256.Sum256(read("old.db"))
 	plan.Destination = sha256.Sum256(read("vault.db"))
-	sig, err := op.Authority.SignReview([]byte(password), plan.Digest())
-	check(err)
+	check(os.WriteFile(dir+"/trusted.root", anchor, 0600))
+	owner := []string{"CLAVIGO_OPERATOR_FILE=" + dir + "/operator.json", "CLAVIGO_VAULT=" + dir + "/vault.db", "CLAVIGO_KEY_FILE=" + dir + "/key"}
+	coordinator := []string{owner[0], owner[1], "CLAVIGO_TLS_LISTEN=127.0.0.1:0", "CLAVIGO_TLS_FILE=" + pair}
+	proposal := exec.CommandContext(t.Context(), bin, "update", "--database", "--plan-signing", dir+"/old.db", dir+"/trusted.root", "worker", "desk", dir+"/plan")
+	proposal.Env = coordinator
+	if out, err := proposal.CombinedOutput(); err != nil {
+		t.Fatalf("proposal: %v %.200s", err, out)
+	}
+	var proposed migration.SigningPlan
+	check(json.Unmarshal(read("plan"), &proposed))
+	if len(proposed.Roles) != len(plan.Roles) {
+		t.Fatal("wrong proposed role count")
+	}
+	plan.Expires = proposed.Expires
+	for j := range plan.Roles {
+		plan.Roles[j].Revision = proposed.Roles[j].Revision
+	}
+	if plan.Digest() != proposed.Digest() {
+		t.Fatal("wrong proposed inventory")
+	}
+	args := []string{"update", "--database", "--approve-signing", dir + "/plan", dir + "/trusted.root", dir + "/approval"}
+	for _, attempt := range []struct{ pass, answer string }{{"wrong disposable password", "convert"}, {password, "deny"}} {
+		if _, err := runTerminal(t, bin, owner, attempt.pass, attempt.answer, args...); err == nil {
+			t.Fatal("unexpected approval")
+		}
+		if _, err := os.Stat(dir + "/approval"); !os.IsNotExist(err) {
+			t.Fatal("published refused approval")
+		}
+	}
+	// Both installations use the same test password. The wrong protected
+	// key must fail against the exact destination, not just the password.
+	wrongKey := []string{owner[0], owner[1], "CLAVIGO_KEY_FILE=" + dir + "/old.key"}
+	if _, err := runTerminal(t, bin, wrongKey, password, "convert", args...); err == nil {
+		t.Fatal("approved with source key")
+	}
+	for _, flag := range []string{"--yes", "--backup-vault=false"} {
+		bypass := exec.CommandContext(t.Context(), bin, append(args, flag)...)
+		bypass.Env = owner
+		if bypass.Run() == nil {
+			t.Fatal("approval accepted an unrelated update flag")
+		}
+	}
+	out, err := runTerminal(t, bin, owner, password, "convert", args...)
+	if err != nil || !strings.Contains(out, fmt.Sprintf("%x", plan.WorkerCertificate)) {
+		t.Fatalf("missing signing approval: %v", err)
+	}
+	sig := read("approval")
+	if !op.Authority.Identity.VerifyReview(plan.Digest(), sig) {
+		t.Fatal("invalid approval")
+	}
+	check(os.Remove(dir + "/key"))
 	run := func(p migration.SigningPlan, stop string, crash bool) {
 		t.Helper()
 		packet, err := json.Marshal(conversionRun{p, sig, anchor, filepath.Join(strings.TrimPrefix(worker[0], "HOME="), ".clavigo"), stop})
@@ -249,8 +294,8 @@ func convertSigningFixture(t *testing.T, dir, pair string, worker []string, role
 		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestConversionProcess$")
 		cmd.Dir = dir
 		cmd.Stdin = bytes.NewReader(packet)
-		cmd.Env = []string{"CLAVIGO_TEST_CONVERT=yes", "CLAVIGO_OPERATOR_FILE=" + dir + "/operator.json", "CLAVIGO_VAULT=" + dir + "/vault.db", "CLAVIGO_KEY_FILE=" + dir + "/key"}
-		out, err := withPassword(t, cmd, password).CombinedOutput()
+		cmd.Env = []string{"CLAVIGO_TEST_CONVERT=yes", "CLAVIGO_OPERATOR_FILE=" + dir + "/operator.json", "CLAVIGO_VAULT=" + dir + "/vault.db"}
+		out, err := cmd.CombinedOutput()
 		var exit *exec.ExitError
 		if crash && errors.As(err, &exit) && exit.ExitCode() == 73 {
 			return
@@ -282,7 +327,27 @@ func convertSigningFixture(t *testing.T, dir, pair string, worker []string, role
 	if sha256.Sum256(read("vault.db")) != plan.Destination {
 		t.Fatal("destination changed after rollback")
 	}
-	run(plan, "committed", true)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	convert := exec.CommandContext(ctx, bin, "update", "--database", "--convert-signing", dir+"/plan", dir+"/trusted.root", dir+"/approval", dir+"/old.db", dir+"/source.raw")
+	convert.Env = coordinator
+	pipe, err := convert.StderrPipe()
+	check(err)
+	check(convert.Start())
+	reader := bufio.NewReader(pipe)
+	line, err := reader.ReadString('\n')
+	check(err)
+	addr, okPrefix := strings.CutPrefix(strings.TrimSpace(line), "Waiting for approved requester at ")
+	if !okPrefix {
+		t.Fatalf("unexpected conversion status: %.160s", line)
+	}
+	home := filepath.Join(strings.TrimPrefix(worker[0], "HOME="), ".clavigo")
+	join := exec.CommandContext(ctx, bin, "update", "--database", "--join-signing", addr, home+"/fixture.root", home)
+	join.Env = worker
+	if result, err := join.CombinedOutput(); err != nil {
+		t.Fatalf("requester: %v %.160s", err, result)
+	}
+	check(convert.Wait())
 	if sha256.Sum256(read("old.db")) != plan.Source {
 		t.Fatal("conversion changed the source")
 	}

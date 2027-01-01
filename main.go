@@ -201,6 +201,10 @@ func run(argv []string) error {
 		}
 		return connect(args)
 	}
+	// Offline custody operations must not inherit a saved broker connection.
+	if cmd == "update" && n >= 2 && args[0] == "--database" && strings.HasSuffix(args[1], "-signing") {
+		return signingUpdate(args[1], args[2:])
+	}
 	if explicitSetting() == "" {
 		if err := loadConnection(); err != nil {
 			return err

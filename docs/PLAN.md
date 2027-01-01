@@ -90,6 +90,7 @@ v0.3 remains source-only. Do not sign or distribute binaries until the v0.4 sign
   - [x] ~~Check staged identities, rollback on final refusal and verify post-conversion signatures in the disposable fixture.~~ (3c4af95)
   - [x] ~~Restart a disposable broker without a vault key and sign all three TUF roles with a paired requester and separate reviewer.~~ (b988b7b)
   - [x] ~~Convert three disposable identities against an independent root, interrupt staging and verify the restarted broker with the original keys.~~ (1b54bbe)
+  - [x] ~~Authenticate the migration requester over a separate TLS channel and check the owner-signed bindings at both endpoints.~~ (b37761e)
   - [ ] Prove both endpoints can use each staged signing key under its original policy before cutover. Verify all public keys against independent trust metadata. Never substitute a replacement on failure.
   - [ ] Rehearse explicit migration, interrupted conversion, rotation and recovery without restoring authority. Review the protocol before deploying.
 - [ ] After migration passes end to end, complete an internal security and maintainability review before production cutover.

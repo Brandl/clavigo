@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -42,7 +43,7 @@ type Role struct {
 
 func (p SigningPlan) Digest() grant.Digest {
 	b, _ := json.Marshal(p)
-	return sha256.Sum256(append([]byte("clavigo/offline-signing-conversion/v1\x00"), b...))
+	return sha256.Sum256(append([]byte("clavigo/offline-signing-conversion/v2\x00"), b...))
 }
 
 var errCustody = errors.New("offline signing conversion refused; preserve both installations")
@@ -50,6 +51,18 @@ var errCustody = errors.New("offline signing conversion refused; preserve both i
 // Hold the file descriptor until after SQLite closes. Closing another handle
 // to the same inode while SQLite is active can release process-scoped locks.
 func stopped(path string, pin grant.Digest, fn func(*sql.DB) error) error {
+	return inspectStopped(path, func(db *sql.DB, got grant.Digest) error {
+		if got != pin {
+			return errCustody
+		}
+		return fn(db)
+	})
+}
+
+func inspectStopped(path string, fn func(*sql.DB, grant.Digest) error) error {
+	if !filepath.IsAbs(path) {
+		return errCustody
+	}
 	lock, err := storage.LockDatabase(path, true)
 	if err != nil {
 		return err
@@ -69,10 +82,10 @@ func stopped(path string, pin grant.Digest, fn func(*sql.DB) error) error {
 		return err
 	}
 	h := sha256.New()
-	if _, err = io.Copy(h, file); err != nil || !bytes.Equal(h.Sum(nil), pin[:]) {
-		return errCustody
+	if _, err = io.Copy(h, file); err != nil {
+		return err
 	}
-	return fn(db)
+	return fn(db, grant.Digest(h.Sum(nil)))
 }
 
 // ConvertSigning is not a general import. Reject mixed vaults, unaccounted
@@ -80,9 +93,9 @@ func stopped(path string, pin grant.Digest, fn func(*sql.DB) error) error {
 // The only raw key reader is here, after approval and both offline locks.
 // No ordinary open, restore, pairing or registration calls this function.
 func (p SigningPlan) ConvertSigning(source, keyFile string, anchor, signature []byte, contribute func(grant.SigningKey, []byte) ([]byte, error)) error {
-	target, key, err := storage.Paths()
-	if err != nil {
-		return err
+	target := os.Getenv("CLAVIGO_VAULT")
+	if !filepath.IsAbs(target) || os.Getenv("CLAVIGO_KEY_FILE") != "" || os.Getenv("CLAVIGO_PASSWORD_FD") != "" {
+		return errCustody
 	}
 	op, err := grant.ReadOperator(os.Getenv("CLAVIGO_OPERATOR_FILE"))
 	if err != nil {
@@ -109,13 +122,8 @@ func (p SigningPlan) ConvertSigning(source, keyFile string, anchor, signature []
 			if err := storage.VerifyLayout(dst, storage.Version, storage.Schema); err != nil {
 				return err
 			}
-			destBox, err := storage.UnlockKey(key, nil)
-			if err != nil {
-				return err
-			}
-			if err = storage.VerifyKey(dst, destBox); err != nil {
-				return err
-			}
+			// The owner authenticated this exact empty destination before signing.
+			// The converter never receives its protected key or password.
 			raw, err := credential.ReadPrivate(keyFile)
 			if err != nil {
 				return err
