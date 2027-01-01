@@ -2,6 +2,7 @@
 package scope
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"io"
@@ -14,6 +15,17 @@ import (
 
 const MaxProposal = 16 << 10
 const MaxBody = 1 << 20
+
+// ValidOperation checks framing, not application-specific payload contents.
+func ValidOperation(method, path string, body []byte) bool {
+	if !ValidCall(method, path) || len(body) > MaxBody {
+		return false
+	}
+	if method == "GET" || method == "DELETE" {
+		return len(body) == 0
+	}
+	return json.Valid(body)
+}
 
 type Proposal struct {
 	Duration, Uses, Reason string

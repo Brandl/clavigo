@@ -26,7 +26,7 @@ func TestDelegation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := Catalog{Vault: "bakery", Owner: Public(owner), Recipient: Recipient{"store", "orders", Public(client), Public(server)}}
+	c := Catalog{Vault: "bakery", Revision: rand.Text(), Owner: Public(owner), Recipient: Recipient{"store", "orders", Public(client), Public(server)}}
 	records := map[Ref]Record{}
 	for _, path := range []string{"prod/ship", "prod/ship/sub/token", "prod/shipping", "private"} {
 		for _, field := range []string{"token", "password"} {

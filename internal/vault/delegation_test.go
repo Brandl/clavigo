@@ -48,7 +48,7 @@ func TestRehearseScopedVersions(t *testing.T) {
 	check(err)
 	root, sign, err := ed25519.GenerateKey(rand.Reader)
 	check(err)
-	catalog := grant.Catalog{Vault: rand.Text(), Owner: grant.Public(owner), Recipient: grant.Recipient{Machine: "store", Project: "orders", Client: grant.Public(machine), Server: grant.Public(broker)}}
+	catalog := grant.Catalog{Vault: rand.Text(), Revision: rand.Text(), Owner: grant.Public(owner), Recipient: grant.Recipient{Machine: "store", Project: "orders", Client: grant.Public(machine), Server: grant.Public(broker)}}
 	versions := make(map[grant.Ref]grant.Record)
 	check(v.write(func(tx *sql.Tx) error {
 		if _, err := v.readVersion(tx, managed, 1); err == nil {

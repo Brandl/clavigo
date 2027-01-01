@@ -3,7 +3,6 @@ package broker
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/url"
 	"slices"
@@ -91,13 +90,7 @@ type operation struct {
 }
 
 func (op operation) valid() bool {
-	if !scope.ValidCall(op.method, op.path) || len(op.body) > scope.MaxBody {
-		return false
-	}
-	if op.method == "GET" || op.method == "DELETE" {
-		return len(op.body) == 0
-	}
-	return json.Valid(op.body)
+	return scope.ValidOperation(op.method, op.path, op.body)
 }
 
 type outcome struct {

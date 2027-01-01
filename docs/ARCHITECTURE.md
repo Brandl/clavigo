@@ -18,7 +18,18 @@ The server must be able to restart and spend an existing grant **without** the o
 
 ### Experimental envelopes
 
-The experiment seals each ordinary field version separately for owner recovery. Issuing a grant requires an independently pinned catalog of current records and recipient keys. For borrowing the server opens the outer layer and the project decrypts locally. For brokering the order is reversed. Only an exact snapshot is covered, not later children or replacement versions. A retained contribution may be reused by its final recipient. Time limits, budget, identity and revocation require online enforcement; signatures alone cannot protect the ledger against rollback. The experiment does not yet provision pins, replace the service key, migrate managed keys or serve requests.
+The experiment seals each ordinary field version separately for owner recovery. Issuing a grant requires an independently pinned catalog of current records and recipient keys. For borrowing the server opens the outer layer and the project decrypts locally. For brokering the order is reversed. Only an exact snapshot is covered, not later children or replacement versions. A retained contribution may be reused by its final recipient. Time limits, budget, identity and revocation require online enforcement; signatures alone cannot protect the ledger against rollback. The experiment does not yet provision pins, replace the service key, migrate managed keys or serve requests through `clavigo serve`.
+
+#### One grant, two participants
+
+The [execution protocol](../internal/grant/execution.go) is internal. These are message semantics, not public routes or extra commands. There is no separate broker grant. A broker identity key on its own authorizes nothing.
+
+1. **Issue and install.** The owner checks the catalog pin including the resource revision, recipient keys and inventory. Each signed field version belongs to one policy ID. Installation checks the issuer and executor key and creates one shared budget. A repeated ID cannot replenish it.
+2. **Borrow.** The client identifies a grant, exact field version and attempt. The executor checks live authority and commits the use before opening the outer layer. The client verifies the ticket against its intended operation and independently trusted issuer before opening the inner layer locally.
+3. **Broker.** The requester first obtains an offer without spending a use. It verifies the grant, recipient keys, origin, method and path, then returns its contribution with the operation. The executor rechecks everything, commits the use, decrypts and sends the request through the existing HTTPS relay. Only the provider result goes back. Normal JSON content can vary within the approved operation.
+4. **Account and revoke.** One immediate SQLite transaction checks current state, decrements the budget and records a unique attempt per grant. Failed audit writes roll back the debit. Lost responses do not restore uses. Revocation removes active tickets and retains the grant ID. An offer is not a reservation. The contribution itself is reusable sensitive material, not proof of freshness.
+
+The [execution test](../internal/grant/execution_test.go) uses a disposable ledger and local HTTPS provider. The resolver is a trust boundary: it must obtain the authenticated peer and current approved catalog from trusted state in the spending transaction, never from request fields. The test supplies these inputs; it does not demonstrate production enrollment, network authentication or schema migration. No ledger tables are created by opening a vault.
 
 [Documentation](README.md) · [Trust boundaries](SECURITY.md) · [Roadmap](PLAN.md) · [Code map](#code-map)
 

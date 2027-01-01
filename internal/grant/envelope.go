@@ -128,10 +128,11 @@ type Entry struct {
 	Hash Digest
 }
 type Catalog struct {
-	Vault     string
-	Owner     Key
-	Recipient Recipient
-	Entries   []Entry
+	// Revision changes on resource rebinding, even if the new URL is identical.
+	Vault, Revision string
+	Owner           Key
+	Recipient       Recipient
+	Entries         []Entry
 }
 
 func (c Catalog) Pin() Digest { return sha256.Sum256(message("catalog", c)) }
@@ -188,7 +189,7 @@ func (p Policy) endpoints() (Key, Key) {
 // which versions must be present. Reject incomplete or duplicate selections.
 func (c Catalog) Issue(pin Digest, owner hpke.PrivateKey, sign ed25519.PrivateKey, q Request, records map[Ref]Record, now time.Time) ([]Ticket, error) {
 	r := c.Recipient
-	if c.Pin() != pin || c.Owner == (Key{}) || c.Owner != Public(owner) || len(sign) != ed25519.PrivateKeySize || !q.valid(now) || !credential.ValidMachineName(r.Machine) || !credential.ValidName(r.Project) || r.Client == r.Server || r.Client == c.Owner || r.Server == c.Owner {
+	if !credential.ValidName(c.Revision) || c.Pin() != pin || c.Owner == (Key{}) || c.Owner != Public(owner) || len(sign) != ed25519.PrivateKeySize || !q.valid(now) || !credential.ValidMachineName(r.Machine) || !credential.ValidName(r.Project) || r.Client == r.Server || r.Client == c.Owner || r.Server == c.Owner {
 		return nil, errDenied
 	}
 	p := Policy{rand.Text(), pin, q, r}
