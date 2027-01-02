@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Brandl/clavigo/internal/credential"
 	"github.com/Brandl/clavigo/internal/migration"
 	"github.com/Brandl/clavigo/internal/testutil"
 )
@@ -19,6 +20,8 @@ func testResetSigningVault(t *testing.T, source *vault, pins map[string]pinnedSi
 		}
 	}
 	path := filepath.Join(t.TempDir(), "reset.db")
+	// SQLite otherwise creates the copy with the runner's default umask.
+	check(credential.WriteNew(path, nil))
 	_, err := source.db.Exec(`VACUUM INTO ?`, path)
 	check(err)
 	t.Setenv("CLAVIGO_VAULT", path)
