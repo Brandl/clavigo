@@ -13,19 +13,18 @@ import (
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
-	"github.com/Brandl/clavigo/internal/grant"
 	"github.com/Brandl/clavigo/internal/migration"
 	"golang.org/x/sys/unix"
 )
 
 const updateUsage = `clavigo update [--channel alpha|stable | --version TAG | --database] [--backup-vault=true|false] [--check [--json] | --yes]
        clavigo update --database --plan-signing SOURCE TRUSTED_ROOT WORKER REVIEWER NEW_PLAN
-       clavigo update --database --approve-signing PLAN TRUSTED_ROOT NEW_APPROVAL
+       clavigo update --database --approve-signing PLAN TRUSTED_ROOT PAIRING_DIRECTORY NEW_APPROVAL
        clavigo update --database --convert-signing PLAN TRUSTED_ROOT APPROVAL SOURCE SOURCE_KEY
        clavigo update --database --join-signing HOST:PORT TRUSTED_ROOT PAIRING_DIRECTORY`
 
 func signingUpdate(mode string, args []string) error {
-	counts := map[string]int{"--plan-signing": 5, "--approve-signing": 3, "--convert-signing": 5, "--join-signing": 3}
+	counts := map[string]int{"--plan-signing": 5, "--approve-signing": 4, "--convert-signing": 5, "--join-signing": 3}
 	if len(args) == 0 || len(args) != counts[mode] || os.Getenv("CLAVIGO_PASSWORD_FD") != "" || os.Getenv("CLAVIGO_BROKER") != "" || (mode != "--approve-signing" && os.Getenv("CLAVIGO_KEY_FILE") != "") {
 		return errors.New("offline signing conversion only; usage: " + updateUsage)
 	}
@@ -51,7 +50,7 @@ func signingUpdate(mode string, args []string) error {
 	if err != nil {
 		return err
 	}
-	var p migration.SigningPlan
+	var p migration.SigningProposal
 	if json.Unmarshal(data, &p) != nil {
 		return errors.New("invalid signing plan")
 	}
@@ -66,16 +65,13 @@ func signingUpdate(mode string, args []string) error {
 		}
 		return p.Exchange(args[3], args[4], anchor, sig)
 	}
-	return approveSigning(p, anchor, args[2])
+	return approveSigning(p, anchor, args[2], args[3])
 }
 
-func approveSigning(p migration.SigningPlan, anchor []byte, output string) error {
-	op, err := grant.ReadOperator(os.Getenv("CLAVIGO_OPERATOR_FILE"))
-	if err != nil {
-		return err
+func approveSigning(p migration.SigningProposal, anchor []byte, dir, output string) error {
+	if os.Getenv("CLAVIGO_OPERATOR_FILE") != "" {
+		return errors.New("review on the paired machine without the broker operator file")
 	}
-	clear(op.ServerKey)
-	clear(op.Executor)
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
 		return errors.New("signing conversion review requires a trusted terminal")
@@ -86,7 +82,7 @@ func approveSigning(p migration.SigningPlan, anchor []byte, output string) error
 		return err
 	}
 	defer clear(password)
-	sig, err := p.ApproveSigning(op.Authority, password, anchor, func() bool {
+	sig, err := p.ApproveSigning(dir, password, anchor, func() bool {
 		var b bytes.Buffer
 		fmt.Fprintf(&b, "Convert signing custody for %q. This does not sign a release.\nSource %x\nDestination %x\nAuthority %x\nTrusted root %x\nRequester %q %x\nReviewer %q %x\n", p.Repository, p.Source, p.Destination, p.Authority, p.Root, p.Worker, p.WorkerCertificate, p.Reviewer, p.ReviewerCertificate)
 		for _, r := range p.Roles {

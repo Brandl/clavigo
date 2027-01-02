@@ -175,7 +175,7 @@ func TestConversionProcess(t *testing.T) {
 	}
 }
 
-func convertSigningFixture(t *testing.T, bin, dir, pair string, worker []string, roles []string, anchor []byte) {
+func convertSigningFixture(t *testing.T, bin, dir, pair string, worker, desk []string, roles []string, anchor []byte) {
 	t.Helper()
 	check := func(err error) {
 		t.Helper()
@@ -230,22 +230,37 @@ func convertSigningFixture(t *testing.T, bin, dir, pair string, worker []string,
 	clear(raw)
 	op, err := grant.ReadOperator(dir + "/operator.json")
 	check(err)
-	clear(op.ServerKey)
-	clear(op.Executor)
 	plan.Root = sha256.Sum256(anchor)
 	plan.Authority = op.Authority.Identity.Pin()
 	plan.Source = sha256.Sum256(read("old.db"))
 	plan.Destination = sha256.Sum256(read("vault.db"))
 	check(os.WriteFile(dir+"/trusted.root", anchor, 0600))
-	owner := []string{"CLAVIGO_OPERATOR_FILE=" + dir + "/operator.json", "CLAVIGO_VAULT=" + dir + "/vault.db", "CLAVIGO_KEY_FILE=" + dir + "/key"}
-	coordinator := []string{owner[0], owner[1], "CLAVIGO_TLS_LISTEN=127.0.0.1:0", "CLAVIGO_TLS_FILE=" + pair}
+	review := t.TempDir()
+	check(os.Rename(dir+"/key", review+"/key"))
+	check(os.WriteFile(review+"/vault.db", read("vault.db"), 0600))
+	check(os.WriteFile(review+"/root", anchor, 0600))
+	owner := []string{desk[0], "CLAVIGO_VAULT=" + review + "/vault.db", "CLAVIGO_KEY_FILE=" + review + "/key"}
+	coordinator := []string{"CLAVIGO_OPERATOR_FILE=" + dir + "/operator.json", "CLAVIGO_VAULT=" + dir + "/vault.db", "CLAVIGO_TLS_LISTEN=127.0.0.1:0", "CLAVIGO_TLS_FILE=" + pair}
 	proposal := exec.CommandContext(t.Context(), bin, "update", "--database", "--plan-signing", dir+"/old.db", dir+"/trusted.root", "worker", "desk", dir+"/plan")
 	proposal.Env = coordinator
 	if out, err := proposal.CombinedOutput(); err != nil {
 		t.Fatalf("proposal: %v %.200s", err, out)
 	}
-	var proposed migration.SigningPlan
-	check(json.Unmarshal(read("plan"), &proposed))
+	var proposalFile migration.SigningProposal
+	check(json.Unmarshal(read("plan"), &proposalFile))
+	proposed := proposalFile.SigningPlan
+	for _, private := range [][]byte{op.ServerKey, op.Executor} {
+		encoded, err := json.Marshal(private)
+		check(err)
+		if bytes.Contains(read("plan"), encoded) {
+			t.Fatal("broker private key in owner proposal")
+		}
+	}
+	clear(op.ServerKey)
+	clear(op.Executor)
+	if proposalFile.AuthorityKeys.Identity.Pin() != plan.Authority || !bytes.Equal(proposalFile.AuthorityKeys.Protected, op.Authority.Protected) {
+		t.Fatal("missing wrapped authority")
+	}
 	if len(proposed.Roles) != len(plan.Roles) {
 		t.Fatal("wrong proposed role count")
 	}
@@ -256,12 +271,19 @@ func convertSigningFixture(t *testing.T, bin, dir, pair string, worker []string,
 	if plan.Digest() != proposed.Digest() {
 		t.Fatal("wrong proposed inventory")
 	}
-	args := []string{"update", "--database", "--approve-signing", dir + "/plan", dir + "/trusted.root", dir + "/approval"}
+	check(os.WriteFile(review+"/plan", read("plan"), 0600))
+	reviewerDir := filepath.Join(strings.TrimPrefix(desk[0], "HOME="), ".clavigo")
+	args := []string{"update", "--database", "--approve-signing", review + "/plan", review + "/root", reviewerDir, review + "/approval"}
+	wrongDevice := append([]string(nil), args...)
+	wrongDevice[5] = filepath.Join(strings.TrimPrefix(worker[0], "HOME="), ".clavigo")
+	if _, err := runTerminal(t, bin, owner, password, "convert", wrongDevice...); err == nil {
+		t.Fatal("requester approved its own conversion")
+	}
 	for _, attempt := range []struct{ pass, answer string }{{"wrong disposable password", "convert"}, {password, "deny"}} {
 		if _, err := runTerminal(t, bin, owner, attempt.pass, attempt.answer, args...); err == nil {
 			t.Fatal("unexpected approval")
 		}
-		if _, err := os.Stat(dir + "/approval"); !os.IsNotExist(err) {
+		if _, err := os.Stat(review + "/approval"); !os.IsNotExist(err) {
 			t.Fatal("published refused approval")
 		}
 	}
@@ -282,11 +304,15 @@ func convertSigningFixture(t *testing.T, bin, dir, pair string, worker []string,
 	if err != nil || !strings.Contains(out, fmt.Sprintf("%x", plan.WorkerCertificate)) {
 		t.Fatalf("missing signing approval: %v", err)
 	}
-	sig := read("approval")
-	if !op.Authority.Identity.VerifyReview(plan.Digest(), sig) {
+	sig, err := os.ReadFile(review + "/approval")
+	check(err)
+	check(os.WriteFile(dir+"/approval", sig, 0600))
+	var proof struct{ Certificate, Owner, Device []byte }
+	check(json.Unmarshal(sig, &proof))
+	if sha256.Sum256(proof.Certificate) != plan.ReviewerCertificate || !op.Authority.Identity.VerifyReview(plan.Digest(), proof.Owner) {
 		t.Fatal("invalid approval")
 	}
-	check(os.Remove(dir + "/key"))
+	check(os.Remove(review + "/key"))
 	run := func(p migration.SigningPlan, stop string, crash bool) {
 		t.Helper()
 		packet, err := json.Marshal(conversionRun{p, sig, anchor, filepath.Join(strings.TrimPrefix(worker[0], "HOME="), ".clavigo"), stop})
@@ -307,15 +333,19 @@ func convertSigningFixture(t *testing.T, bin, dir, pair string, worker []string,
 	changed := plan
 	changed.Reviewer = "worker"
 	run(changed, "reject", false)
-	// Even a valid owner approval cannot move a different role onto an identity.
+	original := sig
+	sig = proof.Owner
+	run(plan, "reject", false)
+	proof.Device[0] ^= 1
+	sig, err = json.Marshal(proof)
+	check(err)
+	run(plan, "reject", false)
+	sig = original
+	// Neither changing roles nor substituting the review device is allowed.
 	changed = plan
 	changed.Roles = append([]migration.Role(nil), plan.Roles...)
 	changed.Roles[0].Public = plan.Roles[1].Public
-	original := sig
-	sig, err = op.Authority.SignReview([]byte(password), changed.Digest())
-	check(err)
 	run(changed, "reject", false)
-	sig = original
 	for _, stage := range roles {
 		run(plan, stage, true)
 	}

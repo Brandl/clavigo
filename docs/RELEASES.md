@@ -14,8 +14,8 @@ The cutover requires fresh machine enrollment and explicit authorization. A cert
 
 Run `go test -count=1 -run '^TestConvertedTUF$' ./integration` with disposable fixtures. This is separate from the ordinary schema upgrade. The broker never offers migration. Both databases must be stopped and the original installation retained intact. The four `update --database` operations are:
 
-1. `--plan-signing` reads public inventory and proposes three new role bindings. The plan expires after ten minutes. It cannot authorize itself.
-2. `--approve-signing` checks the owner’s local copy of the exact paired destination against the protected key and independently trusted root. Compare both machine fingerprints, role keys, policies and database digests before confirming on the terminal. The approval authorizes custody transfer, not metadata signing.
+1. `--plan-signing` reads public inventory and proposes three new role bindings. The plan expires after ten minutes. Treat the proposal as confidential: it contains the password-wrapped owner keys, but neither broker private key. The requester receives only the plan and approval proofs.
+2. `--approve-signing` checks the owner’s local copy of the exact paired destination against the protected key and independently trusted root. Compare both machine fingerprints, role keys, policies and database digests before confirming on the terminal. The approval requires both the owner password and the named reviewer’s paired machine key. It authorizes custody transfer, not metadata signing. Never supply the broker operator file to the reviewer.
 3. `--convert-signing` waits on the explicitly configured private TLS address for one authenticated participant. Only the converter reads the original raw key. It refuses a destination key or password descriptor.
 4. `--join-signing` checks the server pin from the pairing directory, the local trust root and the signed plan before contributing. Successful participation does not prove commit. Check the converter outcome and destination history; never automatically retry an interrupted run.
 

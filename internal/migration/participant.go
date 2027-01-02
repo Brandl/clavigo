@@ -1,11 +1,13 @@
 package migration
 
 import (
+	"crypto/ed25519"
 	"crypto/hpke"
 	"crypto/sha256"
 	"crypto/x509"
 	"database/sql"
 	"encoding/json"
+	"path/filepath"
 	"time"
 
 	"github.com/Brandl/clavigo/internal/credential"
@@ -13,8 +15,40 @@ import (
 	"github.com/Brandl/clavigo/internal/storage"
 )
 
+// SigningProposal is private to the owner and coordinator. Never send the
+// wrapped owner keys to the requester with its staged offer.
+type SigningProposal struct {
+	SigningPlan
+	AuthorityKeys grant.Authority
+}
+
+type approval struct{ Certificate, Owner, Device []byte }
+
+func (p SigningPlan) deviceMessage(owner []byte) []byte {
+	digest := p.Digest()
+	msg := append([]byte("clavigo/offline-signing-reviewer/v1\x00"), digest[:]...)
+	return append(msg, owner...)
+}
+
+func (p SigningPlan) reviewer(cert *x509.Certificate) bool {
+	if cert == nil || sha256.Sum256(cert.Raw) != p.ReviewerCertificate || cert.Subject.CommonName != p.Reviewer {
+		return false
+	}
+	_, err := grant.VerifyCertificate(cert)
+	return err == nil
+}
+
 func (p SigningPlan) approved(i grant.Identity, anchor, signature []byte) bool {
-	return p.valid(i, anchor) && i.VerifyReview(p.Digest(), signature)
+	var proof approval
+	if !p.valid(i, anchor) || json.Unmarshal(signature, &proof) != nil || !i.VerifyReview(p.Digest(), proof.Owner) {
+		return false
+	}
+	cert, err := x509.ParseCertificate(proof.Certificate)
+	if err != nil || !p.reviewer(cert) {
+		return false
+	}
+	pub, ok := cert.PublicKey.(ed25519.PublicKey)
+	return ok && ed25519.Verify(pub, p.deviceMessage(proof.Owner), proof.Device)
 }
 
 func (p SigningPlan) valid(i grant.Identity, anchor []byte) bool {
@@ -54,7 +88,24 @@ func (p SigningPlan) valid(i grant.Identity, anchor []byte) bool {
 
 // ApproveSigning runs only on the owner terminal. The file hash transfers
 // the result of local key verification, not the key, to the converter.
-func (p SigningPlan) ApproveSigning(a grant.Authority, password, anchor []byte, confirm func() bool) ([]byte, error) {
+func (proposal SigningProposal) ApproveSigning(dir string, password, anchor []byte, confirm func() bool) ([]byte, error) {
+	p, a := proposal.SigningPlan, proposal.AuthorityKeys
+	if !filepath.IsAbs(dir) || !a.Valid(a.Identity.Executor) {
+		return nil, errCustody
+	}
+	pin, err := credential.ReadPrivate(filepath.Join(dir, "authority.pin"))
+	if err != nil || len(pin) != 32 || grant.Digest(pin) != p.Authority {
+		return nil, errCustody
+	}
+	machine, err := localPair(filepath.Join(dir, "machine.pem"))
+	if err != nil || !p.reviewer(machine.Leaf) {
+		return nil, errCustody
+	}
+	private, ok := machine.PrivateKey.(ed25519.PrivateKey)
+	if !ok {
+		return nil, errCustody
+	}
+	defer clear(private)
 	db, key, err := storage.Paths()
 	if err != nil {
 		return nil, err
@@ -89,8 +140,15 @@ func (p SigningPlan) ApproveSigning(a grant.Authority, password, anchor []byte, 
 		if !confirm() || p.Digest() != digest || !p.valid(a.Identity, anchor) {
 			return errCustody
 		}
-		signature, err = a.SignReview(password, digest)
-		return err
+		owner, err := a.SignReview(password, digest)
+		if err != nil {
+			return err
+		}
+		signature, err = json.Marshal(approval{Certificate: machine.Leaf.Raw, Owner: owner, Device: ed25519.Sign(private, p.deviceMessage(owner))})
+		if err != nil || !p.approved(a.Identity, anchor, signature) {
+			return errCustody
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

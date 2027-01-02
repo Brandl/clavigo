@@ -14,16 +14,23 @@ import (
 
 // ProposeSigning reads the public inventory, never the source key or seed.
 // New bindings use the role names. A collision with history is a refusal.
-func ProposeSigning(source, worker, reviewer string, anchor []byte) (SigningPlan, error) {
+func ProposeSigning(source, worker, reviewer string, anchor []byte) (SigningProposal, error) {
 	op, err := grant.ReadOperator(os.Getenv("CLAVIGO_OPERATOR_FILE"))
 	if err != nil {
-		return SigningPlan{}, err
+		return SigningProposal{}, err
 	}
 	clear(op.ServerKey)
 	clear(op.Executor)
-	i := op.Authority.Identity
+	p, err := inventory(source, worker, reviewer, anchor, op.Authority.Identity)
+	if err != nil {
+		return SigningProposal{}, err
+	}
+	return SigningProposal{SigningPlan: p, AuthorityKeys: op.Authority}, nil
+}
+
+func inventory(source, worker, reviewer string, anchor []byte, i grant.Identity) (SigningPlan, error) {
 	p := SigningPlan{Worker: worker, Reviewer: reviewer, Root: sha256.Sum256(anchor), Authority: i.Pin()}
-	err = inspectStopped(source, func(src *sql.DB, pin grant.Digest) error {
+	err := inspectStopped(source, func(src *sql.DB, pin grant.Digest) error {
 		if err := VerifySource(src, 9); err != nil {
 			return err
 		}

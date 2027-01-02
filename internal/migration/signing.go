@@ -182,6 +182,7 @@ func (p SigningPlan) ConvertSigning(source, keyFile string, anchor, signature []
 
 func (p SigningPlan) participants(tx *sql.Tx) (grant.Key, string, error) {
 	var client grant.Key
+	var workerTLS []byte
 	var field string
 	for _, name := range []string{p.Worker, p.Reviewer} {
 		var der []byte
@@ -199,11 +200,12 @@ func (p SigningPlan) participants(tx *sql.Tx) (grant.Key, string, error) {
 			return grant.Key{}, "", errCustody
 		}
 		key, err := grant.VerifyCertificate(cert)
-		if err != nil || key == client {
+		if err != nil || key == client || bytes.Equal(cert.RawSubjectPublicKeyInfo, workerTLS) {
 			return grant.Key{}, "", errCustody
 		}
 		if !reviewer {
 			client = key
+			workerTLS = cert.RawSubjectPublicKeyInfo
 			field = fmt.Sprintf("tuf:%s:%x", name, sha256.Sum256(der))
 		}
 	}
